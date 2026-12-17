@@ -43,7 +43,7 @@ export function resolveVoice(e, key, custom) {
   return { instrument: 'triangle' }
 }
 
-export function supportsSound(name, patches = []) {
+export function supportsSound(name, patches = [], samplers = []) {
   const key = soundKey(name)
   return (
     !key ||
@@ -53,7 +53,8 @@ export function supportsSound(name, patches = []) {
     instruments.includes(key) ||
     colors.includes(key) ||
     Object.hasOwn(aliases, key) ||
-    patches.some((patch) => patch.slug === key)
+    patches.some((patch) => patch.slug === key) ||
+    samplers.some(p => p.slug === key || p.zones?.some(z => z.slug === key))
   )
 }
 

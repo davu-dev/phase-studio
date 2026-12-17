@@ -16,8 +16,10 @@ export async function compileScore(song, logTarget) {
   const live = song.mode === 'live'
   const placed = live ? null : new Set(song.clips.map(c => c.patternId))
   const patterns = song.patterns.filter(p => live || placed.has(p.id))
+  const slugs = [...(song.patchSlugs ?? song.patches?.map(p => p.slug) ?? []),
+    ...(song.instruments ?? []).flatMap(p => [p.slug, ...(p.zones ?? []).map(z => z.slug)])]
   const program = await compileSources(patterns, song.bpm, logTarget,
-    song.patchSlugs ?? song.patches?.map(p => p.slug), live, song.tempoSource)
+    slugs, live, song.tempoSource)
   const bpm = program?.bpm ?? song.bpm
   const assets = new Map(song.assets?.map(a => [a.id, a]))
   const placements = live
@@ -51,7 +53,7 @@ export async function compileScore(song, logTarget) {
         const durationTicks = Math.min(clipEnd - tick, Number(event.duration.mul(ticksPerCycle)))
         addWindowEvent(result, {
           trackId: clip.trackId, ...(!live && { clipId: clip.id }), fileId: event.fileId,
-          tick, durationTicks, value: event.value, locations: event.locations,
+          tick, durationTicks, ...(event.elapsed && { elapsed: event.elapsed }), value: event.value, locations: event.locations,
         })
       }
     }

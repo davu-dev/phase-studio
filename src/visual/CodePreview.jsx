@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { CodeXml, Drum, Piano } from 'lucide-react'
+import { sampleSounds } from '../sampler/instrument'
 import { Modal } from '../ui'
 import { advancedPhrase, phraseKind, readPhrase } from './code'
 import './visual.css'
@@ -16,7 +17,7 @@ export default function CodePreview({ file, project, apply, detach, close }) {
     try { return locked ? file.code : sessionStorage.getItem(key) ?? file.code } catch { return file.code }
   })
   const [error, fail] = useState('')
-  const parsed = useMemo(() => !locked && readPhrase(source, project.patches), [source, project.patches, locked])
+  const parsed = useMemo(() => !locked && readPhrase(source, [...project.patches, ...sampleSounds(project.instruments)]), [source, project.patches, project.instruments, locked])
   function applyLiteral() {
     const phrase = parsed.phrase
     const kind = phrase.events.length ? phraseKind(phrase) : file.kind

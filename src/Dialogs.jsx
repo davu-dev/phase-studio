@@ -191,7 +191,7 @@ function audibleLayers(song, range) {
   }
   return song.tracks.filter(t => destinations.has(t.id) && mixLevel(t, song.tracks) > 0).length
 }
-function AudioExport({ song, close, bpm, notify, selection }) {
+function AudioExport({ song, close, bpm, notify, selection, readAsset }) {
   const [format, setFormat] = useState('wav'),
     [cycles, setCycles] = useState(song.loopCycles ?? 8),
     [selected, setSelected] = useState(!!selection),
@@ -217,10 +217,10 @@ function AudioExport({ song, close, bpm, notify, selection }) {
     const c = (controller.current = new AbortController())
     report(0)
     fail('')
+    const warnings = new Set()
     try {
-      const warnings = new Set()
       const blob = await renderSong(song, {
-        range, format,
+        range, format, readAsset,
         onWarning: (e) => warnings.add(e.message),
         onPlan: plan => {
           setResolved(plan)
@@ -236,7 +236,7 @@ function AudioExport({ song, close, bpm, notify, selection }) {
       notify(format.toUpperCase() + ' exported' + (warnings.size ? ' · ' + [...warnings][0] : ''))
     } catch (e) {
       if (!c.signal.aborted) {
-        fail(e.message)
+        fail([e.message, ...warnings].join(' '))
         report(null)
       }
     }
@@ -634,7 +634,7 @@ export function ExportMenu({ project, song, active, sound, setDialog, readAsset,
       <button onClick={() => exportFiles(project)}>
         <FolderArchive /> All code <small>.zip</small>
       </button>
-      {sound && (
+      {sound && !sound.assetId && (
         <button onClick={() => download(sound.slug + '.patch.json', JSON.stringify(sound, null, 2))}>
           <AudioLines /> Current sound <small>.patch.json</small>
         </button>

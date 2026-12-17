@@ -17,7 +17,7 @@ export function historyFor(song) {
       next.open = current.open
       next.active = current.active
     }
-    if (sameIds('patches')) next.sound = current.sound
+    if (sameIds('patches') && sameIds('instruments')) next.sound = current.sound
     from.pop()
     to.push(current)
     current = next

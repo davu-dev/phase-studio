@@ -11,7 +11,7 @@ const drums = {
   perc: 'Perc', shaker: 'Shaker', click: 'Click',
 }
 
-export default function DrumGrid({ phrase, clock, save, project: { patches }, selection: selected = -1, select }) {
+export default function DrumGrid({ phrase, clock, save, voices: patches, selection: selected = -1, select }) {
   const { steps = 16, swing = 0, events, length } = phrase
   const { start } = clock
   const [erase, setErase] = useState(false)

@@ -1,0 +1,265 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { AudioLines, Expand, Piano, Play, Repeat2, ZoomIn, ZoomOut } from 'lucide-react'
+import { IconButton, Modal } from '../ui'
+import { baseName, clamp, cleanName, uid, unique } from '../project'
+import { patchSlug, previewNote } from '../synth'
+import { loadBuffer } from './buffers'
+import { newInstrument, sliceZones, uniqueSlug } from './instrument'
+import { sampleRateRatio } from './voice'
+import { ranges, waveform } from './waveform'
+import './sampler.css'
+
+const noteNames = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
+const pitchName = hz => {
+  const midi = Math.round(Math.log2(hz / 440) * 12 + 69)
+  return noteNames[midi % 12] + (Math.floor(midi / 12) - 1)
+}
+const confident = root => root?.confidence >= .85
+const rootText = root => root === undefined ? 'Listening for a steady pitch…'
+  : root ? pitchName(root.hz) + ' · ' + root.hz.toFixed(2) + ' Hz · ' + Math.round(100 * root.confidence) + '% confidence'
+    : 'No steady pitch detected'
+
+function useRecording(asset, readAsset, mediaRevision) {
+  const [result, set] = useState({})
+  useEffect(() => {
+    const control = new AbortController()
+    set({})
+    loadBuffer(null, asset, readAsset, control.signal).then(buffer => {
+      if (!control.signal.aborted) set({ buffer })
+    }).catch(error => {
+      if (!control.signal.aborted) set({ error: error.message })
+    })
+    return () => control.abort()
+  }, [asset, readAsset, mediaRevision])
+  return result
+}
+
+function usePitch(buffer, start, end) {
+  const [root, set] = useState()
+  useEffect(() => {
+    set(undefined)
+    if (!buffer) return
+    let worker
+    const timer = setTimeout(() => {
+      worker = new Worker(new URL('./pitch.worker.js', import.meta.url), { type: 'module' })
+      worker.onmessage = e => { set(e.data); worker.terminate() }
+      worker.onerror = () => { set(null); worker.terminate() }
+      const samples = buffer.getChannelData(0).slice(start, end)
+      worker.postMessage({ samples, rate: buffer.sampleRate }, [samples.buffer])
+    }, 120)
+    return () => { clearTimeout(timer); worker?.terminate() }
+  }, [buffer, start, end])
+  return root
+}
+
+export function MakeInstrument({ asset, voices, readAsset, close, save }) {
+  const { buffer, error } = useRecording(asset, readAsset)
+  const root = usePitch(buffer, 0, asset.frames)
+  const [name, rename] = useState(() => unique(baseName(asset.name) || 'Sample', voices))
+  const [manual, tune] = useState(null)
+  const [confirmed, confirm] = useState(false)
+  const [failure, fail] = useState('')
+  const hz = manual ?? (confident(root) ? +root.hz.toFixed(2) : 220)
+  const raw = patchSlug(name)
+  const slug = uniqueSlug(/^[a-z]/.test(raw) ? raw : 'sample_' + raw.slice(0, 57), voices)
+  const weak = root !== undefined && !confident(root)
+  return <Modal title="Make instrument" onClose={close} width={450}>
+    <form onSubmit={e => {
+      e.preventDefault()
+      try { save(newInstrument(asset, unique(cleanName(name), voices), slug, Number(hz), uid())) }
+      catch (e) { fail(e.message) }
+    }}>
+      <label className="field">Instrument name
+        <input data-initial required maxLength="72" value={name} onChange={e => rename(e.target.value)} />
+      </label>
+      <p className="sample-selector"><code>.s("{slug}")</code></p>
+      <small>{asset.name} · {(asset.frames / asset.sampleRate).toFixed(2)} s</small>
+      {error ? <p className="failure" role="alert">{error}</p> : <>
+        <p role="status">{rootText(root)}</p>
+        <label className="dialog-line">Root frequency (Hz)
+          <input type="number" step="any" min="8" max="22000" required value={hz}
+            onChange={e => tune(e.target.value)} />
+        </label>
+        {weak && <>
+          <p>Choose the original pitch. For a drum, choose the key that should play it at its recorded speed.</p>
+          <label className="dialog-line">Confirm manual root
+            <input type="checkbox" checked={confirmed} onChange={e => confirm(e.target.checked)} />
+          </label>
+        </>}
+      </>}
+      {failure && <p className="failure" role="alert">{failure}</p>}
+      <footer>
+        <button type="button" className="secondary" onClick={close}>Cancel</button>
+        <button className="primary" disabled={root === undefined || (weak && !confirmed)}>
+          <Piano />Create instrument
+        </button>
+      </footer>
+    </form>
+  </Modal>
+}
+
+function NumberField({ label, value, change, min = 0, max, step = 1 }) {
+  const [draft, set] = useState(null)
+  return <label>{label}
+    <input type="number" value={draft ?? value} min={min} max={max} step={step}
+      onFocus={e => e.target.select()} onChange={e => set(e.target.value)}
+      onKeyDown={e => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+        if (e.key === 'Escape') set(null)
+      }}
+      onBlur={() => {
+        if (draft) {
+          const next = clamp(step === 1 ? Math.round(+draft) : +draft, min, max)
+          if (next !== value) change(next)
+        }
+        set(null)
+      }} />
+  </label>
+}
+
+function WaveEditor({ buffer, instrument: p, asset, edit }) {
+  const canvas = useRef()
+  const draw = useMemo(() => waveform(buffer), [buffer])
+  const [zoom, setZoom] = useState(1)
+  const [offset, pan] = useState(0)
+  const { frames, sampleRate } = asset
+  const width = Math.ceil(frames / zoom)
+  const left = Math.min(offset, frames - width)
+  const trim = p.trimFrames, loop = p.loopFrames
+  const size = trim.end - trim.start
+  const sustain = p.mode === 'sustain'
+  const stamp = frame => (frame / sampleRate).toFixed(3) + ' s'
+  const x = frame => 100 * (frame - left) / width + '%'
+  useEffect(() => {
+    const observer = new ResizeObserver(() => draw(canvas.current, left, left + width))
+    observer.observe(canvas.current)
+    return () => observer.disconnect()
+  }, [draw, left, width])
+  function magnify(next) {
+    const center = zoom === 1 ? (trim.start + trim.end) / 2 : left + width / 2
+    pan(Math.max(0, Math.round(center - frames / next / 2)))
+    setZoom(next)
+  }
+  const handles = [
+    ['Trim start', trim.start, 0, trim.end - 1, start => edit(ranges(p, { ...trim, start }))],
+    ['Trim end', trim.end, trim.start + 1, frames, end => edit(ranges(p, { ...trim, end }))],
+    ...(sustain ? [
+      ['Loop start', loop.start, trim.start, loop.end - 1, start => edit(ranges(p, trim, { ...loop, start }))],
+      ['Loop end', loop.end, loop.start + 1, trim.end, end => edit(ranges(p, trim, { ...loop, end }))],
+    ] : []),
+  ]
+  const fields = handles.map(([label, value, min, max, change]) =>
+    <NumberField key={label} {...{ label, value, min, max, change }} />)
+  return <section className="wave-editor">
+    <header>
+      <AudioLines /><strong title={asset.name}>{asset.name}</strong><small>{sampleRate / 1000} kHz · {stamp(size)}</small>
+      <div className="spacer" />
+      <IconButton title="Zoom out" disabled={zoom === 1} onClick={() => magnify(zoom / 2)}><ZoomOut /></IconButton>
+      <code>{zoom}×</code>
+      <IconButton title="Zoom in" disabled={width <= 64} onClick={() => magnify(zoom * 2)}><ZoomIn /></IconButton>
+      <IconButton title="Fit recording" onClick={() => magnify(1)}><Expand /></IconButton>
+    </header>
+    <div className="wave-display">
+      <canvas ref={canvas} aria-label="Original waveform" />
+      <div className="trim-mask" style={{ right: 'calc(100% - ' + x(trim.start) + ')' }} />
+      <div className="trim-mask" style={{ left: x(trim.end) }} />
+      {sustain && <div className="loop-overlay" style={{ left: x(loop.start), width: ((loop.end - loop.start) / width * 100) + '%' }} />}
+      {p.zones.map(zone => <i key={zone.slug} style={{ left: x(zone.trimFrames.start) }} />)}
+      {handles.map(([label, value, min, max, change], i) =>
+        value >= left && value <= left + width && <button key={label}
+          className={'wave-handle ' + (i < 2 ? 'trim' : 'loop') + (i % 2 ? ' end' : '')}
+          style={{ left: x(value) }} title={label + ' · ' + value} aria-label={label + ' handle'}
+          role="slider" aria-valuenow={value} aria-valuemin={min} aria-valuemax={max}
+          onKeyDown={e => {
+            const step = e.shiftKey ? 100 : 1
+            const next = { ArrowLeft: value - step, ArrowRight: value + step, Home: min, End: max }[e.key]
+            if (next == null) return
+            e.preventDefault()
+            change(clamp(next, min, max))
+          }}
+          onPointerDown={e => {
+            const button = e.currentTarget
+            button.setPointerCapture(e.pointerId)
+            const start = e.clientX
+            const pixels = canvas.current.clientWidth
+            button.onpointermove = move => {
+              const next = value + Math.round((move.clientX - start) / pixels * width)
+              change(clamp(next, Math.max(min, left), Math.min(max, left + width)))
+            }
+            button.onlostpointercapture = () => { button.onpointermove = null }
+          }}><span>{i < 2 ? i ? 'OUT' : 'IN' : <Repeat2 />}</span></button>)}
+    </div>
+    <div className="wave-scale">
+      <small>{stamp(left)}</small>
+      {zoom > 1 ? <input aria-label="Waveform position" type="range" min={0} max={frames - width}
+        value={left} onChange={e => pan(+e.target.value)} /> : <small>Drag handles or edit source frames below</small>}
+      <small>{stamp(left + width)}</small>
+    </div>
+    <div className="sampler-controls">
+      {fields.slice(0, 2)}
+      <NumberField label="Fade in" value={p.fadeInFrames} max={size} change={fadeInFrames => edit({ fadeInFrames })} />
+      <NumberField label="Fade out" value={p.fadeOutFrames} max={size} change={fadeOutFrames => edit({ fadeOutFrames })} />
+      <button aria-pressed={p.reverse} onClick={() => edit({ reverse: !p.reverse })}>Reverse</button>
+      <button aria-pressed={p.normalize} onClick={() => edit({ normalize: !p.normalize })}>Normalize</button>
+    </div>
+    <div className="sampler-controls play-mode">
+      {['one-shot', 'sustain'].map((mode, i) =>
+        <button key={mode} aria-pressed={mode === p.mode} onClick={() => edit({ mode })}>{i ? 'Sustain' : 'One-shot'}</button>)}
+      {sustain ? <>
+        {fields.slice(2)}
+        <NumberField label="Crossfade" value={p.crossfadeFrames} max={Math.floor((loop.end - loop.start) / 2)}
+          change={crossfadeFrames => edit({ crossfadeFrames })} />
+      </> : <small>Plays the trim once. Choose Sustain to loop held notes.</small>}
+    </div>
+  </section>
+}
+
+export default function Sampler({ asset, instrument: p, edit, voices, readAsset, modal, Keyboard, mediaRevision }) {
+  const { buffer, error } = useRecording(asset, readAsset, mediaRevision)
+  const { start, end } = p.trimFrames
+  const root = usePitch(buffer, start, end)
+  const duration = hz => ((end - start) / asset.sampleRate / sampleRateRatio(hz, p.rootHz, p.fineCents)).toFixed(3)
+  const keyboard = useMemo(() => ({ ...p, buffer }), [p, buffer])
+  if (error) return <p role="alert" className="failure">{error}</p>
+  if (!buffer) return <p role="status">Loading {asset.name}…</p>
+  return <>
+    <div className="sampler">
+      <WaveEditor {...{ buffer, instrument: p, asset, edit }} />
+      <section className="tuning">
+        <header><h3>Tuning · {pitchName(p.rootHz)}</h3>
+          <button disabled={!confident(root)} onClick={() => edit({ rootHz: +root.hz.toFixed(2) })}>Use estimate</button>
+        </header>
+        <small>{rootText(root)}</small>
+        <div className="sampler-controls">
+          <NumberField label="Root Hz" value={p.rootHz} min={8} max={22000} step={.01} change={rootHz => edit({ rootHz })} />
+          <NumberField label="Fine cents" value={p.fineCents} min={-100} max={100} change={fineCents => edit({ fineCents })} />
+        </div>
+        <small>One-shot · A3 {duration(220)} s · A4 {duration(440)} s</small>
+      </section>
+      <section className="amp">
+        <header><h3>Amplitude</h3><small>Time in seconds</small></header>
+        <div className="sampler-controls">
+          {Object.entries(p.adsr).map(([key, value]) => <NumberField key={key}
+            label={key[0].toUpperCase() + key.slice(1)} value={value} step={.001} max={key === 'sustain' ? 1 : 16}
+            change={next => edit({ adsr: { ...p.adsr, [key]: next } })} />)}
+        </div>
+      </section>
+      <section className="pads">
+        <header><h3>Slice pads</h3>
+          <select aria-label="Slice pads" value={p.zones.length}
+            onChange={e => edit({ zones: sliceZones(p, +e.target.value, voices) })}>
+            {[0, 2, 4, 8, 16].map(n => <option key={n} value={n} disabled={n > end - start}>{n || 'Off'}</option>)}
+          </select>
+        </header>
+        {p.zones.length ? <div className="pad-grid">{p.zones.map(({ slug }, i) =>
+          <button key={slug} title={slug} aria-label={'Play ' + slug} onClick={() => {
+            const pad = voices.find(v => v.slug === slug)
+            previewNote(pad.assetId === p.assetId ? { ...pad, buffer } : pad)()
+          }}><Play size={14} />{i + 1}</button>)}</div>
+          : <small>Split this trim into equal hits for Drums, Piano Roll and code.</small>}
+        {!!p.zones.length && <small>First pad · <code>{p.zones[0].slug}</code></small>}
+      </section>
+    </div>
+    <Keyboard patch={keyboard} modal={modal} />
+  </>
+}

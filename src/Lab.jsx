@@ -15,6 +15,7 @@ import {
   Piano,
 } from 'lucide-react'
 import { IconButton, MenuButton, Select } from './ui'
+import Sampler from './sampler/Sampler'
 import { clamp } from './project'
 import { waveSamples, waveTables, newPatch, previewNote, updatePreview, stopPreview } from './synth'
 
@@ -313,7 +314,7 @@ function Keyboard({ patch, modal }) {
   }, [octave])
   useEffect(() => {
     const keyDown = (e) => {
-      if (modal || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'INPUT') return
+      if (modal || e.repeat || e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return
       const key = e.key.toLowerCase()
       if (binding.includes(key)) {
         e.preventDefault()
@@ -347,7 +348,7 @@ function Keyboard({ patch, modal }) {
         aria-label={key}
         title={key}
         style={
-          isWhite ? {} : { left: ((Math.floor(i / 12) * 7 + white.indexOf(step - 1) + 1) / 21) * 100 + '%' }
+          isWhite ? {} : { '--position': ((Math.floor(i / 12) * 7 + white.indexOf(step - 1) + 1) / 21) * 100 + '%' }
         }
         onPointerDown={(e) => {
           e.preventDefault()
@@ -396,8 +397,9 @@ export default function Lab({
   soundMenu,
   modal,
   projectHistory,
+  sampler,
 }) {
-  useEffect(() => updatePreview(p), [p])
+  useEffect(() => { if (!p.assetId) updatePreview(p) }, [p])
   const knob = (key, label, params = {}) => (
     <Knob
       key={key}
@@ -474,9 +476,9 @@ export default function Lab({
         >
           <Redo2 />
         </IconButton>
-        <IconButton title="Randomize sound" onClick={randomize}>
+        {!p.assetId && <IconButton title="Randomize sound" onClick={randomize}>
           <Shuffle />
-        </IconButton>
+        </IconButton>}
         <IconButton title="New sound" onClick={() => createSound()}>
           <Plus />
         </IconButton>
@@ -494,6 +496,7 @@ export default function Lab({
           Add pattern
         </button>
       </div>
+      {p.assetId ? <Sampler {...sampler} instrument={p} edit={edit} modal={modal} Keyboard={Keyboard} /> : <>
       <div className="modules">
         <Oscillator osc={p.oscA} id="oscA" change={edit} />
         <Oscillator osc={p.oscB} id="oscB" change={edit} />
@@ -575,6 +578,7 @@ export default function Lab({
         </section>
       </div>
       <Keyboard patch={p} modal={modal} />
+      </>}
     </div>
   )
 }

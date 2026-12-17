@@ -1,0 +1,216 @@
+.sample-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0 0 50px;
+}
+.sample-actions button {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  font-size: .8125rem;
+}
+.sample-selector, .sampler small, .dialog-content .field + p + small {
+  overflow-wrap: anywhere;
+}
+.sampler {
+  display: grid;
+  flex: 1 0 auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: 1fr auto;
+  gap: 12px;
+  font-size: .8125rem;
+  container-type: inline-size;
+}
+.sampler section {
+  border-radius: 10px;
+  background: #191a1e;
+  border: 1px solid #303137;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sampler header, .wave-scale, .sampler-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sampler header, .wave-scale {
+  justify-content: space-between;
+}
+.sampler header {
+  min-height: 30px;
+  color: var(--gold);
+}
+.sampler header h3, .sampler strong {
+  font-size: .875rem;
+  font-weight: 610;
+}
+.sampler strong {
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sampler small {
+  color: #aaadb7;
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+.sampler header > svg, .sampler header small {
+  flex-shrink: 0;
+}
+.sampler header > svg { width: 18px }
+.sampler .wave-editor {
+  grid-column: 1 / -1;
+  gap: 6px;
+}
+.sampler .wave-editor header { color: #6ad3c2 }
+.wave-editor header code { min-width: 3em; text-align: center }
+.wave-display {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  min-height: clamp(112px, 18vh, 245px);
+  border: 1px solid #35363d;
+  border-radius: 6px;
+  background-color: #101215;
+  background-image: linear-gradient(#a6adcf10 1px, transparent 1px), linear-gradient(90deg, #a6adcf10 1px, transparent 1px);
+  background-size: 6.25% 25%;
+}
+.wave-display canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.trim-mask, .loop-overlay, .wave-display i {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.trim-mask { background: #0c0f13bf }
+.loop-overlay { background: #c6a2ff1f }
+.wave-display i { border-left: 1px dashed #fff8 }
+.wave-display .wave-handle {
+  position: absolute;
+  top: 0;
+  height: 50%;
+  width: 34px;
+  touch-action: none;
+  cursor: ew-resize;
+  align-items: flex-start;
+  color: var(--gold);
+  border-radius: 0;
+}
+.wave-display .loop {
+  top: 50%;
+  align-items: flex-end;
+  color: #c7a5ff;
+}
+.wave-handle.end { transform: translateX(-100%) }
+.wave-handle::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: -100%;
+  width: 2px;
+  background: currentColor;
+  pointer-events: none;
+}
+.wave-handle.end::after { left: auto; right: 0 }
+.wave-handle.loop::after { top: -100%; bottom: 0 }
+.wave-handle span {
+  background: currentColor;
+  display: grid;
+  place-items: center;
+  font: bold .6875rem var(--mono);
+  width: 100%;
+  height: 23px;
+  -webkit-text-fill-color: #17181b;
+  border-radius: 0 0 4px 4px;
+}
+.wave-handle.loop span { border-radius: 4px 4px 0 0 }
+.wave-handle svg { stroke: #18191c }
+.wave-scale { text-align: center }
+.wave-scale small:first-child, .wave-scale small:last-child { white-space: nowrap }
+.wave-scale input { flex: 1; min-width: 0; accent-color: #69d6c5 }
+.sampler-controls { align-items: flex-end; flex-wrap: wrap }
+.sampler-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 0 74px;
+  min-width: 0;
+  color: #b5b8c3;
+  font-size: .75rem;
+}
+.sampler input[type=number], .sampler select, .sampler button:not(.icon, .wave-handle) {
+  border-radius: 5px;
+  border: 1px solid #37383f;
+  background: #121316;
+  height: 32px;
+  min-width: 0;
+  padding: 0 8px;
+  color: #eaebef;
+  font-size: .8125rem;
+}
+.sampler input[type=number] { width: 100%; font-family: var(--mono) }
+.sampler button:not(.icon, .wave-handle) { background: #23242a }
+.sampler button:hover:not(:disabled, .wave-handle) { background: #33353e }
+.sampler button[aria-pressed=true]:not(.icon) {
+  background: #ffca6112;
+  border-color: #ffca6199;
+  color: var(--gold);
+}
+.sampler .play-mode { margin-top: 3px }
+.play-mode small { align-self: center; flex: 1 1 200px }
+.sampler .tuning button { height: 28px; font-size: .75rem }
+.sampler .amp h3 { color: #ff9289 }
+.sampler .amp label { flex-basis: 42% }
+.sampler .pads h3 { color: #c7a5ff }
+.pad-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px }
+.sampler .pad-grid button { gap: 3px; color: #d6bfff }
+.sampler .pad-grid button:active { background: var(--gold); color: #18191c }
+.pad-grid button svg { width: 12px }
+@container (max-width: 875px) {
+  .sampler .tuning, .sampler .amp { grid-column: span 3 }
+  .sampler .pads { grid-column: span 3 }
+  .sampler .amp label { flex-basis: 72px }
+  .wave-editor .sampler-controls label { flex-basis: 20% }
+  .sampler-controls button { flex: 1 }
+}
+@container (max-width: 530px) {
+  .sampler section { padding: 10px }
+  .sampler .wave-editor header { flex-wrap: wrap; gap: 4px }
+  .wave-editor header strong { max-width: calc(100% - 24px) }
+  .wave-editor header small { display: none }
+  .wave-editor header .spacer { flex-basis: 100% }
+  .wave-editor .sampler-controls label, .sampler .amp label { flex-basis: 42% }
+  .sampler .play-mode button { flex-basis: 42% }
+  .wave-scale small:nth-child(2) { display: none }
+  .sampler button:not(.icon, .wave-handle), .sampler input[type=number] { height: 38px }
+}
+@media (max-width: 520px) {
+  .sample-actions { margin-left: 0 }
+}
+.sampler + .piano {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}
+.sampler .sampler-controls button {
+  min-width: max-content;
+  white-space: nowrap;
+}
+.sampler .tuning button { white-space: nowrap }
+@container (min-width: 876px) {
+  .sampler section { gap: 7px; padding: 8px 12px }
+  .sampler .wave-display { min-height: clamp(84px, 14vh, 225px) }
+}
+@media (max-width: 560px) {
+  .sampler + .piano .key:nth-child(n + 25) { display: none }
+  .sampler + .piano .key.black { left: calc(1.5 * var(--position)); width: 4.5% }
+}

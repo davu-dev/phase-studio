@@ -1,3 +1,4 @@
+import { sampleLibrary } from './sampler/buffers.js'
 import { createSynth, supportsSound } from './synth.js'
 import { mixLevel } from './project.js'
 import { performanceTrace } from './visual/capture.js'
@@ -85,7 +86,7 @@ export async function compositionReport(input, signal) {
 
 // Shared signal path for playback and offline rendering. Track gain follows
 // each synth's effects, so muting also silences its delay and reverb tails.
-function mixer(context, destination, song, onWarning, levels = Object.create(null)) {
+function mixer(context, destination, song, media, onWarning, levels = Object.create(null)) {
   const { patches = [] } = song
   const files = new Map(song.patterns.map(p => [p.id, { id: p.id, name: p.name, source: patternCode(p) }]))
   const bus = context.createDynamicsCompressor()
@@ -101,7 +102,7 @@ function mixer(context, destination, song, onWarning, levels = Object.create(nul
     const channel = context.createGain()
     channel.gain.value = levels[track.id] ?? mixLevel(track, song.tracks) ?? 1
     channel.connect(bus)
-    tracks.set(track.id, { channel, synth: createSynth(context, channel, patches) })
+    tracks.set(track.id, { channel, synth: createSynth(context, channel, patches, media) })
   }
   return {
     mix(levels) {
@@ -118,7 +119,7 @@ function mixer(context, destination, song, onWarning, levels = Object.create(nul
         const file = files.get(event.fileId)
         event.code = file.source
         const sound = event.value.s
-        if (onWarning && sound && !warned.has(sound) && !supportsSound(String(sound), patches)) {
+        if (onWarning && sound && !warned.has(sound) && !supportsSound(String(sound), patches, song.instruments)) {
           warned.add(sound)
           const message = `${file.name}: Sound “${sound}” is missing. Using a fallback voice.`
           onWarning(Object.assign(new Error(message), { fileId: file.id }))
@@ -129,7 +130,7 @@ function mixer(context, destination, song, onWarning, levels = Object.create(nul
         if (time < context.currentTime - 0.06) continue
         try {
           const onset = Math.max(time, context.currentTime)
-          const triggered = synth.trigger(event.value, onset, event.duration, cps, undefined, event.gateLimit)
+          const triggered = synth.trigger(event.value, onset, event.duration, cps, undefined, event.gateLimit, event.elapsed)
           if (triggered && trace) trace.queue(event, onset, event.pass)
         } catch (cause) {
           throw Object.assign(new Error(`${file.name}: ${cause.message}`), { fileId: file.id })
@@ -188,7 +189,7 @@ function advanceTrace() {
     sounding = next
     const { song, plan, trace, options } = next
     lastTrace = {
-      trace, bpm: plan.bpm, patches: song.patches?.map(({ slug }) => ({ slug })),
+      trace, bpm: plan.bpm, patches: [...(song.patches ?? []), ...next.media.instruments.values()].map(({ slug }) => ({ slug })),
       projectId: song.id, mode: song.mode, revision: song.revision,
       from: plan.tickAt(0), loop: song.mode === 'arrange' ? options.loop ?? song.loop : null,
     }
@@ -354,7 +355,7 @@ export function stop() {
 async function pump(session) {
   if (session.busy || current !== session) return
   advanceTrace()
-  const { plan, program, origin, graph } = session
+  const { plan, program, origin, graph, media } = session
   const now = elapsed(session)
   const cursor = Math.floor(ticksAt(now, plan.bpm))
   if (cursor >= plan.length) {
@@ -369,6 +370,7 @@ async function pump(session) {
     const from = Math.max(session.until, cursor)
     const until = Math.min(from + session.step, plan.length)
     const events = await program.query(plan, from, until)
+    await media.preload(events)
     if (session !== current) return
     graph.schedule(events, origin, plan.bpm / 240, session.trace)
     session.events = session.events
@@ -415,6 +417,7 @@ async function start(song, options, levels) {
     control.signal.throwIfAborted()
     const { bpm } = metadata
     const step = Math.ceil(ticksAt(1, bpm))
+    const media = sampleLibrary(context, song, { ...options, signal: control.signal })
     const previous = options.from === undefined && current
     async function prepare(lead) {
       const replacement = previous && handoff(previous, elapsed(previous), lead)
@@ -423,6 +426,7 @@ async function start(song, options, levels) {
       })
       const until = Math.min(step, plan.length)
       const events = await program.query(plan, 0, until)
+      await media.preload(events)
       control.signal.throwIfAborted()
       return { plan, until, events, time: replacement?.time }
     }
@@ -435,9 +439,9 @@ async function start(song, options, levels) {
     }
     const { plan, until, events, time } = batch
     checkSession(song, bpm)
-    const trace = performanceTrace(song.patches)
+    const trace = performanceTrace([...(song.patches ?? []), ...media.instruments.values()])
     for (const track of song.tracks) levels[track.id] ??= mixLevel(track, song.tracks)
-    graph = mixer(context, monitor, song, onWarning, levels)
+    graph = mixer(context, monitor, song, media, onWarning, levels)
     if (previous && time < context.currentTime + 0.015)
       throw Error('Update took too long. The previous performance is still playing.')
     const origin = time ?? context.currentTime + 0.035
@@ -448,7 +452,7 @@ async function start(song, options, levels) {
     advanceTrace()
     retire(current, origin - 0.01)
     const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
-    const session = { control, detach, program, graph, origin, plan, until, step, events, song, options, levels, trace, tracks }
+    const session = { control, detach, program, graph, media, origin, plan, until, step, events, song, options, levels, trace, tracks }
     transitions.push(session)
     current = session
     session.timer = setInterval(() => pump(session), 50)
@@ -490,7 +494,7 @@ function encode(buffer, format, signal, progress) {
 // Schedule in short sections so that multi-minute songs do not allocate
 // every oscillator, envelope and filter up front. Engines without offline
 // suspend/resume can render the same graph in a single pass.
-async function bounce(context, program, graph, plan, signal, progress) {
+async function bounce(context, program, graph, media, plan, signal, progress) {
   const { bpm, length } = plan
   const chunk = Math.ceil(bpm / 240 * 3) * ticksPerCycle
   const canPause = typeof context.suspend === 'function' && typeof context.resume === 'function'
@@ -500,6 +504,7 @@ async function bounce(context, program, graph, plan, signal, progress) {
       signal.throwIfAborted()
       const to = Math.min(from + chunk, length)
       const events = await program.query(plan, from, to)
+      await media.preload(events)
       signal.throwIfAborted()
       graph.schedule(events, 0, bpm / 240)
       if (canPause || to === length) {
@@ -522,6 +527,7 @@ async function bounce(context, program, graph, plan, signal, progress) {
 export async function renderSong(song, {
   range,
   format = 'wav',
+  readAsset,
   onProgress,
   onWarning,
   onPlan,
@@ -543,8 +549,9 @@ export async function renderSong(song, {
     output.gain.setValueAtTime(1, Math.max(0, seconds - 0.005))
     output.gain.linearRampToValueAtTime(0, seconds)
     output.connect(offline.destination)
-    const graph = mixer(offline, output, song, onWarning)
-    buffer = await bounce(offline, program, graph, plan, signal, p => onProgress?.(0.05 + 0.6 * p))
+    const media = sampleLibrary(offline, song, { readAsset, signal, onWarning })
+    const graph = mixer(offline, output, song, media, onWarning)
+    buffer = await bounce(offline, program, graph, media, plan, signal, p => onProgress?.(0.05 + 0.6 * p))
   } finally {
     program.close()
   }

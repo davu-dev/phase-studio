@@ -254,7 +254,7 @@ function documentState(latest, selection) {
         autocorrect: 'off',
         autocapitalize: 'off',
       }),
-      javascriptLanguage.data.of({ autocomplete: (ctx) => completions(ctx, latest.current.patches ?? []) }),
+      javascriptLanguage.data.of({ autocomplete: (ctx) => completions(ctx, [...(latest.current.patches ?? []), ...(latest.current.instruments ?? [])]) }),
       wrapMode.of(latest.current.wrap ? EditorView.lineWrapping : []),
       Prec.highest(keymap.of(commands)),
       keymap.of([indentWithTab]),

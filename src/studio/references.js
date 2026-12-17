@@ -1,3 +1,4 @@
+import { supportsSound } from '../synthVoices.js'
 import { checkPhrase } from '../visual/code.js'
 import { validatePatch } from '../synthPatches.js'
 
@@ -100,6 +101,39 @@ export function checkWavAsset(asset) {
       asset.tags.some(tag => typeof tag !== 'string' || !tag || tag.length > 32 ||
         tag !== tag.trim() || /[,\x00-\x1f]/.test(tag))))
     throw Error('Use up to 16 tags, 32 characters each.')
+}
+
+function checkSampler(p, asset, selector, recording) {
+  selector(p.slug)
+  // Early v2 backups could carry an unconfigured asset reference.
+  if (Object.keys(p).length === 3 && !('version' in p)) return
+  checkName(p.name)
+  const validShape = (row, keys) => row && Object.getPrototypeOf(row) === Object.prototype &&
+    Object.keys(row).length === keys.length && keys.every(k => Object.hasOwn(row, k))
+  if (!validShape(p, ['version', 'id', 'name', 'slug', 'assetId', 'trimFrames', 'loopFrames', 'mode', 'rootHz',
+      'fineCents', 'crossfadeFrames', 'fadeInFrames', 'fadeOutFrames', 'reverse', 'normalize', 'adsr', 'zones']) ||
+      p.version !== 1 || !bounded(p.rootHz, 8, 22000) || !bounded(p.fineCents, -100, 100) ||
+      !['one-shot', 'sustain'].includes(p.mode) || typeof p.reverse !== 'boolean' || typeof p.normalize !== 'boolean' ||
+      !Array.isArray(p.zones) || p.zones.length > 16 ||
+      !validShape(p.adsr, ['attack', 'decay', 'sustain', 'release']) ||
+      !bounded(p.adsr.sustain, 0, 1) || !['attack', 'decay', 'release'].every(k => bounded(p.adsr[k], 0, 16)))
+    throw Error('Invalid sampler settings.')
+  function range(row, from, to) {
+    if (!validShape(row, ['start', 'end']) || row.end > to) throw Error('Invalid sample range.')
+    position(row.start, 'sample start', from)
+    position(row.end, 'sample end', row.start + 1)
+    return row.end - row.start
+  }
+  const length = range(p.trimFrames, 0, asset.frames)
+  const loop = range(p.loopFrames, p.trimFrames.start, p.trimFrames.end)
+  for (const value of [p.fadeInFrames, p.fadeOutFrames, p.crossfadeFrames]) position(value, 'fade length')
+  if (p.fadeInFrames > length || p.fadeOutFrames > length || p.crossfadeFrames > loop / 2)
+    throw Error('Fade exceeds the selected sample range.')
+  for (const zone of p.zones) {
+    if (!validShape(zone, ['slug', 'trimFrames', 'assetId'])) throw Error('Invalid sample zone.')
+    selector(zone.slug)
+    range(zone.trimFrames, 0, recording(zone).frames)
+  }
 }
 
 export function checkTrack(track) {
@@ -212,16 +246,20 @@ function inspectSong(song, newId) {
     if (take.offsetFrames + take.frames > asset.frames || ('sampleRate' in take && take.sampleRate !== asset.sampleRate))
       throw Error('Take does not match its recording.')
   }
-  for (const sampler of song.instruments) {
-    link(sampler, 'assetId', 'assets')
-    for (const range of [sampler.trimFrames, sampler.loopFrames]) {
-      if (range != null) {
-        position(range.start, 'region start')
-        position(range.end, 'region end', range.start + 1)
-      }
-    }
-    if (sampler.crossfadeFrames != null) position(sampler.crossfadeFrames, 'crossfade')
+  const selectors = new Set(song.patches.map(p => p.slug))
+  function samplerSelector(slug) {
+    if (typeof slug !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(slug) ||
+        selectors.has(slug) || supportsSound(slug)) throw Error('Invalid or duplicate sampler selector.')
+    selectors.add(slug)
   }
+  function recording(row) {
+    link(row, 'assetId', 'assets')
+    const asset = entries.get(row.assetId).row
+    if (asset.format !== 'wav') throw Error('Sampler requires WAV audio.')
+    return asset
+  }
+  for (const sampler of song.instruments)
+    checkSampler(sampler, recording(sampler), samplerSelector, recording)
   for (const asset of song.assets) {
     if (!/^[a-f0-9]{64}$/.test(asset.id)) throw Error('Invalid asset hash.')
     position(asset.frames, 'asset frames')

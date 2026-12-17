@@ -101,7 +101,7 @@ export function Grid({ clock, steps, children, scroll, title, width = 36, classN
   </div>
 }
 
-export function VisualEditor({ file, project, history, travel, preview, unmute, back, playing, position,
+export function VisualEditor({ file, project, voices, history, travel, preview, unmute, back, playing, position,
   update, notify, visible, editor: Editor }) {
   const pattern = project.patterns.find(p => p.id === file.id)
   const { phrase } = pattern
@@ -168,7 +168,7 @@ export function VisualEditor({ file, project, history, travel, preview, unmute, 
       <IconButton title="Redo project edit" disabled={!history.canRedo} onClick={() => travel('redo')}><Redo2 /></IconButton>
       <button className="secondary" onClick={preview}><CodeXml />View Code</button>
     </div>
-    <Editor phrase={phrase} clock={clock} save={save} project={project} notify={notify}
+    <Editor phrase={phrase} voices={voices} clock={clock} save={save} project={project} notify={notify}
       selection={selection} select={select} />
   </section>
 }

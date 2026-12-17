@@ -18,9 +18,9 @@ const hints = {
 }
 const percent = ticks => ticks / bar * 100 + '%'
 
-export default function PianoRoll({ project, phrase, clock, save, notify, selection = [], select }) {
+export default function PianoRoll({ project, voices: patches, phrase, clock, save, notify, selection = [], select }) {
   const { start } = clock
-  const { patches, patterns, active } = project
+  const { patterns, active } = project
   const { events, length } = phrase
   const [tool, setTool] = useState('Draw')
   const [chord, setChord] = useState('Single')
@@ -213,7 +213,10 @@ export default function PianoRoll({ project, phrase, clock, save, notify, select
         {tools.map(([name, Icon]) => <button key={name} aria-pressed={tool === name}
           onClick={() => setTool(name)} title={hints[name]}><Icon />{name}</button>)}
       </div>
-      <Choice label="Voice" value={sound} options={voices} change={s => {
+      <Choice label="Voice" value={sound} options={voices.map(slug => {
+        const sample = patches.find(p => p.assetId && p.slug === slug)
+        return sample ? [slug, sample.name + ' · ' + slug] : slug
+      })} change={s => {
         setVoice(s)
         if (first) apply({ type: 'set', values: { sound: s } })
         audition({ midi: first?.midi ?? 60, sound: s }, patches)

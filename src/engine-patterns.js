@@ -122,7 +122,8 @@ export async function compilePatterns(files, bpm, logTarget, patchSlugs = [], te
         const start = held ? core.Fraction(from) : hap.whole.begin
         const duration = held ? hap.endClipped.sub(start) : hap.duration
         if (!(duration > 0 && Number.isFinite(Number(duration)))) continue
-        addWindowEvent(events, { fileId, value: hap.value, start, duration, locations: hap.context.locations ?? [] })
+        addWindowEvent(events, { fileId, value: hap.value, start, duration,
+          ...(held && { elapsed: Number(start.sub(hap.whole.begin)) / cps }), locations: hap.context.locations ?? [] })
       }
     }
     try {

@@ -1,3 +1,5 @@
+import { sampleVoice } from './sampler/voice.js'
+import { loadBuffer } from './sampler/buffers.js'
 import { factoryPatches, clamp, number, periodicWave, validatePatch } from './synthPatches.js'
 import { drumNames, drumBuffer, randomSequence } from './synthDrums.js'
 import { colors, resolveVoice, soundKey, eventGain, eventSpeed } from './synthVoices.js'
@@ -294,7 +296,7 @@ function strudelFilters(ctx, input, e, start, length, adsr) {
   return output
 }
 
-export function createSynth(ctx, destination, patches = []) {
+export function createSynth(ctx, destination, patches = [], media) {
   const bySlug = new Map(patches.map(validatePatch).map((p) => [p.slug, p]))
   const master = gain(ctx, 1)
   master.connect(destination)
@@ -302,29 +304,31 @@ export function createSynth(ctx, destination, patches = []) {
   const voices = new Set()
   let stopped = false
 
-  function trigger(event, time, duration, cps = 1, preview, gateLimit = Infinity) {
+  function trigger(event, time, duration, cps = 1, preview, gateLimit = Infinity, elapsed = 0) {
     if (stopped) return
     const e = event && typeof event === 'object' ? event : { s: event }
     const start = Math.max(0, time)
-    const held = !!preview
     const name = String(e.s ?? e.sound ?? '')
     const key = soundKey(name)
-    const custom = preview || bySlug.get(key)
-    const voice = resolveVoice(e, key, custom)
+    const sample = preview?.sample ?? media?.instruments.get(key)
+    const held = !!preview && !sample
+    const custom = held ? preview : bySlug.get(key)
+    const voice = resolveVoice(e, key, sample ?? custom)
     if (!voice) return
     const { drum, noise, instrument } = voice
-    let patch = custom || sounds[instrument] || triangle
+    let patch = sample ? triangle : custom || sounds[instrument] || triangle
 
     const [, variant] = name.split(':')
     const speed = eventSpeed(e)
     const frequency = number(e.freq, 440 * 2 ** ((midi(e.note ?? e.n) - 69) / 12), 1, 22000) * speed
     const velocity = eventGain(e)
     if (!velocity && !held) return
+    const defaults = sample?.adsr ?? patch
     const adsr = {
-      attack: number(e.attack, drum ? 0.001 : patch.attack, 0, 16),
-      decay: number(e.decay, patch.decay, 0, 16),
-      sustain: number(e.sustain, patch.sustain),
-      release: Math.max(0.007, number(e.release, drum ? 0.012 : patch.release, 0, 16)),
+      attack: number(e.attack, drum ? 0.001 : defaults.attack, 0, 16),
+      decay: number(e.decay, defaults.decay, 0, 16),
+      sustain: number(e.sustain, defaults.sustain),
+      release: Math.max(0.007, number(e.release, drum ? 0.012 : defaults.release, 0, 16)),
     }
     const sources = []
     const createSource = (source) => {
@@ -335,8 +339,18 @@ export function createSynth(ctx, destination, patches = []) {
     const pitchParams = []
     const updates = []
     let length = held ? Infinity : number(duration, 0.25, 0.001, 600)
-    let signal, toneFilter
-    if (drum) {
+    let signal, toneFilter, sampled
+    if (sample) {
+      const buffer = preview?.buffer ?? media?.buffers.get(sample.assetId)
+      if (!buffer) return
+      const targetHz = e.note == null && e.n == null && e.freq == null ? sample.rootHz * speed : frequency
+      sampled = sampleVoice(ctx, buffer, sample, { targetHz, start, gateLimit, elapsed, adsr,
+        duration: preview ? Infinity : length, gated: e.clip != null || e.duration != null })
+      if (!sampled) return
+      signal = sampled.output
+      length = sampled.length
+      pitchParams.push(sampled.source.detune)
+    } else if (drum) {
       const hit = createSource(ctx.createBufferSource())
       hit.buffer = drumBuffer(
         ctx,
@@ -474,8 +488,8 @@ export function createSynth(ctx, destination, patches = []) {
         })
     }
     signal = strudelFilters(ctx, signal, e, start, length, adsr)
-    const amplitude = gain(ctx, 0)
-    envelope(amplitude.gain, start, length, adsr.attack, adsr.decay, adsr.sustain, adsr.release)
+    const amplitude = gain(ctx, sampled ? 1 : 0)
+    if (!sampled) envelope(amplitude.gain, start, length, adsr.attack, adsr.decay, adsr.sustain, adsr.release)
     const level = gain(ctx, 0.41 * velocity * (drum ? 1 : patch.volume))
     const panner = ctx.createStereoPanner()
     panner.pan.value = number(e.pan, 0.5) * 2 - 1
@@ -525,14 +539,18 @@ export function createSynth(ctx, destination, patches = []) {
     }
 
     const stopSources = (at) => {
+      sampled?.stop(at)
       for (const source of sources) source.stop(at)
     }
-    sources[0].onended = () => {
+    const primary = sampled?.source ?? sources[0]
+    primary.onended = () => {
+      if (sampled) for (const source of sources) source.stop()
       voices.delete(stopSources)
       panner.disconnect()
     }
     voices.add(stopSources)
     for (const source of sources) source.start(start)
+    if (sampled) return preview ? sampled : true
     if (!held) {
       stopSources(start + length + adsr.release + 0.004)
       return true
@@ -611,17 +629,19 @@ export function setPreviewVolume(volume) {
 }
 
 export function previewNote(rawPatch, note, velocity = 0.8) {
+  if (rawPatch.assetId) return previewSample(rawPatch, note, velocity)
   return audition({ note, velocity }, validatePatch(rawPatch))
 }
 
 export function previewEvent({ midi: note, velocity = 0.8, sound }, patches) {
   const custom = patches.find(p => p.slug === sound)
+  if (custom?.assetId) return previewSample(custom, note, velocity)
   const voice = resolveVoice({ note }, sound, custom)
   if (!voice) return () => {}
   return audition({ note, velocity, s: sound }, custom ?? sounds[voice.instrument])
 }
 
-function audition(event, patch) {
+function preparePreview() {
   const live = liveContext('preview')
   if (previewContext !== live) {
     previewContext = live
@@ -638,8 +658,49 @@ function audition(event, patch) {
   }
   recoverAudio()
   previewSynth ??= createSynth(previewContext, previewCompressor)
+}
+
+let lastSample
+const pendingSamples = new Map()
+function previewSample(sample, note, velocity) {
+  preparePreview()
+  const event = { note, velocity, s: sample.slug }
+  const cached = sample.buffer ?? (lastSample?.asset === sample.asset && lastSample?.buffer)
+  if (cached) return audition(event, { sample, buffer: cached })
+  if (!pendingSamples.has(sample.asset)) {
+    const control = new AbortController()
+    const ready = loadBuffer(previewContext, sample.asset, sample.readAsset, control.signal)
+      .then(buffer => {
+        if (control.signal.aborted) return
+        lastSample = { asset: sample.asset, buffer }
+        return buffer
+      }).catch(error => {
+        if (!control.signal.aborted) {
+          sample.notify(error.message)
+          if (!heldKeys.size) releaseAudio('preview')
+        }
+      }).finally(() => {
+        if (!control.signal.aborted) pendingSamples.delete(sample.asset)
+      })
+    pendingSamples.set(sample.asset, { control, ready })
+  }
+  const { control, ready } = pendingSamples.get(sample.asset)
+  let release, released = false
+  ready.then(buffer => {
+    if (!buffer || control.signal.aborted) return
+    release = audition(event, { sample, buffer })
+    if (released) release()
+  })
+  return () => {
+    released = true
+    release?.()
+  }
+}
+
+function audition(event, patch) {
+  preparePreview()
   const voice = previewSynth.trigger(event, previewContext.currentTime, 0.25, 0.5, patch)
-  if (!patch) {
+  if (!patch || !voice) {
     // Percussion and noise use the same one-shot path as the transport.
     if (!heldKeys.size) releaseAudio('preview', 2000)
     return () => {}
@@ -647,17 +708,21 @@ function audition(event, patch) {
   heldKeys.add(voice)
   return () => {
     if (heldKeys.delete(voice)) voice.release()
-    if (!heldKeys.size) releaseAudio('preview', 1500 + patch.release * 1000)
+    const tail = patch.sample?.mode === 'one-shot' ? voice.length : patch.sample?.adsr.release ?? patch.release
+    if (!heldKeys.size) releaseAudio('preview', 1500 + tail * 1000)
   }
 }
 
 export function updatePreview(rawPatch) {
   if (!heldKeys.size) return
   const patch = validatePatch(rawPatch)
-  for (const voice of heldKeys) voice.update(patch)
+  for (const voice of heldKeys) voice.update?.(patch)
 }
 
 export function stopPreview() {
+  lastSample = undefined
+  for (const { control } of pendingSamples.values()) control.abort()
+  pendingSamples.clear()
   previewSynth?.stop()
   previewSynth = null
   heldKeys.clear()

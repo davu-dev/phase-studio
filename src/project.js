@@ -1,6 +1,7 @@
 import { checkPerformanceLane, checkWavAsset, cleanName } from './studio/references.js'
 import { checkBackupLimits, checkCodeLimits, liveFiles, upgradeStudio, restoreProjectV2, exportProjectV2 } from './studio/song.js'
 import { starterBpm, starterParts, starterPatches, starterTitle, starterVersion } from './language.js'
+import { uniqueSlug } from './sampler/instrument.js'
 import { factoryPatches, validatePatch, patchSlug, builtInSounds } from './synth.js'
 export { cleanName, liveFiles }
 export { copySong, exportProjectV2, restoreProjectV2, upgradeStudio } from './studio/song.js'
@@ -26,10 +27,7 @@ export function unique(name, items, isFile = false) {
 export function addSound(data, others) {
   const validated = validatePatch(data)
   const name = unique(cleanName(validated.name), others)
-  const keys = new Set([...builtInSounds, ...others.map((p) => p.slug)])
-  const original = validated.slug || patchSlug(name)
-  let slug = original
-  for (let i = 2; keys.has(slug); i++) slug = original.slice(0, 63 - String(i).length) + '_' + i
+  const slug = uniqueSlug(validated.slug || patchSlug(name), others)
   return { ...validated, name, slug, id: uid() }
 }
 export function newFile(name, code = '', index = 0) {
@@ -84,11 +82,12 @@ export function loadStudio() {
 export function checkLive(song) {
   const { patterns, tracks, patches, open, active } = song
   if (!['live', 'arrange'].includes(song.mode) || !patterns.length || 'files' in song ||
-      ['instruments', 'takes', 'buses'].some(key => song[key].length) || song.clips.some(c => c.assetId != null) ||
+      ['takes', 'buses'].some(key => song[key].length) || song.clips.some(c => c.assetId != null) ||
       patterns.some(p => p.instrumentId != null) ||
       tracks.some(t => t.pan !== 0 || t.instrumentId != null) ||
       tracks.length !== patterns.length || new Set(patterns.map(p => p.homeTrackId)).size !== tracks.length)
     throw Error('This editor supports Live and Arrange projects with one channel per pattern.')
+  if (song.instruments.some(p => p.version !== 1)) throw Error('Incomplete sampler instrument.')
   for (const asset of song.assets) checkWavAsset(asset)
   for (const lane of song.lanes) checkPerformanceLane(lane, song)
   if (new Set(open).size !== open.length || (open.length ? !open.includes(active) : active != null))

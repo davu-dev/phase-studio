@@ -19,6 +19,12 @@ function checkOscillators(payload) {
 }
 
 function add(song, payload) {
+  if (payload.instrument) {
+    fields(payload, ['instrument'])
+    if (payload.instrument.version !== 1) throw Error('Expected a sampler instrument.')
+    song.instruments = [...song.instruments, payload.instrument]
+    return
+  }
   if (payload.asset) {
     fields(payload, ['asset'])
     if (payload.asset.format !== 'wav') throw Error('Expected a WAV asset.')
@@ -88,6 +94,7 @@ function apply(song, { type, targetId, payload }) {
   const project = targetId === song.id
   const match = row => row.id === targetId
   const asset = song.assets.find(match)
+  const instrument = song.instruments.find(match)
   const track = song.tracks.find(match)
   const clip = song.clips.find(match)
   const marker = song.markers.find(match)
@@ -100,6 +107,12 @@ function apply(song, { type, targetId, payload }) {
     case 'add':
       if (project) return add(song, structuredClone(payload))
       break
+    case 'instrument':
+      if (!instrument) break
+      fields(payload, ['rootHz', 'fineCents', 'assetId', 'mode', 'trimFrames', 'loopFrames', 'crossfadeFrames',
+        'fadeInFrames', 'fadeOutFrames', 'normalize', 'reverse', 'adsr', 'zones'])
+      replace('instruments', { ...instrument, ...structuredClone(payload) })
+      return
     case 'tags':
       if (!asset) break
       fields(payload, ['tags'])
@@ -107,6 +120,11 @@ function apply(song, { type, targetId, payload }) {
       return
     case 'remove':
       if (payload !== undefined) throw Error('Unexpected remove payload.')
+      if (instrument) {
+        song.instruments = song.instruments.filter(p => p !== instrument)
+        if (song.sound === instrument.id) song.sound = song.patches[0]?.id ?? song.instruments[0]?.id ?? null
+        return
+      }
       if (asset) return void (song.assets = song.assets.filter(a => a !== asset))
       if (clip) return void (song.clips = song.clips.filter(c => c !== clip))
       if (marker) return void (song.markers = song.markers.filter(m => m !== marker))
@@ -132,12 +150,12 @@ function apply(song, { type, targetId, payload }) {
       replace('markers', { ...marker, ...payload })
       return
     case 'rename': {
-      const item = project ? song : pattern || patch || track
+      const item = project ? song : pattern || patch || instrument || track
       if (!item) break
       fields(payload, ['name'])
       checkName(payload.name)
       if (project) song.name = payload.name
-      else replace(pattern ? 'patterns' : patch ? 'patches' : 'tracks', { ...item, name: payload.name })
+      else replace(pattern ? 'patterns' : patch ? 'patches' : instrument ? 'instruments' : 'tracks', { ...item, name: payload.name })
       return
     }
     case 'phrase': {

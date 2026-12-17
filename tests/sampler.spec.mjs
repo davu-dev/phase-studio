@@ -1,0 +1,280 @@
+import { test, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { unzipSync } from 'fflate'
+import { encodeStereo } from '../src/engine-encoding.js'
+import { decodeWav } from '../src/platform/media.js'
+
+async function wav(silent = false) {
+  const rate = 48000
+  const left = Float32Array.from({ length: rate }, (_, i) => silent ? +(i === 66) : Math.sin(i * Math.PI * 440 / rate))
+  const blob = encodeStereo({ left, right: left, rate, format: 'wav' }, () => {})
+  return { name: 'My Hum.wav', mimeType: 'audio/wav', buffer: Buffer.from(await blob.arrayBuffer()) }
+}
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+async function openMaker(page, transient = false) {
+  await page.goto('/')
+  await page.locator('.project-selector').click()
+  await page.locator('.popover button').filter({ hasText: 'New project' }).click()
+  await page.locator('[data-initial]').fill('Session')
+  await page.locator('dialog button[type=submit]').click()
+  await button(page, 'Sample library').click()
+  await page.locator('dialog input[type=file]').setInputFiles(await wav(transient))
+  await expect(button(page, 'Make instrument')).toBeVisible()
+  await button(page, 'Make instrument').click()
+}
+test('single hum, chord and tail · preview, play and bounce the same sampler', async ({ page }) => {
+  await openMaker(page)
+  await expect(page.locator('dialog')).toContainText('100% confidence')
+  await button(page, 'Create instrument').click()
+  await expect(page.getByTitle('Pattern selector')).toHaveText('.s("my_hum")')
+  await expect(page.locator('.sampler')).toContainText('A4')
+  await page.evaluate(() => {
+    window.sampleRates = []
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer.sampleRate === 48000) window.sampleRates.push(this.playbackRate.value)
+      return start.apply(this, args)
+    }
+  })
+  await button(page, 'A3').click()
+  await button(page, 'A4').click()
+  await expect.poll(() => page.evaluate(() => window.sampleRates.map(v => +v.toFixed(3)))).toEqual([1, 2])
+  await button(page, 'Sustain').click()
+  for (const key of ['h', 'k', 'p']) await page.keyboard.down(key)
+  await expect(page.locator('.key.held')).toHaveCount(3)
+  for (const key of ['h', 'k', 'p']) await page.keyboard.up(key)
+  await expect(page.locator('.key.held')).toHaveCount(0)
+  await button(page, 'Add pattern').click()
+  await expect(page.locator('.cm-content')).toContainText('note("[a3,c4,e4]").s("my_hum")')
+  await page.locator('.run').click()
+  await expect(page.locator('.readiness')).toHaveText('Playing')
+  await expect.poll(() => page.evaluate(() => window.sampleRates.length)).toBeGreaterThanOrEqual(8)
+  await page.locator('.stop').click()
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('note("a3 a4").s("my_hum").release(.03)')
+  await page.locator('.export').click()
+  await page.getByRole('button', { name: /Export audio/ }).click()
+  await page.getByLabel('Cycles').fill('1')
+  const file = page.waitForEvent('download')
+  await button(page, 'Export WAV').click()
+  const { channelData: [mix], sampleRate } = decodeWav(await readFile(await (await file).path()))
+  const { estimateRoot } = await import("../src/sampler/pitch.js")
+  for (const [i, hz] of [220, 440].entries()) {
+    const measured = estimateRoot(mix.slice((i + 0.1) * sampleRate, (i + 0.9) * sampleRate), sampleRate)
+    expect(Math.abs(measured.hz - hz)).toBeLessThan(1)
+  }
+})
+
+test('weak pitch needs confirmation and slice selectors reach both visual editors', async ({ page }) => {
+  await openMaker(page, true)
+  await expect(page.locator('dialog')).toContainText(/no steady pitch/i)
+  await expect(button(page, 'Create instrument')).toBeDisabled()
+  await page.getByLabel('Confirm manual root').check()
+  await button(page, 'Create instrument').click()
+  await page.getByLabel('Slice pads').selectOption('4')
+  await button(page, 'Play my_hum_2').click()
+  await page.getByTitle("Code Editor", { exact: true }).click()
+  await button(page, 'New pattern').click()
+  await button(page, 'Drums').click()
+  await page.getByLabel('Lane 1 sound').selectOption('my_hum_2')
+  await button(page, 'my_hum_2 step 1').click()
+  await button(page, 'New pattern').click()
+  await button(page, 'Piano Roll').click()
+  await page.getByLabel('Voice', { exact: true }).selectOption('my_hum')
+  await button(page, 'Add note').click()
+})
+
+test('trim, loop and zoom editing fits a narrow window and remains undoable', async ({ page }) => {
+  await openMaker(page)
+  await button(page, 'Create instrument').click()
+  await expect(page.locator('.sampler canvas')).toBeVisible()
+  const trim = page.getByLabel('Trim start', { exact: true })
+  const wave = await page.locator('.wave-display').boundingBox()
+  await page.mouse.move(wave.x + 8, wave.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(wave.x + 8 + wave.width / 4, wave.y + 8, { steps: 4 })
+  await page.mouse.up()
+  expect(+await trim.inputValue()).toBeGreaterThan(11000)
+  await button(page, 'Undo project edit').click()
+  await expect(trim).toHaveValue('0')
+  await button(page, 'Sustain').click()
+  await button(page, 'Zoom in').click()
+  await expect(page.getByLabel('Waveform position')).toBeVisible()
+  await page.getByLabel('Loop start').fill('12000')
+  await page.getByLabel('Loop start').press('Enter')
+  await button(page, 'Reverse').click()
+  await button(page, 'Normalize').click()
+  await page.getByLabel('Slice pads').selectOption('4')
+  for (const width of [1440, 980, 820, 375, 320]) {
+    await page.setViewportSize({ width, height: 820 })
+    expect(await page.locator('.lab').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    expect(await page.locator('.sampler-controls button').evaluateAll(buttons =>
+      buttons.every(b => b.scrollWidth <= b.clientWidth + 1))).toBe(true)
+  }
+})
+
+test('offline bundle restore retains the WAV, selector, edited trim and held chord', async ({ page, browser }) => {
+  await openMaker(page)
+  await button(page, 'Create instrument').click()
+  await button(page, 'Sustain').click()
+  await page.getByLabel('Trim end', { exact: true }).fill('12000')
+  await page.getByLabel('Trim end', { exact: true }).press('Enter')
+  await button(page, 'Sound options').click()
+  await button(page, 'Rename').click()
+  await page.locator('[data-initial]').fill('Warm chord')
+  await page.locator('dialog button[type=submit]').click()
+  await button(page, 'Add pattern').click()
+  await page.locator('.export').click()
+  const download = page.waitForEvent('download')
+  await page.getByText('Project backup').click()
+  const file = await download
+  const buffer = await readFile(await file.path())
+  const entries = unzipSync(buffer)
+  const [recording] = Object.keys(entries).filter(key => key.endsWith('.wav'))
+  expect(Buffer.from(entries[recording]).equals((await wav()).buffer)).toBe(true)
+
+  const fresh = await browser.newPage()
+  try {
+    await fresh.goto(page.url())
+    await expect(fresh.locator('.readiness')).toHaveText('Ready')
+    // Warm the locally served engine modules before disabling all networking.
+    await fresh.evaluate(async () => {
+      const { compileScore } = await import('/src/studio/score.js')
+      const { createSynth } = await import('/src/synth.js')
+      const { sampleLibrary } = await import('/src/sampler/buffers.js')
+      const { openStore } = await import('/src/platform/store.js')
+      window.bounce = async () => {
+        const store = await openStore()
+        const { studio } = await store.start()
+        const song = studio.projects.find(p => p.id === studio.current)
+        const [p] = song.instruments
+        const score = await compileScore(song)
+        const events = score.events({ start: 0, end: 960 })
+        const ctx = new OfflineAudioContext(1, 48000, 48000)
+        let reads = 0
+        const library = sampleLibrary(ctx, song, {
+          signal: new AbortController().signal,
+          readAsset: async id => { reads++; return store.readAsset(id) },
+        })
+        await library.preload(events)
+        const synth = createSynth(ctx, ctx.destination, song.patches, library)
+        for (const event of events) synth.trigger(event.value, 0, .6)
+        const output = (await ctx.startRendering()).getChannelData(0)
+        store.close()
+        return {
+          name: p.name, slug: p.slug, end: p.trimFrames.end, reads, count: events.length,
+          held: output.slice(24000, 27000).some(v => Math.abs(v) > .03),
+          released: output.slice(34000).every(v => Math.abs(v) < .0001),
+        }
+      }
+    })
+    await fresh.context().setOffline(true)
+    await fresh.getByTitle('Import', { exact: true }).click()
+    await fresh.locator('dialog input[type=file]').setInputFiles({
+      name: file.suggestedFilename(), mimeType: 'application/zip', buffer,
+    })
+    await expect(fresh.locator('.project-selector')).toHaveText('Session')
+    await expect(fresh.getByText('Saved in this browser', { exact: true })).toBeVisible()
+    expect(await fresh.evaluate(() => window.bounce())).toEqual({
+      name: 'Warm chord', slug: 'my_hum', end: 12000, reads: 1, count: 3, held: true, released: true,
+    })
+  } finally {
+    await fresh.close()
+  }
+})
+
+test('one-shots, reverse, loop seams, ADSR release and panning operate on actual PCM', async ({ page }) => {
+  await page.goto('/')
+  const measured = await page.evaluate(async () => {
+    const { sampleVoice } = await import('/src/sampler/voice.js')
+    const { newInstrument } = await import('/src/sampler/instrument.js')
+    const { createSynth } = await import('/src/synth.js')
+    const rate = 48000
+    const p = newInstrument({ id: 'a', frames: rate, sampleRate: rate }, 'Hum', 'hum', 220, 'i')
+    const buffer = new AudioBuffer({ numberOfChannels: 1, length: rate, sampleRate: rate })
+    const wave = buffer.getChannelData(0)
+    for (let i = 0; i < rate; i++) wave[i] = .25 * Math.sin(i * 2 * Math.PI * 220 / rate)
+    const peak = signal => signal.reduce((p, v) => Math.max(p, Math.abs(v)), 0)
+    const ctx = new OfflineAudioContext(2, rate, rate)
+    const synth = createSynth(ctx, ctx.destination, [], {
+      instruments: new Map([['hum', p]]), buffers: new Map([['a', buffer]]),
+    })
+    synth.trigger({ s: 'hum', note: 'a4', pan: 0, gain: .5 }, 0, .05)
+    const mix = await ctx.startRendering()
+    const left = mix.getChannelData(0)
+    const duration = left.findLastIndex(v => Math.abs(v) > .00001) / rate
+    const right = peak(mix.getChannelData(1))
+
+    const held = new OfflineAudioContext(1, rate, rate)
+    const loop = sampleVoice(held, buffer, { ...p, mode: 'sustain',
+      loopFrames: { start: 1100, end: 6227 }, crossfadeFrames: 240,
+    }, {})
+    loop.output.connect(held.destination)
+    loop.release()
+    const released = (await held.startRendering()).getChannelData(0)
+    const seam = new OfflineAudioContext(1, rate, rate)
+    const sustain = sampleVoice(seam, buffer, { ...p, mode: 'sustain',
+      loopFrames: { start: 1100, end: 6227 }, crossfadeFrames: 240,
+    }, { duration: .6 })
+    sustain.output.connect(seam.destination)
+    const output = (await seam.startRendering()).getChannelData(0)
+    let jump = 0
+    for (let i = 1; i < output.length; i++) jump = Math.max(jump, Math.abs(output[i] - output[i - 1]))
+
+    const reverse = new OfflineAudioContext(1, rate, rate)
+    const marked = reverse.createBuffer(1, rate, rate)
+    marked.getChannelData(0)[1000] = .25
+    const hit = sampleVoice(reverse, marked, { ...p, normalize: true, reverse: true, trimFrames: { start: 500, end: 6000 } }, {})
+    hit.output.connect(reverse.destination)
+    const reversed = (await reverse.startRendering()).getChannelData(0)
+    return {
+      duration, right, left: peak(left), jump, tail: peak(output.slice(.7 * rate)),
+      sustain: peak(output.slice(.5 * rate, .6 * rate)), release: peak(released.slice(.15 * rate)),
+      beforeRelease: peak(released.slice(400, 2000)), reversed: reversed[4999],
+      original: marked.getChannelData(0)[1000],
+    }
+  })
+  expect(measured.duration).toBeCloseTo(.5, 2)
+  expect(measured.left).toBeCloseTo(.041, 3)
+  expect(measured.right).toBeLessThan(.00001)
+  expect(measured.sustain).toBeCloseTo(.25, 3)
+  expect(measured.jump).toBeLessThan(.012)
+  expect(measured.beforeRelease).toBeCloseTo(.25, 3)
+  expect(measured.release).toBeLessThan(.0001)
+  expect(measured.tail).toBeLessThan(.0001)
+  expect(measured.reversed).toBeCloseTo(1, 4)
+  expect(measured.original).toBe(.25)
+})
+
+test('missing media is silent and named, including an otherwise silent export', async ({ page }) => {
+  await openMaker(page)
+  await button(page, 'Create instrument').click()
+  await button(page, 'Add pattern').click()
+  await expect(page.getByText('Saved in this browser', { exact: true })).toBeVisible()
+  await page.evaluate(async () => {
+    const db = await new Promise(resolve => {
+      const request = indexedDB.open('phase-studio')
+      request.onsuccess = () => resolve(request.result)
+    })
+    const tx = db.transaction('assets', 'readwrite')
+    tx.objectStore('assets').clear()
+    await new Promise(resolve => { tx.oncomplete = resolve })
+    db.close()
+    const start = OscillatorNode.prototype.start
+    window.fallbacks = 0
+    OscillatorNode.prototype.start = function (...args) {
+      window.fallbacks++
+      return start.apply(this, args)
+    }
+  })
+  await page.locator('.run').click()
+  await expect(page.locator('.readiness')).toHaveText('Playing')
+  await expect(page.locator('.toast')).toContainText('My Hum.wav')
+  await page.locator('.stop').click()
+  expect(await page.evaluate(() => window.fallbacks)).toBe(0)
+  await page.locator('.export').click()
+  await page.getByRole('button', { name: /Export audio/ }).click()
+  await button(page, 'Export WAV').click()
+  await expect(page.locator('dialog .failure')).toContainText('My Hum.wav')
+})

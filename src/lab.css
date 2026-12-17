@@ -331,6 +331,7 @@
   background-color: #f3f4fa;
 }
 .keys .key.black {
+  left: var(--position);
   position: absolute;
   top: 0;
   transform: translateX(-50%);

@@ -48,6 +48,8 @@ import { phraseKind, readPhrase } from './visual/code'
 import { addClip, newClip } from './arrange/placements'
 import Timeline from './arrange/Timeline'
 import Lab from './Lab'
+import { MakeInstrument } from './sampler/Sampler'
+import { sampleSounds } from './sampler/instrument'
 import Bottom, { Transport } from './Console'
 import Dialogs, { ExportMenu } from './Dialogs'
 import { IconButton, MenuButton, Popover, Logo } from './ui'
@@ -149,6 +151,8 @@ function Minimap({ code, go }) {
 // A display name or live mixer adjustment never requires recompilation.
 const signature = (p) => JSON.stringify([
   p.patterns.map(f => [f.id, f.homeTrackId, f.source ?? f.phrase]), p.bpm, p.tempoSource, p.patches.map(({ name, ...sound }) => sound),
+  p.instruments.map(({ name, ...settings }) => settings),
+  p.assets.map(a => [a.id, a.frames, a.sampleRate, a.channels]),
   p.mode, p.mode === 'arrange' && [p.clips, p.loop],
 ])
 async function openSession() {
@@ -196,7 +200,9 @@ function StudioView({ initial, store }) {
   const [prefs, setPrefs] = useState(initialPrefs)
   const { files, patches, active, open } = project
   const file = files.find((f) => f.id === active)
-  const sound = patches.find((p) => p.id === project.sound) || patches[0]
+  const labSounds = [...patches, ...project.instruments]
+  const sound = labSounds.find((p) => p.id === project.sound) || labSounds[0]
+  const [mediaRevision, refreshMedia] = useState(0)
   const [view, setView] = useState(project.mode === 'arrange' ? 'timeline' : 'editor'),
     [explorer, showExplorer] = useState(innerWidth > 820),
     [collapsed, collapse] = useState({})
@@ -239,7 +245,7 @@ function StudioView({ initial, store }) {
   function travel(direction) {
     const next = state.travel(direction)
     if (next && next.mode !== project.mode) switchMode(next.mode, false)
-    else if (view === 'lab' && next && !next.patches.length) setView('editor')
+    else if (view === 'lab' && next && !next.patches.length && !next.instruments.length) setView('editor')
     setError(null)
     setMenu(null)
   }
@@ -248,6 +254,9 @@ function StudioView({ initial, store }) {
     clearTimeout(toastTimer.current)
     toastTimer.current = setTimeout(() => showToast(''), 2800)
   }
+  const assets = new Map(project.assets.map(a => [a.id, a]))
+  const voices = [...patches, ...sampleSounds(project.instruments).map(p =>
+    ({ ...p, asset: assets.get(p.assetId), readAsset: state.readAsset, notify }))]
   const log = (message, type = 'info', details = {}) =>
     setLogs((prev) => [
       ...prev.slice(-99),
@@ -420,6 +429,7 @@ function StudioView({ initial, store }) {
     setPending(true)
     try {
       const result = await playSong(p, {
+        readAsset: state.readAsset,
         from: playing ? undefined : position,
         resume: paused,
         onEnd: resetPlayback,
@@ -464,7 +474,7 @@ function StudioView({ initial, store }) {
     else if (playing) notify('Update to apply this tempo with your edits.')
   }
   function toggleView(next) {
-    if (next === 'lab' && !patches.length) {
+    if (next === 'lab' && !labSounds.length) {
       createSound()
       return
     }
@@ -638,7 +648,7 @@ function StudioView({ initial, store }) {
     else if (arrange) notify(name + ' placed at the playhead')
   }
   function visualCopy() {
-    const parsed = readPhrase(file.code, patches)
+    const parsed = readPhrase(file.code, voices)
     if (!parsed.ok) {
       setDialog({ kind: 'unsupported', reason: parsed.reason })
       return
@@ -673,11 +683,11 @@ function StudioView({ initial, store }) {
   function createSound(source) {
     setDialog({
       title: source ? 'Duplicate sound' : 'New sound',
-      value: unique(source ? source.name + ' copy' : 'New Sound', patches),
+      value: unique(source ? source.name + ' copy' : 'New Sound', labSounds),
       action: 'Create',
       confirm: (value) => {
-        const name = nameAvailable(value, patches)
-        const patch = addSound(source ? { ...source, name, slug: patchSlug(name) } : newPatch(name), patches)
+        const name = nameAvailable(value, labSounds)
+        const patch = addSound(source ? { ...source, name, slug: patchSlug(name) } : newPatch(name), voices)
         update({ sound: patch.id }, [addPatchEdit(patch)])
         collapse({ ...collapsed, sounds: false })
         setView('lab')
@@ -699,6 +709,14 @@ function StudioView({ initial, store }) {
     requestAnimationFrame(() => ed.current?.insert(text))
   }
   function useSound(patch) {
+    if (patch.assetId) {
+      try {
+        const source = 'note("[a3,c4,e4]").s("' + patch.slug + '")'
+        const name = unique(patch.slug.slice(0, 63) + '.strudel', files, true)
+        copyLayer(null, { kind: 'code', source }, '', playing ? getTick() : position, name, false)
+      } catch (error) { notify(error.message) }
+      return
+    }
     const text = '$: note("c4 eb4 g4 bb4").s("' + patch.slug + '")'
     if (!file || file.kind) {
       insert(text)
@@ -788,7 +806,7 @@ function StudioView({ initial, store }) {
               value: s.name,
               hint: 'The code name “' + s.slug + '” will stay the same so existing patterns keep playing.',
               confirm: (v) => {
-                const name = nameAvailable(v, patches, s.id)
+                const name = nameAvailable(v, labSounds, s.id)
                 update(undefined,
                   [{ type: 'rename', targetId: s.id, payload: { name } }])
               },
@@ -798,6 +816,7 @@ function StudioView({ initial, store }) {
           <Pencil />
           Rename
         </button>
+        {!s.assetId && <>
         <button onClick={() => createSound(s)}>
           <Copy />
           Duplicate
@@ -805,6 +824,7 @@ function StudioView({ initial, store }) {
         <button onClick={() => download(s.slug + '.patch.json', JSON.stringify(s, null, 2))}>
           <Download /> Export sound
         </button>
+        </>}
         <hr />
         <button
           className="remove"
@@ -815,7 +835,7 @@ function StudioView({ initial, store }) {
               remove: true,
               action: 'Delete',
               confirm: () => {
-                const rest = patches.filter((p) => p.id !== s.id)
+                const rest = labSounds.filter((p) => p.id !== s.id)
                 update({ sound: s.id === sound?.id ? rest[0]?.id ?? null : sound?.id ?? null },
                   [{ type: 'remove', targetId: s.id }])
                 if (!rest.length) setView('editor')
@@ -874,6 +894,7 @@ function StudioView({ initial, store }) {
       // Relinking existing references repairs storage without a new undo step.
       if (edits.length) update(undefined, edits, media)
       else if (media.length) update({ active }, [], media)
+      if (media.length) refreshMedia(r => r + 1)
       notify(edits.length ? 'Added to Sample library' : media.length ? 'Audio relinked' : 'Already in Sample library')
       return
     }
@@ -917,7 +938,7 @@ function StudioView({ initial, store }) {
           return
         }
         if (size > maxCodeBytes) throw Error(tooLarge)
-        sounds.push(addSound(data, [...patches, ...sounds]))
+        sounds.push(addSound(data, [...voices, ...sounds]))
       } else if (/\.zip$/i.test(f.name)) {
         const bytes = await f.arrayBuffer()
         checkTarget()
@@ -1120,7 +1141,7 @@ function StudioView({ initial, store }) {
                 <hr />
                 {group('sounds', 'Sounds', () => createSound())}
                 {!collapsed.sounds &&
-                  patches.map((p, i) => (
+                  labSounds.map((p, i) => (
                     <div
                       key={p.id}
                       className={
@@ -1133,11 +1154,12 @@ function StudioView({ initial, store }) {
                         className="audition"
                         title={'Preview ' + p.name}
                         onClick={() => {
-                          const release = previewNote(p, p.slug === 'sub_drift' ? 41 : 60)
+                          const release = previewNote(p.assetId ? voices.find(v => v.slug === p.slug) : p,
+                            p.slug === 'sub_drift' ? 41 : 60)
                           setTimeout(release, 550)
                         }}
                       >
-                        <MiniWave osc={p.oscA} />
+                        {p.assetId ? <AudioLines className="mini-wave" /> : <MiniWave osc={p.oscA} />}
                         <Play size={13} fill="currentColor" />
                       </button>
                       <button
@@ -1150,7 +1172,7 @@ function StudioView({ initial, store }) {
                       {menuOf(soundMenu(p), 'Options for ' + p.name)}
                     </div>
                   ))}
-                {!collapsed.sounds && !patches.length && (
+                {!collapsed.sounds && !labSounds.length && (
                   <button className="empty-sounds" onClick={() => createSound()}>
                     Create a sound
                   </button>
@@ -1269,7 +1291,7 @@ function StudioView({ initial, store }) {
                   </div>
                 )}
               </div>
-              {file?.kind && <VisualEditor key={project.id + active + file.kind} file={file} project={project}
+              {file?.kind && <VisualEditor key={project.id + active + file.kind} file={file} project={project} voices={voices}
                 editor={file.kind === 'notes' ? PianoRoll : DrumGrid} history={history} travel={travel}
                 playing={playing} position={position} visible={view === 'editor' && !expanded}
                 back={arrange ? () => switchMode('arrange') : null} update={changePhrase} notify={notify}
@@ -1293,6 +1315,7 @@ function StudioView({ initial, store }) {
                   onStop={halt}
                   onSave={() => state.commit(true)}
                   patches={patches}
+                  instruments={sampleSounds(project.instruments)}
                   fontSize={prefs.font}
                   wrap={prefs.wrap}
                   error={err?.fileId === file?.id ? err : null}
@@ -1336,14 +1359,15 @@ function StudioView({ initial, store }) {
             <Lab
               key={sound.id}
               patch={sound}
-              patches={patches}
+              patches={labSounds}
+              sampler={{ voices, asset: assets.get(sound.assetId), readAsset: state.readAsset, mediaRevision }}
               selectSound={selectSound}
               createSound={createSound}
               useSound={useSound}
               soundMenu={soundMenu}
               modal={!!dialog}
               projectHistory={{ canUndo: history.canUndo, canRedo: history.canRedo, travel }}
-              change={fields => update(undefined, [{ type: 'patch', targetId: sound.id, payload: fields }])}
+              change={fields => update(undefined, [{ type: sound.assetId ? 'instrument' : 'patch', targetId: sound.id, payload: fields }])}
             />
           )}
         </div>
@@ -1395,7 +1419,19 @@ function StudioView({ initial, store }) {
           </span>
         )}
       </footer>
-      {dialog?.kind === 'preview' ? <CodePreview file={file} project={project} close={() => setDialog(null)}
+      {dialog?.kind === 'make-instrument' ?
+        <MakeInstrument asset={dialog.asset} voices={voices} readAsset={state.readAsset} close={() => setDialog(null)}
+          save={instrument => {
+            const edits = [{ type: 'add', targetId: project.id, payload: { instrument } }]
+            const song = state.documentSong
+            checkBundleLimits(applyBatch(song, { projectId: song.id, revision: song.revision, edits }))
+            update({ sound: instrument.id }, edits)
+            setDialog(null)
+            setExpanded(false)
+            setView('lab')
+            if (innerWidth <= 820) showExplorer(false)
+          }} /> :
+      dialog?.kind === 'preview' ? <CodePreview file={file} project={project} close={() => setDialog(null)}
         apply={changePhrase}
         detach={source => copyLayer(file.name, { kind: 'code', source }, 'code', playing ? getTick() : position)} /> :
       dialog?.kind === 'capture' ? <CaptureDialog song={project} trace={dialog.trace} clipId={dialog.clipId}
@@ -1419,7 +1455,16 @@ function StudioView({ initial, store }) {
         project={project}
         load={load}
         insert={insert}
-        patches={patches}
+        patches={voices}
+        actions={asset => <div className="sample-actions">
+          <button className="secondary" onClick={() => setDialog({ kind: 'make-instrument', asset })}>
+            <Piano />Make instrument
+          </button>
+          {project.instruments.filter(p => p.assetId === asset.id).map(p =>
+            <button key={p.id} className="secondary" onClick={() => { setDialog(null); selectSound(p.id) }}>
+              <SlidersHorizontal />Edit {p.name}
+            </button>)}
+        </div>}
         prefs={prefs}
         setPrefs={setPrefs}
         bpm={bpm}
