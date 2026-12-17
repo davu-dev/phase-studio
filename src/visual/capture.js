@@ -3,14 +3,19 @@ import { checkPhrase, phraseKind, pitch } from './code.js'
 
 // Project only the musical fields. Never retain the surrounding program,
 // source spans, buffers or arbitrary effect values in the performance log.
-function musicalValue(value, patches) {
+function musicalValue(value, patches, sample) {
   const result = {}
   for (const key of ['note', 's', 'sound', 'gain', 'velocity', 'n', 'freq', 'clip', 'duration',
     'speed', 'amp', 'postgain', 'distortvol', 'penv', 'vib', 'tremolo', 'fmi', 'dry', 'bank']) {
     const v = value[key]
     if (v !== undefined) result[key] = typeof v === 'number' || (typeof v === 'string' && v.length <= 128) ? v : null
   }
-  if (result.n != null) {
+  if (sample) {
+    for (const key of ['begin','end','unit','cut','scut','loop','loopBegin','loopEnd','attack','decay','sustain','release']) {
+      const v = value[key]
+      if (typeof v === 'number' || typeof v === 'string' && v.length <= 128) result[key] = v
+    }
+  } else if (result.n != null) {
     const key = soundKey(result.s ?? result.sound)
     if (resolveVoice(result, key, patches.some(p => p.slug === key))?.instrument) {
       result.note ??= result.n
@@ -52,9 +57,18 @@ export function performanceTrace(patches = []) {
   const pending = [], played = []
   let truncated = false
   return {
-    queue({ trackId, clipId, fileId, tick, durationTicks, gateLimit, value }, time, pass) {
+    queue({ trackId, clipId, fileId, tick, durationTicks, gateLimit, value, sample, samplePlan }, time, pass) {
+      let identity
+      if (sample) {
+        const { selector, bank, index, rootHz, targetHz, assetId, revision } = sample
+        identity = { selector, bank, index, rootHz, targetHz, assetId, revision }
+      } else if (samplePlan) {
+        const { rootHz, targetHz, assetId } = samplePlan
+        identity = { selector:soundKey(value.s ?? value.sound), bank:'', index:0, rootHz, targetHz, assetId }
+      }
       pending.push({ time, event: { trackId, clipId, fileId, tick, durationTicks, pass,
-        ...(Number.isFinite(gateLimit) && { gateLimit }), value: musicalValue(value, patches) } })
+        ...(Number.isFinite(gateLimit) && { gateLimit }), value: musicalValue(value, patches, identity),
+        ...(identity && { sample:identity }) } })
     },
     advance(now, levels) {
       let count = 0

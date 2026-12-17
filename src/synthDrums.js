@@ -34,6 +34,12 @@ export const drumNames = {
   shaker: 'shaker',
   maracas: 'shaker',
 }
+// A registered hit takes precedence. Only these two Phase kits have
+// modeled variants when a bank is explicitly supplied without a pack.
+export function modeledKit(bank, key) {
+  return /^(tr808|tr909)$/i.test(bank) && Object.hasOwn(drumNames, key)
+}
+
 export const drumLengths = {
   bd: 0.72,
   sd: 0.42,

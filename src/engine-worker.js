@@ -10,7 +10,7 @@ self.onmessage = ({ ports: [port] }) => {
   // Strudel publishes diagnostics by dispatching events on "document".
   // Supply just an event sink, with no browser DOM or main thread references.
   const logTarget = (self.document = new EventTarget())
-  let program, requestId = 0
+  let program, samples, requestId = 0
   const waiting = new Map()
   function samplePort(run) {
     let closed = false
@@ -55,10 +55,12 @@ self.onmessage = ({ ports: [port] }) => {
         const result = trace ? await exportPlayed(trace, range) : await exportScore(song, range)
         port.postMessage({ result })
       } else if (data.song) {
-        const samples = samplePort(data.run)
+        samples = samplePort(data.run)
         program = await compileScore(data.song, logTarget, samples)
         await samples.finish()
         port.postMessage({ result: { bpm: program.bpm, tempoFileId: program.tempoFileId } })
+      } else if (data.sampleNames) {
+        samples.registry = new Set(data.sampleNames)
       } else if (data.windows) {
         // Batch rapid wraps in one trip with the same total density guard.
         const combined = []

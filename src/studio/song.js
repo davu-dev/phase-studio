@@ -108,7 +108,8 @@ export function scoreInput({ mode, bpm, tempoSource, patterns, clips = [], asset
       clock: clock === 'song' ? 'song' : 'local', muted: Boolean(muted),
     })),
     instruments: instruments.map(p => ({
-      ...source(p), mode: p.mode, rootHz: p.rootHz, fineCents: p.fineCents, zones: p.zones?.map(source),
+      ...source(p), mode: p.mode, rootHz: p.rootHz, fineCents: p.fineCents,
+      ...(p.adsr && { adsr: {release:p.adsr.release} }), zones: p.zones?.map(source),
     })),
     assets: assets.filter(a => mode !== 'live' || sampled.has(a.id)).map(({ id, frames, sampleRate }) => ({ id, frames, sampleRate })),
   }

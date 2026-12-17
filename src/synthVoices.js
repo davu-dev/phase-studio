@@ -28,7 +28,7 @@ const aliases = {
 }
 export const colors = ['noise', 'white', 'pink', 'brown']
 export const soundKey = (name) =>
-  String(name || '')
+  String(name ?? '')
     .toLowerCase()
     .split(':')[0]
 
@@ -60,10 +60,10 @@ export function supportsSound(name, patches = [], samplers = []) {
 
 // Capture and playback must agree on clamping and the gain product.
 export const eventSpeed = e => Math.abs(number(e.speed, 1, -16, 16))
-export function eventGain(e) {
+export function eventGain(e, defaultGain = 1) {
   const gainSuffix = String(e.s ?? e.sound ?? '').split(':')[2]
   return number(e.velocity, 1, 0, 2) *
-    number(e.gain ?? gainSuffix, 1, 0, 4) *
+    number(e.gain ?? gainSuffix, defaultGain, 0, 4) *
     number(e.amp, 1, 0, 4) *
     number(e.postgain, 1, 0, 4) *
     number(e.distortvol, 1, 0, 4)

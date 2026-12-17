@@ -18,18 +18,17 @@ export async function compileScore(song, logTarget, samples) {
   const placed = live ? null : new Set(song.clips.map(c => c.patternId))
   const patterns = song.patterns.filter(p => live || placed.has(p.id))
   const assets = new Map(song.assets?.map(a => [a.id, a]))
-  const oneShots = new Map()
+  const samplers = new Map()
   const slugs = [...(song.patchSlugs ?? song.patches?.map(p => p.slug) ?? [])]
   for (const p of song.instruments ?? []) {
     for (const sound of [p, ...(p.zones ?? [])]) {
       slugs.push(sound.slug)
-      if (sound.mode === 'sustain' || !sound.trimFrames) continue
-      const { start, end } = sound.trimFrames
-      const seconds = (end - start) / assets.get(sound.assetId).sampleRate
-      oneShots.set(sound.slug, { seconds, rootHz: p.rootHz, fineCents: p.fineCents })
+      if (!sound.trimFrames) continue
+      samplers.set(sound.slug, { ...sound, rootHz: p.rootHz, fineCents: p.fineCents,
+        adsr:p.adsr, sampleRate:assets.get(sound.assetId).sampleRate })
     }
   }
-  const program = await compileSources(patterns, song.bpm, logTarget, slugs, live, song.tempoSource, oneShots, samples)
+  const program = await compileSources(patterns, song.bpm, logTarget, slugs, live, song.tempoSource, samplers, samples)
   const bpm = program?.bpm ?? song.bpm
   const placements = live
     ? patterns.map(p => ({ patternId: p.id, trackId: p.homeTrackId, start: 0, length: Infinity, offset: 0 }))
@@ -62,12 +61,13 @@ export async function compileScore(song, logTarget, samples) {
         const durationTicks = Math.min(clipEnd - tick, Number(event.duration.mul(ticksPerCycle)))
         addWindowEvent(result, {
           trackId: clip.trackId, ...(!live && { clipId: clip.id }), fileId: event.fileId,
-          tick, durationTicks, ...(event.elapsed && { elapsed: event.elapsed }), value: event.value, locations: event.locations,
+          tick, durationTicks, ...(event.elapsed && { elapsed: event.elapsed }),
+          ...(event.sampleGate != null && { sampleGate:event.sampleGate }), value: event.value, locations: event.locations,
         })
       }
     }
     // Stable ties follow clip order (project source order in Live).
-    return result.sort((a, b) => a.tick - b.tick)
+    return result.sort((a, b) => a.tick - b.tick || (b.elapsed ?? 0) - (a.elapsed ?? 0))
   }
 
   return { bpm, tempoFileId: program?.tempoFileId, events }

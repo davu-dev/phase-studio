@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { FolderOpen, Globe, Play, Search, Square, Trash2 } from 'lucide-react'
 import { createSampleHost, sampleFolder, sampleURL, speechRequest, previewPack } from '../platform/sampleSources'
+import { modeledKit } from '../synthDrums'
+import { supportsSound } from '../synthVoices'
 import { Modal, IconButton } from '../ui'
 
 const empty = {version:1, defaults:false, sources:[], folders:[]}
@@ -50,7 +52,10 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   const [origins, review] = useState(host.origins)
   const pending = useRef()
   const input = useRef()
-  const list = host.list().filter(entry => entry.name.includes(query.trim().toLowerCase()))
+  const entries = host.list()
+  const conflicts = entries.map(entry => entry.name).filter(name =>
+    supportsSound(name, song.patches, song.instruments) || modeledKit(...name.split('_',2)))
+  const list = entries.filter(entry => entry.name.includes(query.trim().toLowerCase()))
   const count = host.stats()
   useEffect(() => {
     function stop() { pending.current?.abort() }
@@ -99,10 +104,14 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   }
   return <div className="packs">
     <label className="dialog-line">
-      <span>Strudel defaults and drum machines<small>Use pack sounds for matching names, including bd and piano.</small></span>
+      <span>Use Strudel samples<small>Strudel defaults and drum machines replace matching Phase sounds, including bd and piano.</small></span>
       <input type="checkbox" checked={packs.defaults} disabled={!!busy}
         onChange={e=>load({defaults:e.currentTarget.checked})} />
     </label>
+    {!!conflicts.length && <details>
+      <summary>Pack sounds override {conflicts.length} matching Phase {conflicts.length === 1 ? 'name' : 'names'}</summary>
+      <small>{conflicts.join(', ')}</small>
+    </details>}
     <form className="pack-form" onSubmit={e => {
       e.preventDefault()
       load({sources:[...new Set([...packs.sources,url.trim()])]})

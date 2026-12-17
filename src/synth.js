@@ -290,18 +290,16 @@ export function createSynth(ctx, destination, patches = [], media) {
   master.connect(destination)
   const sends = effects(ctx, master)
   const voices = new Set()
+  const groups = media?.groups ?? new Map()
   let stopped = false
 
-  function trigger(event, time, duration, cps = 1, preview, gateLimit = Infinity, elapsed = 0, hit) {
+  function trigger(event, time, duration, cps = 1, preview, gateLimit = Infinity, elapsed = 0, hit, plan) {
     if (stopped) return
     const e = event && typeof event === 'object' ? event : { s: event }
     const start = Math.max(0, time)
     const name = String(e.s ?? e.sound ?? '')
     const key = soundKey(name)
-    const sample = hit ? {
-      ...hit, trimFrames: { start: 0, end: hit.frames }, loopFrames: { start: 0, end: hit.frames }, mode: 'one-shot',
-      adsr: { attack: .001, decay: .001, sustain: 1, release: .01 },
-    } : preview?.sample ?? media?.instruments.get(key)
+    const sample = hit ?? preview?.sample ?? media?.instruments.get(key)
     const held = !!preview && !sample
     const custom = held ? preview : bySlug.get(key)
     const voice = resolveVoice(e, key, sample ?? custom)
@@ -312,7 +310,7 @@ export function createSynth(ctx, destination, patches = [], media) {
     const [, variant] = name.split(':')
     const speed = eventSpeed(e)
     const frequency = hit ? hit.targetHz * speed : eventFrequency(e, sample?.rootHz)
-    const velocity = eventGain(e)
+    const velocity = eventGain(e, hit ? .8 : 1)
     if (!velocity && !held) return
     const defaults = sample?.adsr ?? patch
     const adsr = {
@@ -332,10 +330,11 @@ export function createSynth(ctx, destination, patches = [], media) {
     let length = held ? Infinity : number(duration, 0.25, 0.001, 600)
     let signal, toneFilter, sampled
     if (sample) {
-      const buffer = preview?.buffer ?? media?.buffers.get(sample.assetId)
+      const buffers = hit ? media?.packBuffers ?? media?.buffers : media?.buffers
+      const buffer = preview?.buffer ?? buffers?.get(sample.assetId)
       if (!buffer) return
-      sampled = sampleVoice(ctx, buffer, sample, { targetHz: frequency, start, gateLimit, elapsed, adsr,
-        duration: preview ? Infinity : length, gated: e.clip != null || e.duration != null })
+      sampled = sampleVoice(ctx, buffer, sample, { value:e, plan, start, gateLimit, elapsed, groups,
+        duration: preview ? Infinity : duration })
       if (!sampled) return
       signal = sampled.output
       length = sampled.length
@@ -480,7 +479,7 @@ export function createSynth(ctx, destination, patches = [], media) {
     signal = strudelFilters(ctx, signal, e, start, length, adsr)
     const amplitude = gain(ctx, sampled ? 1 : 0)
     if (!sampled) envelope(amplitude.gain, start, length, adsr.attack, adsr.decay, adsr.sustain, adsr.release)
-    const level = gain(ctx, 0.41 * velocity * (drum ? 1 : patch.volume))
+    const level = gain(ctx, 0.41 * velocity * (drum || hit ? 1 : patch.volume))
     const panner = ctx.createStereoPanner()
     panner.pan.value = number(e.pan, 0.5) * 2 - 1
     const modLevel = gain(ctx, 1)

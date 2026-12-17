@@ -1,3 +1,4 @@
+import { sampleVoice } from '../sampler/voice.js'
 import { liveContext, releaseAudio, startTransport } from '../liveAudio.js'
 import { sha256, maxWavBytes, checkSpace } from './media.js'
 import { aliasBanks, sampleKey, checkLocks, checkPacks, sampleEntries, selectSample } from '../strudel/sampleRegistry.js'
@@ -369,22 +370,22 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
 
 export async function previewPack(host, song, entry, zone, index, readAsset, volume, signal) {
   const ctx = liveContext(signal)
-  const voice = ctx.createBufferSource(), gain = ctx.createGain()
+  const gain = ctx.createGain()
+  let voice
   try {
     const run = host.begin(song,{signal,readAsset})
     run.registry.set(entry.name,entry)
     run.attach(ctx)
     const [hit] = await Promise.all([run.resolveSample(entry.name,'',index,zone.root), startTransport(ctx,signal)])
     signal.throwIfAborted()
-    voice.buffer = run.buffers.get(hit.assetId)
-    voice.connect(gain).connect(ctx.destination)
+    voice = sampleVoice(ctx, run.buffers.get(hit.assetId), hit, {})
+    voice.output.connect(gain).connect(ctx.destination)
     gain.gain.value = volume
     await bounded(signal, () => new Promise(resolve => {
-      voice.onended = resolve
-      voice.start()
+      voice.source.onended = resolve
     }))
   } finally {
-    if (voice.onended) voice.stop()
+    voice?.stop()
     gain.disconnect()
     releaseAudio(signal)
   }

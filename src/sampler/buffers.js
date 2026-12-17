@@ -1,7 +1,8 @@
-import { drumNames } from '../synthDrums.js'
+import { modeledKit } from '../synthDrums.js'
 import { decodeWav, verifyWav } from '../platform/media.js'
 import { soundKey, supportsSound } from '../synthVoices.js'
-import { prepareSample } from './voice.js'
+import { preparePlayback } from './voice.js'
+import { planSample } from '../strudel/samplePlayback.js'
 import { sampleSounds } from './instrument.js'
 
 export async function loadBuffer(ctx, asset, readAsset, signal) {
@@ -33,7 +34,7 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
   const assets = new Map(song.assets?.map(a => [a.id, a]))
   const instruments = new Map(sampleSounds(song.instruments).map(p => [p.slug, p]))
   const buffers = new Map()
-  const ready = new Set()
+  const groups = new Map()
   let size = 0
   function reserve(frames, channels) {
     size += frames * channels * 4
@@ -57,6 +58,14 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
     return buffers.get(id)
   }
   samples?.attach(ctx, reserve)
+  function plan(event) {
+    const sample = event.sample ?? instruments.get(soundKey(event.value.s ?? event.value.sound))
+    const buffer = (event.sample ? samples.buffers : buffers).get(sample.assetId)
+    if (!buffer) return
+    const playback = planSample(event, instruments, { sampleRate:buffer.sampleRate })
+    if (playback) preparePlayback(ctx, buffer, sample, playback, reserve)
+    return playback
+  }
   async function preload(events) {
     for (const event of events) {
       const { value } = event
@@ -66,34 +75,34 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
         continue
       }
       const sound = value.s ?? value.sound
-      if (samples && (samples.registry.size || value.bank) && sound != null) {
-        const [selector, suffix] = String(sound).split(':')
-        try {
+      if (sound == null || Number(value.speed) === 0) continue
+      const [selector, suffix] = String(sound).split(':')
+      try {
+        if (samples && (samples.registry.size || value.bank)) {
           const hit = await samples.resolveSample(selector, value.bank, value.n ?? suffix, value)
           if (hit) {
             event.sample = hit
-            buffers.set(hit.assetId, samples.buffers.get(hit.assetId))
-            continue
-          }
-          const modeledKit = /^(tr808|tr909)$/i.test(value.bank) && Object.hasOwn(drumNames, soundKey(selector))
-          if (value.bank ? !modeledKit : !supportsSound(selector, song.patches, song.instruments))
+            // A local WAV with identical bytes retains its original sample
+            // rate and frame coordinates even when the pack uses host decode.
+            if (!assets.has(hit.assetId)) buffers.set(hit.assetId, samples.buffers.get(hit.assetId))
+          } else if (value.bank ? !modeledKit(value.bank, soundKey(selector)) :
+            !supportsSound(selector, song.patches, song.instruments)) {
             throw Error('Sample is missing. Check the bank, name and pack in Samples → Packs.')
-        } catch (cause) {
-          signal.throwIfAborted()
-          const name = value.bank ? value.bank + '_' + selector : selector
-          throw Object.assign(Error(name + ': ' + cause.message), { fileId: event.fileId })
+          }
         }
+        if (!event.sample) {
+          const p = instruments.get(soundKey(sound))
+          if (!p) continue
+          await load(p.assetId)
+          signal.throwIfAborted()
+        }
+        event.samplePlan = plan(event)
+      } catch (cause) {
+        signal.throwIfAborted()
+        const name = value.bank ? value.bank + '_' + selector : selector
+        throw Object.assign(Error(name + ': ' + cause.message), { fileId: event.fileId })
       }
-      const p = instruments.get(soundKey(sound))
-      if (!p || ready.has(p)) continue
-      const buffer = await load(p.assetId)
-      signal.throwIfAborted()
-      if (buffer) {
-        const { audio } = prepareSample(ctx, buffer, p)
-        if (audio !== buffer) reserve(audio.length, audio.numberOfChannels)
-      }
-      ready.add(p)
     }
   }
-  return { instruments, buffers, preload, load }
+  return { instruments, buffers, packBuffers:samples?.buffers, preload, load, groups, plan }
 }

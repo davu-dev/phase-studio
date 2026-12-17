@@ -1,29 +1,30 @@
-export const sampleRateRatio = (targetHz, rootHz, fineCents = 0) =>
-  targetHz / rootHz * 2 ** (fineCents / 1200)
+import { editedLoop, planSample } from '../strudel/samplePlayback.js'
+export { sampleRateRatio } from '../strudel/samplePlayback.js'
 
 // One edited buffer per immutable descriptor and original AudioBuffer. Every
 // note has its own source and envelope. Never rewrite shared recording bytes.
-const prepared = new WeakMap()
-export function prepareSample(ctx, buffer, p) {
+const forwards = new WeakMap(), backwards = new WeakMap()
+export function prepareSample(ctx, buffer, p, reserve, reverse = false) {
+  const prepared = reverse ? backwards : forwards
   if (!prepared.has(buffer)) prepared.set(buffer, new WeakMap())
   const cache = prepared.get(buffer)
   if (cache.has(p)) return cache.get(p)
   const { start, end } = p.trimFrames
   const size = end - start, rate = buffer.sampleRate
-  const sustain = p.mode === 'sustain'
-  const fade = sustain ? p.crossfadeFrames : 0
-  const from = p.reverse ? end - p.loopFrames.end : p.loopFrames.start - start
-  const to = p.reverse ? end - p.loopFrames.start : p.loopFrames.end - start
-  const direct = !p.reverse && !start && size === buffer.length && !p.fadeInFrames &&
+  const { from, to, fade } = editedLoop(p, size, reverse)
+  const readBackwards = Boolean(p.reverse) !== reverse
+  const direct = !readBackwards && !start && size === buffer.length && !p.fadeInFrames &&
     !p.fadeOutFrames && !fade && !p.normalize
+  if (!direct) reserve?.(size, buffer.numberOfChannels)
   const audio = direct ? buffer : ctx.createBuffer(buffer.numberOfChannels, size, rate)
   let peak = 0
   for (let channel = 0; !direct && channel < buffer.numberOfChannels; channel++) {
     const input = buffer.getChannelData(channel), out = audio.getChannelData(channel)
     for (let i = 0; i < size; i++) {
-      let value = input[p.reverse ? end - i - 1 : start + i]
-      if (i < p.fadeInFrames) value *= i / p.fadeInFrames
-      if (i >= size - p.fadeOutFrames) value *= (size - 1 - i) / p.fadeOutFrames
+      let value = input[readBackwards ? end - i - 1 : start + i]
+      const position = reverse ? size - 1 - i : i
+      if (position < p.fadeInFrames) value *= position / p.fadeInFrames
+      if (position >= size - p.fadeOutFrames) value *= (size - 1 - position) / p.fadeOutFrames
       out[i] = value
       if (p.normalize) peak = Math.max(peak, Math.abs(value))
     }
@@ -39,51 +40,95 @@ export function prepareSample(ctx, buffer, p) {
   return result
 }
 
+// Each generation owns its original AudioBuffers. A reverse copy dies with
+// that generation, even after a failed update. Charge it before allocation.
+const reversed = new WeakMap()
+export function preparePlayback(ctx, buffer, settings, plan, reserve) {
+  if (settings.trimFrames) return prepareSample(ctx, buffer, settings, reserve, plan.reverse)
+  if (!plan.reverse) return { audio:buffer, gain:1 }
+  const audio = buffer
+  if (!reversed.has(audio)) {
+    reserve?.(audio.length, audio.numberOfChannels)
+    const copy = ctx.createBuffer(audio.numberOfChannels, audio.length, audio.sampleRate)
+    for (let c = 0; c < audio.numberOfChannels; c++) {
+      const input = audio.getChannelData(c), output = copy.getChannelData(c)
+      // The pinned sampler uses the channel index as the destination
+      // frame offset. Local WAV edits retain their exact stereo alignment.
+      for (let i = c; i < audio.length; i++) output[i] = input[audio.length - 1 - i + c]
+    }
+    reversed.set(audio, copy)
+  }
+  return { audio:reversed.get(audio), gain:1 }
+}
+
+function groupOutput(ctx, groups, source, input, start, plan) {
+  const { cutGroup, stack, elapsed, remaining } = plan
+  if (cutGroup == null || !groups) return input
+  const output = ctx.createGain()
+  input.connect(output)
+  const onset = start - elapsed
+  let voices = groups.get(cutGroup)
+  if (voices && (!stack || Math.abs(voices.onset - onset) > 1e-8)) {
+    for (const fade of voices.fades) fade(voices.start === start ? onset : start)
+    voices = null
+  }
+  if (!voices) {
+    voices = { onset, start, fades:new Set() }
+    groups.set(cutGroup, voices)
+  }
+  function choke(at) {
+    const end = Math.max(start, at + .01)
+    output.gain.setValueAtTime(Math.max(0, Math.min(1, (end - start) / .01)), Math.max(at, start))
+    output.gain.linearRampToValueAtTime(0, end)
+    source.stop(Math.min(end, start + remaining))
+  }
+  voices.fades.add(choke)
+  source.addEventListener('ended', () => {
+    voices.fades.delete(choke)
+    if (!voices.fades.size && groups.get(cutGroup) === voices) groups.delete(cutGroup)
+  }, {once:true})
+  return output
+}
+
 export function sampleVoice(ctx, buffer, settings, event) {
-  const { rootHz, fineCents, mode, adsr } = settings
-  const { start = ctx.currentTime, targetHz = rootHz, elapsed = 0, duration = Infinity,
-    gateLimit = Infinity, gated = false } = event
-  const speed = sampleRateRatio(targetHz, rootHz, fineCents)
-  const loop = mode === 'sustain'
-  const { audio, from, to, gain } = prepareSample(ctx, buffer, settings)
-  let offset = elapsed * audio.sampleRate * speed
-  if (loop && offset >= to) offset = from + (offset - to) % (to - from)
-  if (offset >= audio.length) return
-  const natural = loop ? Infinity : (audio.length - offset) / audio.sampleRate / speed
-  const end = Math.min(natural, gateLimit)
-  const length = Math.min(loop || gated ? duration : Infinity, end)
+  const { start = ctx.currentTime, groups } = event
+  const plan = event.plan ?? planSample({ sample:settings, value:event.value ?? {} }, null,
+    { ...event, sampleRate:buffer.sampleRate })
+  if (!plan) return
+  const { rate:speed, offset, length, elapsed, remaining, gate, loop, adsr } = plan
+  const { audio, gain } = preparePlayback(ctx, buffer, settings, plan, event.reserve)
   const source = ctx.createBufferSource()
   source.buffer = audio
   source.playbackRate.value = speed
   source.loop = loop
   if (loop) {
-    source.loopStart = from / audio.sampleRate
-    source.loopEnd = to / audio.sampleRate
+    source.loopStart = plan.loopStart
+    source.loopEnd = plan.loopEnd
   }
-
-  const output = ctx.createGain()
-  source.connect(output)
-  const amplitude = output.gain
-  const { attack, decay, sustain, release } = event.adsr ?? adsr
-  const a = Math.max(.001, attack), d = Math.max(.001, decay)
-  const levelAt = t => gain * (t < a ? t / a : 1 + (sustain - 1) * Math.min(1, (t - a) / d))
-  // A held key may be released during any stage. Rebuild that short
-  // envelope up to note-off, including in browsers without cancelAndHold.
-  function schedule(gate) {
-    const off = Math.min(gate, Math.max(0, end - .002))
-    const point = time => amplitude.linearRampToValueAtTime(levelAt(elapsed + time), start + time)
-    amplitude.setValueAtTime(0, start)
-    if (elapsed) point(Math.min(.002, off))
-    for (const t of [a, a + d]) if (t > elapsed + (elapsed ? .002 : 0) && t < elapsed + off) point(t - elapsed)
+  const envelope = ctx.createGain()
+  source.connect(envelope)
+  const amplitude = envelope.gain
+  const { attack, decay, sustain, release } = adsr
+  const levelAt = t => gain * (t < attack ? t / attack :
+    1 + (sustain - 1) * Math.min(1, (t - attack) / decay))
+  // Rebuild the envelope at the original phase, including a seek into a
+  // release or a note-off during attack. The source may reach EOF earlier.
+  function schedule(off) {
+    const level = levelAt(off)
+    const value = t => t < off ? levelAt(t) : level * Math.max(0, 1 - (t - off) / release)
+    amplitude.setValueAtTime(value(elapsed), start)
+    const point = t => amplitude.linearRampToValueAtTime(value(t), start + (t - elapsed))
+    for (const t of [attack, attack + decay]) if (t > elapsed && t < off) point(t)
     if (Number.isFinite(off)) {
-      point(off)
-      const tail = Math.min(end, off + Math.max(.007, release))
-      amplitude.linearRampToValueAtTime(0, start + tail)
-      source.stop(start + tail)
+      if (off > elapsed) point(off)
+      amplitude.linearRampToValueAtTime(0, start + (off + release - elapsed))
+      source.stop(start + Math.min(remaining, off + release - elapsed) + .01)
     }
   }
-  source.start(start, offset / audio.sampleRate)
-  schedule(length)
+  source.start(start, offset)
+  schedule(gate)
+  if (Number.isFinite(event.gateLimit)) source.stop(start + Math.min(remaining + .01, event.gateLimit))
+  const output = groupOutput(ctx, groups, source, envelope, start, plan)
   let finished = Number.isFinite(length)
   return {
     source, output, length, speed,

@@ -82,7 +82,11 @@ function openProgram(signal, samples) {
     },
     async compile(song) {
       await samples.setup()
-      return request({ song: scoreInput(song), run: samples.generation })
+      const metadata = await request({ song: scoreInput(song), run: samples.generation })
+      // After the last awaited samples() call, tell the worker which
+      // selectors can outlast their step. No URLs, grants or bytes cross.
+      if (samples.registry.size) port.postMessage({ sampleNames:[...samples.registry.keys()] })
+      return metadata
     },
     async query(plan, from, until, recover = false) {
       const windows = [...plan.windows(from, until)]
@@ -109,6 +113,29 @@ export async function compositionReport(input, signal) {
     return await worker.composition(input)
   } finally {
     worker.close()
+  }
+}
+
+// Resume onsets are in score order, oldest first. A short hit can already
+// have ended at a seek while still cutting off an earlier, longer voice.
+function pruneResumedSamples(events) {
+  const next = new Map()
+  let start
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]
+    if (!event.elapsed || !('samplePlan' in event)) continue
+    const group = event.value.cut ?? event.value.scut
+    if (group == null) continue
+    if (event.start !== start) {
+      start = event.start
+      next.clear()
+    }
+    const later = next.get(group)
+    if (later?.elapsed >= .01 && (later.value.cut != null || later.elapsed !== event.elapsed)) {
+      event.samplePlan = undefined
+    } else {
+      next.set(group, event)
+    }
   }
 }
 
@@ -146,6 +173,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
     },
     schedule(events, origin, bpm, trace) {
       const cps = bpm / 240
+      if (events.some(e => e.elapsed && 'samplePlan' in e)) pruneResumedSamples(events)
       for (const event of events) {
         const { synth, channel } = tracks.get(event.trackId)
         const time = origin + event.start
@@ -180,7 +208,13 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
         if (time < context.currentTime - 0.06) continue
         try {
           const onset = Math.max(time, context.currentTime)
-          const triggered = synth.trigger(event.value, onset, event.duration, cps, undefined, event.gateLimit, event.elapsed, event.sample)
+          if ('samplePlan' in event && !event.samplePlan) continue
+          if (event.samplePlan && event.elapsed) {
+            event.duration = event.samplePlan.length || event.samplePlan.remaining
+            event.durationTicks = ticksAt(event.duration, bpm)
+          }
+          const triggered = synth.trigger(event.value, onset, event.duration, cps, undefined,
+            event.gateLimit, event.elapsed, event.sample, event.samplePlan)
           if (triggered && trace) trace.queue(event, onset, event.pass)
         } catch (cause) {
           throw Object.assign(new Error(`${file.name}: ${cause.message}`), { fileId: file.id })
@@ -190,6 +224,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
     stop(time = context.currentTime, synthRelease = time) {
       for (const voice of regions.values()) voice.stop(time)
       regions.clear()
+      media.groups.clear()
       for (const { synth } of tracks.values()) synth.stop(synthRelease)
       setTimeout(() => bus.disconnect(), Math.max(0, time - context.currentTime) * 1000 + 80)
     },
@@ -346,10 +381,15 @@ export function getPosition() {
   return current ? secondsAt(getTick(), current.plan.bpm) : 0
 }
 
+function activeDuration(event) {
+  if ('samplePlan' in event) return event.samplePlan?.remaining ?? 0
+  return Math.max(event.duration, .065)
+}
+
 export function getActiveEvents() {
   if (!current) return []
   const now = context.currentTime - current.origin
-  return current.events.filter((e) => e.start <= now && e.start + Math.max(e.duration, 0.065) > now)
+  return current.events.filter(e => e.start <= now && e.start + activeDuration(e) > now)
 }
 
 export function setVolume(value) {
@@ -462,7 +502,7 @@ async function pump(session) {
     if (session !== current) return
     graph.schedule(events, origin, plan.bpm, session.trace)
     session.events = session.events
-      .filter(event => event.start + Math.max(event.duration, 0.065) > now)
+      .filter(event => event.start + activeDuration(event) > now)
       .concat(events)
     session.until = until
   } catch (error) {
@@ -516,12 +556,16 @@ function rebasePrepared(queue, original, plan, media, patches) {
         const instrument = media.instruments.get(key)
         const voice = resolveVoice(value, key, instrument ?? event.sample ?? patchSlugs.has(key))
         if (!voice || voice.drum) return false
-        const natural = (event.sample || instrument?.mode === 'one-shot') && value.clip == null && value.duration == null
-        if (!natural && age >= event.duration) return false
+        if (!event.samplePlan && age >= event.duration) return false
       }
       const duration = Math.max(0, event.duration - age)
-      held.push({ ...event, start: 0, tick, duration, durationTicks: ticksAt(duration, plan.bpm),
-        elapsed: (event.elapsed ?? 0) + age, gateLimit: event.gateLimit - age })
+      const resumed = { ...event, start: 0, tick, duration, durationTicks: ticksAt(duration, plan.bpm),
+        elapsed: (event.elapsed ?? 0) + age, gateLimit: event.gateLimit - age }
+      if (event.samplePlan) {
+        resumed.sampleGate = event.samplePlan.gate
+        resumed.samplePlan = media.plan(resumed)
+      }
+      held.push(resumed)
       return false
     })
   }
