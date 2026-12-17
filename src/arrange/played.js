@@ -83,3 +83,50 @@ export function* playedEvents(clip, start, end, entering, bpm, samplers) {
     }
   }
 }
+
+// Use saved onset density to partition before a worker query. Never retry
+// a procedural source, and keep resume flags only on the first subwindow.
+export function capturedWindows(clips, windows, bpm) {
+  const result = []
+  for (const window of windows) {
+    const { start, end } = window.range
+    const ticks = []
+    for (const clip of clips) {
+      if (clip.start >= end || clip.start + clip.length <= start) continue
+      const origin = (clip.clock === 'song' ? 0 : clip.start) - clip.offset
+      for (const rows of [clip.performance.events, clip.performance.mix]) {
+        for (const row of rows) {
+          const tick = origin + ticksAt(row.seconds, bpm)
+          if (tick >= end || tick >= clip.start + clip.length) break
+          if (tick >= start && tick >= clip.start) ticks.push(tick)
+        }
+      }
+    }
+    if (ticks.length <= 1024) {
+      result.push(window)
+      continue
+    }
+    ticks.sort((a, b) => a - b)
+    let from = start,
+      batchStart = 0
+    function emit(to) {
+      result.push({
+        output: window.output + (from - start),
+        range: { ...(from === start && window.range), start: from, end: to },
+        resume: from === start && window.resume,
+      })
+      from = to
+    }
+    for (let i = 0; i < ticks.length; ) {
+      let next = i + 1
+      while (next < ticks.length && ticks[i] === ticks[next]) next++
+      if (i > batchStart && next - batchStart > 1024) {
+        emit((ticks[i - 1] + ticks[i]) / 2)
+        batchStart = i
+      }
+      i = next
+    }
+    emit(end)
+  }
+  return result
+}

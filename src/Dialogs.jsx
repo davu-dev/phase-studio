@@ -548,6 +548,7 @@ function Recovery({ song, conflictSong, pendingSongs, store, recovery, retry, re
 function PerformanceReview({ dialog, close, createTake, discardTake, ...props }) {
   const { take } = dialog
   const versions = take.changes.filter(c => c.song).length
+  const available = (take.played ?? take.trace).events.length > 0
   const fixed = take.played?.tempoHistory[0]?.cps * 240
   const linkable = versions===1 && fixed>=30 && fixed<=320 && !take.played.requiresCapture &&
     take.played.tempoHistory.length===1 && take.played.inputs.length===1
@@ -567,19 +568,19 @@ function PerformanceReview({ dialog, close, createTake, discardTake, ...props })
         The original song and arrangement stay in place. Undo once in the take to clear the capture.</p>
       <p>Fader moves and applied numeric Sound Lab knobs are saved as points for future automation.
         Playback uses the captured tempo, static levels and initial patches. Procedural patterns may play differently.</p></>}
-      {!take.trace.events.length && <p className="failure">No played onsets. Unmute a track and play a longer section.</p>}
+      {!available && <p className="failure">No played onsets. Unmute a track and play a longer section.</p>}
       <small>This review stays in this tab until reload. Choose Review take to reopen it.</small>
       {linkable && <button className="secondary" title="Rerun the original code. Random values may change."
         onClick={()=>{try { createTake({...take,played:undefined,bpm:fixed}) } catch (e) { fail(e.message) }}}>
         Link original patterns
       </button>}
-      {!take.played && !!take.trace.events.length && <button className="secondary" onClick={() => setConverting(true)}>
+      {!take.played && available && <button className="secondary" onClick={() => setConverting(true)}>
         Convert played events
       </button>}
       {error && <p className="failure" role="alert">{error}</p>}
       <footer className="score-actions">
         <button className="secondary" onClick={discardTake}>Discard</button>
-        <button disabled={!take.trace.events.length} className="primary" onClick={() => {
+        <button disabled={!available} className="primary" onClick={() => {
           try { createTake(take) } catch (e) { fail(e.message) }
         }}>{take.played ? 'Create captured phrase' : 'Create take project'}</button>
       </footer>

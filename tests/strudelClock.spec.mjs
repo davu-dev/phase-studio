@@ -115,6 +115,25 @@ test('synced tabs share phase and stop independently', async ({ page, context })
   await second.waitForTimeout(260)
   const [a, b] = await Promise.all([page, second].map((p) => p.evaluate(() => engine.getTick() / 3840)))
   expect(Math.abs(a - b)).toBeLessThan(0.16)
+  await page.evaluate(async () => {
+    song.patterns[0].source = 'setcps(3);note("a3*4")'
+    await engine.playSong(song, { sync: true })
+  })
+  for (let i = 0; i < 3; i++) {
+    await page.waitForTimeout(470)
+    const snapshots = await Promise.all(
+      [page, second].map((p) =>
+        p.evaluate(() => ({
+          rate: engine.getLiveBpm(),
+          cycle: engine.getTick() / 3840,
+          time: Date.now(),
+        })),
+      ),
+    )
+    const [a, b] = snapshots
+    expect(b.rate).toBe(720)
+    expect(Math.abs(a.cycle - b.cycle - (a.time - b.time) * 0.003)).toBeLessThan(0.12)
+  }
   await page.evaluate(() => engine.stop())
   await second.waitForTimeout(250)
   expect(await second.evaluate(() => engine.getTick() / 3840)).toBeGreaterThan(b)
@@ -179,4 +198,112 @@ test('Pause preserves the live tempo and elapsed time after a change', async ({ 
   await expect(page.locator('.readiness')).toHaveText('Playing')
   await expect(page.getByLabel('Tempo', { exact: true })).toHaveValue('240')
   await page.locator('.stop').click()
+})
+
+test('pause, resume and seek preserve performed tempo edits and held revisions', async ({ page }) => {
+  const sends = []
+  page.on('console', (m) => {
+    if (m.text().startsWith('frontier ')) sends.push(Number(m.text().split(' ')[1]))
+  })
+  await setup(page, 'setcps(.5); note("a3").slow(4)')
+  const result = await page.evaluate(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+    await engine.playSong(song)
+    await sleep(480)
+    song.patterns[0].source = `setcps(1)
+$: note("d2").slow(4)
+$: s("hh*8").onSchedule(h=>console.log('frontier '+Number(h.whole.begin)))`
+    await engine.playSong(song)
+    await sleep(560)
+    const checkpoint = engine.pauseCheckpoint()
+    const from = engine.getTick()
+    engine.stop()
+    await engine.playSong(song, { checkpoint, from, resume: true })
+    const position = engine.getPosition()
+    await sleep(410)
+    const notes = () => engine.getActiveEvents().map((e) => e.value.note)
+    const resumed = notes()
+    await engine.seek(384)
+    const seek = engine.getPosition()
+    const rate = engine.getLiveBpm()
+    await sleep(200)
+    const sought = notes()
+    engine.stop()
+    return { resumed, sought, rate, seek, position, before: checkpoint.seconds, frontier: checkpoint.committed }
+  })
+  expect(result.position).toBeCloseTo(result.before, 2)
+  expect(sends.length).toBeGreaterThan(3)
+  for (let i = 1; i < sends.length; i++) expect(sends[i] - sends[i - 1]).toBeCloseTo(0.125, 5)
+  expect(result.resumed).toEqual(['a3'])
+  expect(result.seek).toBeCloseTo(0.2, 2)
+  expect(result.rate).toBe(120)
+  expect(result.sought).toEqual(['a3'])
+})
+
+test('capture starts during a sustained note with its remaining gate', async ({ page }) => {
+  await setup(page, 'stack(note("a3").slow(2),s("bd").slow(2))')
+  const result = await page.evaluate(async () => {
+    await engine.playSong(song)
+    await new Promise((r) => setTimeout(r, 710))
+    const at = engine.getPosition()
+    engine.beginPerformance()
+    await new Promise((r) => setTimeout(r, 200))
+    const take = engine.finishPerformance()
+    engine.stop()
+    return { at, events: take.played.events }
+  })
+  expect(result.events).toHaveLength(1)
+  expect(result.events[0].seconds).toBe(0)
+  expect(result.events[0].elapsed).toBeCloseTo(result.at, 1)
+  expect(result.events[0].duration).toBeCloseTo(4 - result.at, 1)
+})
+
+test('a saved dense phrase replays and exports without resetting mix', async ({ page }) => {
+  await setup(page, 'note("d4")')
+  const result = await page.evaluate(async () => {
+    const { restoreLive, exportProject } = await import('/src/project.js')
+    song.mode = 'arrange'
+    song.clips = [
+      {
+        id: 'dense',
+        patternId: song.patterns[0].id,
+        trackId: song.tracks[0].id,
+        start: 0,
+        length: 3840,
+        clock: 'local',
+        offset: 0,
+        muted: false,
+        performance: {
+          version: 1,
+          seconds: 2,
+          inputs: [],
+          revisions: [],
+          tempoHistory: [{ seconds: 0, cps: 0.5, cycle: 0 }],
+          mix: [
+            { seconds: 0, volume: 0.4 },
+            { seconds: 1, volume: 0 },
+          ],
+          events: Array.from({ length: 3072 }, (_, i) => ({
+            seconds: i / 1536,
+            duration: 0.001,
+            cps: 0.5,
+            value: { note: 'a3', s: 'sine', gain: 0.1, release: 0.001 },
+            whole: ['0', '1'],
+            part: ['0', '1'],
+          })),
+        },
+      },
+    ]
+    const reopened = restoreLive(exportProject(song))
+    const wav = await engine.renderSong(reopened)
+    const samples = new Int16Array(await wav.arrayBuffer(), 44)
+    await engine.playSong(reopened)
+    await new Promise((r) => setTimeout(r, 160))
+    engine.stop()
+    const peak = (data) => data.reduce((a, b) => Math.max(a, Math.abs(b)), 0)
+    return [samples.length / 2, peak(samples.slice(0, 44100)), peak(samples.slice(-22050))]
+  })
+  expect(result[0]).toBe(88200)
+  expect(result[1]).toBeGreaterThan(50)
+  expect(result[2]).toBeLessThan(5)
 })

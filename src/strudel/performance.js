@@ -1,14 +1,17 @@
+import { replayPrefix, seedHeld } from './history.js'
 import { cycleAt, timeAt, cpsAt } from './clock.js'
 import { ticksPerCycle, displayTick } from '../studio/time.js'
 import { checkRange, renderRange, renderLength } from '../studio/transport.js'
 
 // Output is in seconds throughout a live Strudel set, including a bounce.
 // Only the editor and the fixed Arrange timeline need tick coordinates.
-export async function performancePlan(program, bpm, { from = 0, replacement, end, synced, inputs } = {}) {
-  const tempoHistory = replacement?.history.slice() ?? []
+export async function performancePlan(program, bpm, { from = 0, replacement, end, synced, inputs, checkpoint } = {}) {
+  const prefix = checkpoint?.history && replayPrefix(checkpoint)
+  const tempoHistory = checkpoint?.tempo?.slice() ?? replacement?.history.slice() ?? []
   let reset = { cycle: 0, seconds: 0, cps: bpm / 240 }
   if (replacement) reset = { ...reset, cycle: replacement.cycle, seconds: replacement.seconds }
-  let cursor = reset
+  if (prefix) reset = prefix.reset
+  let cursor = prefix ? { seconds: prefix.start, cycle: cycleAt(prefix.start, tempoHistory) } : reset
   async function query(options) {
     const result = await program.timing({ reset, ...options, synced, inputs })
     reset = undefined
@@ -21,11 +24,37 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
     return result.events
   }
   if (!Number.isFinite(from) || from < 0) throw Error('Invalid playback position.')
-  for (let i = 0; cursor.cycle < from / ticksPerCycle; i++) {
+  const reconstruct = !prefix || checkpoint.seconds > checkpoint.committed
+  for (let i = 0; reconstruct && cursor.cycle < from / ticksPerCycle; i++) {
     if (i >= 4096) throw Error('Seek exceeds 4,096 timing windows. Choose an earlier position.')
     await query({ end: from / ticksPerCycle, seconds: 4, reconstruct: true })
   }
   const offset = cursor.seconds
+  let anchor, correction
+  async function sharedWindow(seconds, point) {
+    // Split at the sender's effective phase. When a pulse arrives after
+    // that boundary, converge monotonically over the next window instead
+    // of duplicating an onset or moving an already scheduled voice.
+    const events = []
+    const until = cursor.seconds + seconds
+    if (point && point !== anchor && point.seconds < until) {
+      anchor = point
+      if (point.seconds > cursor.seconds + 1e-9)
+        events.push(...(await query({ seconds: point.seconds - cursor.seconds, live: true })))
+      const delta = point.cycle + (cursor.seconds - point.seconds) * point.cps - cursor.cycle
+      const span = Math.max(0.1, (-2 * delta) / point.cps)
+      correction = Math.abs(delta) > 1e-9 ? { until: cursor.seconds + span, cps: point.cps } : undefined
+      reset = { ...cursor, cps: point.cps + delta / span }
+    }
+    if (correction && correction.until <= until + 1e-9) {
+      if (correction.until > cursor.seconds + 1e-9)
+        events.push(...(await query({ seconds: correction.until - cursor.seconds, live: true })))
+      reset = { ...cursor, cps: correction.cps }
+      correction = undefined
+    }
+    if (until > cursor.seconds + 1e-9) events.push(...(await query({ seconds: until - cursor.seconds, live: true })))
+    return events
+  }
   const plan = {
     dynamic: true,
     bpm,
@@ -41,9 +70,20 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
     get cycle() {
       return cursor.cycle
     },
-    async next(seconds, rate) {
-      if (synced && rate && rate !== tempoHistory.at(-1)?.cps) reset = { ...cursor, cps: rate }
-      const events = await query({ seconds, end, live: end == null })
+    async next(seconds, point) {
+      const events = []
+      if (prefix) {
+        const to = Math.min(checkpoint.committed, cursor.seconds + seconds)
+        events.push(...prefix.read(to, offset))
+        if (to > cursor.seconds) {
+          seconds -= to - cursor.seconds
+          cursor = { seconds: to, cycle: cycleAt(to, tempoHistory) }
+        }
+      }
+      if (seconds > 1e-9) {
+        const batch = synced ? await sharedWindow(seconds, point) : await query({ seconds, end, live: end == null })
+        for (const event of batch) events.push(event)
+      }
       for (const event of events) {
         const age = Math.max(0, offset - event.seconds)
         event.start = Math.max(0, event.seconds - offset)
@@ -92,8 +132,10 @@ export async function planRange(program, song, bpm, range = renderRange(song)) {
 // note trace. Only read the audible session up to the audio clock frontier.
 export function enterPerformance(take, session, now) {
   const { plan, origin, inputs } = session
+  const entering = !take.played
   take.origin ??= now
   take.played ??= { version: 1, tempoHistory: [], inputs: [], events: [] }
+  if (entering) seedHeld(take.played, session, now)
   const { tempoHistory } = take.played
   const seconds = now - take.origin
   const offset = now - origin + plan.offset

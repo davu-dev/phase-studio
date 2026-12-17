@@ -1,3 +1,5 @@
+import { capturedWindows } from './arrange/played.js'
+import { checkpointAt, commitHistory } from './strudel/history.js'
 import { joinClock } from './platform/tabClock.js'
 import { performancePlan, planRange, enterPerformance, collectPerformance } from './strudel/performance.js'
 import { timeAt, cpsAt } from './strudel/clock.js'
@@ -21,7 +23,7 @@ import { liveContext, releaseAudio, startTransport } from './liveAudio.js'
 // only that worker. A new edit never overwrites a working live program until
 // the first batch of replacement notes has compiled and scheduled.
 function openProgram(signal, samples, profile) {
-  let session
+  let session, captured
   if (profile !== 'strudel') {
     signal.throwIfAborted()
     session = connect(new Worker(new URL('./engine-worker.js', import.meta.url), {type:'module'}),signal,samples)
@@ -35,6 +37,7 @@ function openProgram(signal, samples, profile) {
       return request({ composition: input })
     },
     async compile(song) {
+      captured=song.mode==='arrange' && song.clips.filter(c=>c.performance && !c.muted)
       await samples.setup()
       if (profile === 'strudel') session = await startLanguage(signal,samples)
       const metadata = await request({ song: scoreInput(song), run: samples.generation })
@@ -48,9 +51,20 @@ function openProgram(signal, samples, profile) {
       return metadata
     },
     async query(plan, from, until, recover = false) {
-      const windows = [...plan.windows(from, until)]
+      let windows = [...plan.windows(from, until)]
       if (recover && windows.length) windows[0].range.resumeAudio = true
-      const batches = windows.length === 1
+      let batches
+      if (captured?.length) {
+        windows=capturedWindows(captured,windows,plan.bpm)
+        batches=[]
+        let count=0
+        for (const window of windows) {
+          const batch=await request(window)
+          count+=batch.length
+          if (count>65536) throw Error('More than 65,536 events in one captured window. Shorten the range.')
+          batches.push(batch)
+        }
+      } else batches = windows.length === 1
         ? [await request(windows[0])]
         : await request({ windows })
       return windows.flatMap((window, index) => {
@@ -419,9 +433,8 @@ export function getLiveBpm() {
 export function pauseCheckpoint() {
   const session = displaySession()
   if (!session?.plan.dynamic) return
-  const {plan,inputs,until} = session
-  const seconds = plan.offset+elapsed(session)
-  return {seconds,bpm:plan.rateAt(elapsed(session))*240,inputs:{...inputs},committed:plan.offset+until}
+  const seconds = session.plan.offset+elapsed(session)
+  return checkpointAt(session,seconds) ?? {seconds,bpm:getLiveBpm()}
 }
 
 export function getPosition() {
@@ -543,6 +556,7 @@ export function stop() {
 const tails = new Set()
 
 function commitHooks(session, events) {
+  commitHistory(session,events)
   const { program, origin, control, until } = session
   const now = context.currentTime
   const ids = []
@@ -573,7 +587,14 @@ async function refillClock(session) {
   session.sync?.check()
   const lag = elapsed(session)-session.until
   const seconds = Math.min(4, Math.max(.1, Math.ceil(lag*10)/10))
-  const events = await session.plan.next(seconds,session.sync?.state?.cps)
+  // Translate an incoming effective wall time into this tab's audio
+  // timeline once. Heartbeats repeat the anchor without moving it.
+  const point = session.sync?.state
+  if (point && point.wall!==session.anchorWall) {
+    session.anchorWall=point.wall
+    session.anchor={...point,seconds:session.plan.offset+context.currentTime-session.origin+(point.wall-Date.now())/1000}
+  }
+  const events = await session.plan.next(seconds,session.anchor)
   await session.media.preload(events)
   if (session !== current) return
   session.graph.schedule(events, session.origin, session.plan.bpm, session.trace)
@@ -645,8 +666,9 @@ export async function seek(tick) {
   const source = current ?? pending
   if (!source) throw Error('Start playback before seeking.')
   const { song, options, levels } = source
+  const checkpoint=source.plan?.dynamic ? checkpointAt(source,undefined,tick) : undefined
   stop()
-  return start(song, { ...options, checkpoint:undefined, from: tick, resume: true }, levels)
+  return start(song, { ...options, checkpoint, from: tick, resume: true }, levels)
 }
 
 // A slow pack load can move the handoff. Trim elapsed output from the
@@ -798,7 +820,7 @@ async function start(song, options, levels) {
         previous.handoffUntil = Math.min(context.currentTime+.08,previous.origin+previous.until-.07)
         const {plan,until,origin} = previous
         const seconds = plan.offset + until
-        replacement = {history:plan.tempoHistory,seconds,cycle:plan.cycle}
+        replacement = {history:plan.tempoHistory.filter(p=>p.seconds<=seconds),seconds,cycle:plan.cycle}
         time = origin + until
         if (!metadata.tempoFileId && song.bpm === previous.song.bpm) rate=plan.rateAt(until)*240
       } else if (sync?.state) {
@@ -811,6 +833,7 @@ async function start(song, options, levels) {
       }
       const plan = await performancePlan(program,rate,{
         from:replacement ? 0 : options.from, replacement, inputs, synced:!!sync,
+        checkpoint:replacement || sync ? undefined : options.checkpoint,
       })
       const events = await plan.next(.2)
       await media.preload(events)
@@ -870,10 +893,21 @@ async function start(song, options, levels) {
       control, detach, program, graph, media, origin, plan, until, step, events, prepared, hasPacks, sampleMap,
       song, options, levels, trace, tracks, inputs, inputHistory:[],sync,
     }
+    if (dynamic) {
+      if (previous?.history) {
+        session.history=previous.history
+        if (session.history.end>plan.offset+1e-9) {
+          session.history.events=session.history.events.filter(e=>e.seconds<plan.offset)
+          session.history.end=plan.offset
+        }
+      } else if (!sync) session.history=options.checkpoint?.history
+    }
     transitions.push(session)
     current = session
+    session.anchorWall=sync?.state?.wall
     if (sync && (previous || !sync.state)) {
-      sync.commit({wall:Date.now()+1000*(origin-context.currentTime),cycle:plan.tickAt(0)/ticksPerCycle,
+      session.anchorWall=Date.now()+1000*(origin-context.currentTime)
+      sync.commit({wall:session.anchorWall,cycle:plan.tickAt(0)/ticksPerCycle,
         seconds:plan.offset,cps:plan.rateAt(0)})
     }
     if (dynamic) {

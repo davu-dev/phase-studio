@@ -121,3 +121,63 @@ test('import rejects invalid captured clocks and event data', () => {
   assert.throws(() => checkPlayed({ ...record, events: [{ seconds: 3 }] }), /captured/)
   assert.throws(() => checkPlayed({ ...record, tempoHistory: [{ seconds: 0, cps: 0, cycle: 0 }] }), /captured/)
 })
+
+import { performancePlan } from '../src/strudel/performance.js'
+test('a shared tempo anchor moves the next window to the same phase even after a late message', async (t) => {
+  for (const ahead of [0.17, 0.24]) {
+    const session = await open(t, 's("hh*32")')
+    const plan = await performancePlan({ timing: (timing) => session.request({ timing }) }, 240, { synced: true })
+    await plan.next(ahead)
+    const anchor = { seconds: 0.2, cycle: 0.2, cps: 3 }
+    await plan.next(0.2, anchor)
+    await plan.next(0.3, anchor)
+    assert.ok(Math.abs(plan.cycle - (0.2 + (plan.until - 0.2) * 3)) < 1e-8)
+  }
+})
+
+import { seedHeld } from '../src/strudel/history.js'
+import { capturedWindows, playedEvents } from '../src/arrange/played.js'
+test('a carried sample resumes with its actual gate and elapsed source position', () => {
+  const played = { events: [] }
+  const sample = {
+    start: -0.5,
+    elapsed: 0.25,
+    duration: 0.1,
+    played: true,
+    carried: true,
+    value: { s: 'bd' },
+    sample: { assetId: 'hit' },
+    samplePlan: { remaining: 2, length: 1.9, gate: 2.15 },
+  }
+  seedHeld(played, { origin: 1, events: [sample, { ...sample, played: false }, { ...sample, start: -2 }] }, 1.5)
+  assert.equal(played.events.length, 1)
+  assert.equal(played.events[0].elapsed, 1.25)
+  assert.equal(played.events[0].sampleGate, 2.15)
+  assert.equal(played.events[0].sampleId, 'hit')
+})
+
+test('capture subwindows partition onsets and issue one mix entry per wrap', () => {
+  const clip = {
+    start: 0,
+    offset: 0,
+    length: 3840,
+    performance: {
+      events: Array.from({ length: 3072 }, (_, n) => ({ seconds: n / 1536, duration: 0.001, value: { s: 'bd', n } })),
+      mix: [
+        { seconds: 0, volume: 0.8 },
+        { seconds: 0.67, volume: 0.3 },
+      ],
+    },
+  }
+  const rows = capturedWindows(
+    [clip],
+    [0, 3840].map((output) => ({ range: { start: 0, end: 3840 }, output, resume: true })),
+    120,
+  )
+  const events = rows.flatMap((w) => [...playedEvents(clip, w.range.start, w.range.end, w.resume, 120, new Map())])
+  assert.equal(events.filter((e) => e.initial).length, 2)
+  assert.deepEqual(
+    events.filter((e) => e.volume == null).map((e) => e.value.n),
+    Array.from({ length: 6144 }, (_, i) => i % 3072),
+  )
+})
