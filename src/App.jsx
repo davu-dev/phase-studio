@@ -409,9 +409,19 @@ function StudioView({ initial, store }) {
     stopPreview()
     if (playing || pending) log('Playback stopped.')
   }
-  function pause() {
+  async function pause() {
     const tick = getTick()
-    const clock = pauseCheckpoint()
+    const n = generation.current
+    let clock
+    try {
+      clock = await pauseCheckpoint()
+    } catch (error) {
+      if (n !== generation.current || error.name === 'AbortError') return
+      halt()
+      reportError(error)
+      return
+    }
+    if (n !== generation.current) return
     halt()
     setPosition(tick)
     // Only edits made after Pause should invalidate the displayed tempo.

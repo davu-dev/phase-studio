@@ -33,6 +33,7 @@ function openProgram(signal, samples, profile) {
     generation:samples?.generation,
     timing:timing=>request({timing}),
     dispatch:commit=>session.port.postMessage({commit}),
+    deliver:commit=>request({commit,acknowledge:true}),
     composition(input) {
       return request({ composition: input })
     },
@@ -435,13 +436,34 @@ export function getLiveBpm() {
   if (session?.plan.dynamic) return session.plan.rateAt(elapsed(session))*240
 }
 
-export function pauseCheckpoint() {
+export async function pauseCheckpoint() {
   const session = displaySession()
   if (!session?.plan.dynamic) return
   const seconds = session.plan.offset+elapsed(session)
   // Position follows the audible graph. A queued replacement already
   // owns the tempo map through the end of the committed lookahead.
-  return checkpointAt(current,seconds) ?? {seconds,bpm:getLiveBpm()}
+  const owner = current
+  const checkpoint = checkpointAt(owner,seconds) ?? {seconds,bpm:getLiveBpm()}
+  // The lookahead is replayed without hooks. Before retiring this worker,
+  // ensure it actually ran the callbacks for that entire prefix.
+  if (owner.delivery) {
+    let timer
+    try {
+      await Promise.race([
+        owner.delivery,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new DOMException('A Strudel callback stalled during Pause.', 'TimeoutError')), 500)
+        }),
+      ])
+    } catch (error) {
+      if (error.name === 'TimeoutError' && owner === current && !pending) stop()
+      throw error
+    } finally {
+      clearTimeout(timer)
+    }
+    if (current !== owner) throw new DOMException('Playback changed during Pause.', 'AbortError')
+  }
+  return checkpoint
 }
 
 export function getPosition() {
@@ -573,7 +595,15 @@ function commitHooks(session, events) {
     ids.push([e.id, !repeated && e.start+origin >= now-.06 ? e.start : null])
   }
   commitWindow(run,{events:events.filter(e=>e.hook),start:0,end:until})
-  if (ids.length) program.dispatch({ids,now,origin})
+  if (!ids.length) return
+  session.delivery = program.deliver({ids,now,origin})
+  session.delivery.then(() => {
+    session.delivery = undefined
+  }, error => {
+    if (current !== session) return
+    stop()
+    session.options.onError?.(error)
+  })
 }
 
 function drainTails() {
@@ -589,7 +619,7 @@ function drainTails() {
 async function refillClock(session) {
   drainTails()
   if (context.state === 'closed') throw Error('Audio clock disconnected. Press Play to restart.')
-  if (session.handoffUntil > context.currentTime) return
+  if (session.delivery || session.handoffUntil > context.currentTime) return
   if (context.state !== 'running' || session.until > context.currentTime - session.origin + .21) return
   session.sync?.check()
   const lag = elapsed(session)-session.until
@@ -829,7 +859,7 @@ async function start(song, options, levels) {
       if (previous?.plan.dynamic) {
         // Wait for pending message delivery before reading lastEnd. Reserve
         // a short slice of the existing lead, never the full worker timeout.
-        while (previous.busy) {
+        while (previous.busy || previous.delivery) {
           await new Promise(resolve=>setTimeout(resolve,5))
           control.signal.throwIfAborted()
         }

@@ -37,6 +37,9 @@ export function serve(port, { createClock, compileSources, compilePatterns, expo
   port.onmessage = async ({ data }) => {
     if (data.commit) {
       clock?.dispatch(data.commit)
+      // Preflight discards use one-way messages. Only transport requests
+      // need confirmation, after all synchronous onSchedule calls return.
+      if (data.acknowledge) port.postMessage({ result: true })
       return
     }
     if (data.sampleResponse) {

@@ -194,22 +194,36 @@ test('Pause preserves the live tempo and elapsed time after a change', async ({ 
   await page.locator('.stop').click()
 })
 
-test('pause, resume and seek preserve performed tempo edits and held revisions', async ({ page }) => {
-  const sends = []
-  page.on('console', (m) => {
-    if (m.text().startsWith('frontier ')) sends.push(Number(m.text().split(' ')[1]))
+// Firefox can discard a worker's last console message on termination.
+// Observe onSchedule itself on the worker's outbound channel, independent
+// of the private request/reply port used by the transport.
+async function observeCallbacks(page) {
+  await page.evaluate(() => {
+    window.sends = []
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args)
+        this.addEventListener('message', ({ data }) => {
+          if (data?.frontier != null) sends.push(data.frontier)
+        })
+      }
+    }
   })
+}
+
+test('pause, resume and seek preserve performed tempo edits and held revisions', async ({ page }) => {
   await setup(page, 'setcps(.5); note("a3").slow(4)')
+  await observeCallbacks(page)
   const result = await page.evaluate(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     await engine.playSong(song)
     await sleep(480)
     song.patterns[0].source = `setcps(1)
 $: note("d2").slow(4)
-$: s("hh*8").onSchedule(h=>console.log('frontier '+Number(h.whole.begin)))`
+$: s("hh*8").onSchedule(h=>postMessage({frontier:Number(h.whole.begin)}))`
     await engine.playSong(song)
     await sleep(560)
-    const checkpoint = engine.pauseCheckpoint()
+    const checkpoint = await engine.pauseCheckpoint()
     const from = engine.getTick()
     engine.stop()
     await engine.playSong(song, { checkpoint, from, resume: true })
@@ -223,11 +237,12 @@ $: s("hh*8").onSchedule(h=>console.log('frontier '+Number(h.whole.begin)))`
     await sleep(200)
     const sought = notes()
     engine.stop()
-    return { resumed, sought, rate, seek, position, before: checkpoint.seconds, frontier: checkpoint.committed }
+    return { sends, resumed, sought, rate, seek, position, before: checkpoint.seconds, frontier: checkpoint.committed }
   })
   expect(result.position).toBeCloseTo(result.before, 2)
-  expect(sends.length).toBeGreaterThan(3)
-  for (let i = 1; i < sends.length; i++) expect(sends[i] - sends[i - 1]).toBeCloseTo(0.125, 5)
+  const { sends } = result
+  expect(sends.length, JSON.stringify(result)).toBeGreaterThan(3)
+  for (let i = 1; i < sends.length; i++) expect(sends[i] - sends[i - 1], JSON.stringify(result)).toBeCloseTo(0.125, 5)
   expect(result.resumed).toEqual(['a3'])
   expect(result.seek).toBeCloseTo(0.2, 2)
   expect(result.rate).toBe(120)
@@ -310,7 +325,7 @@ test('pause inside a queued handoff resumes the accepted tempo at the committed 
     const next = structuredClone(song)
     next.patterns[0].source = 'setcps(1); note("d4").slow(4)'
     await engine.playSong(next)
-    const checkpoint = engine.pauseCheckpoint()
+    const checkpoint = await engine.pauseCheckpoint()
     const from = engine.getTick()
     engine.stop()
     await engine.playSong(next, { checkpoint, from, resume: true })
@@ -339,10 +354,14 @@ test('a deleted layer cannot reappear on pause or backward seek', async ({ page 
     })
     await engine.playSong(first)
     await new Promise((r) => setTimeout(r, 340))
-    const earlier = structuredClone({ checkpoint: engine.pauseCheckpoint(), from: engine.getTick(), resume: true })
+    const earlier = structuredClone({
+      checkpoint: await engine.pauseCheckpoint(),
+      from: engine.getTick(),
+      resume: true,
+    })
     await engine.playSong(song)
     await new Promise((r) => setTimeout(r, 450))
-    const checkpoint = engine.pauseCheckpoint()
+    const checkpoint = await engine.pauseCheckpoint()
     const from = engine.getTick()
     engine.stop()
     const notes = async () => {
@@ -466,3 +485,79 @@ s("late").gain(signal((t,c)=>c.level ?? .25)).onSchedule(h=>console.log('sample-
     }
   })
 }
+
+test('an immediate pause drains the last committed callback exactly once before resuming', async ({ page }) => {
+  await setup(
+    page,
+    `setcps(1)
+s("hh*8").onSchedule(h=>{
+  const frontier=Number(h.whole.begin)
+  if(frontier===0.5) {
+    const started=performance.now()
+    while(performance.now()-started<55){}
+  }
+  postMessage({frontier})
+})`,
+  )
+  await observeCallbacks(page)
+  const result = await page.evaluate(async () => {
+    let count = 0
+    let trigger
+    const fifth = new Promise((resolve) => (trigger = resolve))
+    const send = MessagePort.prototype.postMessage
+    MessagePort.prototype.postMessage = function (data, ...rest) {
+      const result = send.call(this, data, ...rest)
+      for (const [, start] of data?.commit?.ids ?? []) if (start != null && ++count === 5) trigger()
+      return result
+    }
+    await engine.playSong(song)
+    await fifth
+    const checkpoint = await engine.pauseCheckpoint()
+    const from = engine.getTick()
+    engine.stop()
+    const before = count
+    await engine.playSong(song, { checkpoint, from, resume: true })
+    await new Promise((r) => setTimeout(r, 510))
+    await engine.pauseCheckpoint()
+    engine.stop()
+    return { before, count, sends, committed: checkpoint.committed }
+  })
+  expect(result.before).toBe(5)
+  expect(result.count).toBeGreaterThan(5)
+  expect(result.sends, JSON.stringify(result)).toEqual(Array.from({ length: result.count }, (_, i) => i / 8))
+})
+
+test('Stop cancels an in-flight pause and a stalled callback cannot hang Pause', async ({ page }) => {
+  await setup(page, `s("hh").onSchedule(h=>{
+    const started=performance.now()
+    while(performance.now()-started<250){}
+    postMessage({frontier:Number(h.whole.begin)})
+  })`)
+  await observeCallbacks(page)
+  const result = await page.evaluate(async () => {
+    const pause = async () => {
+      try {
+        await engine.pauseCheckpoint()
+        return 'completed'
+      } catch (e) {
+        return e.name
+      }
+    }
+    await engine.playSong(song)
+    const pending = pause()
+    engine.stop()
+    // Simulate a worker that never acknowledges the replacement's commit.
+    const send = MessagePort.prototype.postMessage
+    MessagePort.prototype.postMessage = function (data, ...rest) {
+      if (!data?.commit) return send.call(this, data, ...rest)
+    }
+    await engine.playSong(song)
+    const cancelled = await pending
+    const restarted = engine.isPlaying()
+    const stalled = await Promise.race([pause(), new Promise((r) => setTimeout(() => r('hung'), 1500))])
+    const stopped = !engine.isPlaying()
+    engine.stop()
+    return { cancelled, restarted, stalled, stopped, sends }
+  })
+  expect(result).toEqual({ cancelled: 'AbortError', restarted: true, stalled: 'TimeoutError', stopped: true, sends: [] })
+})
