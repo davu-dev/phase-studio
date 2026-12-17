@@ -616,11 +616,11 @@ function drainTails() {
   }
 }
 
-async function refillClock(session) {
+async function refillClock(session, lead = .21) {
   drainTails()
   if (context.state === 'closed') throw Error('Audio clock disconnected. Press Play to restart.')
   if (session.delivery || session.handoffUntil > context.currentTime) return
-  if (context.state !== 'running' || session.until > context.currentTime - session.origin + .21) return
+  if (context.state !== 'running' || session.until > context.currentTime - session.origin + lead) return
   session.sync?.check()
   const lag = elapsed(session)-session.until
   const seconds = Math.min(4, Math.max(.1, Math.ceil(lag*10)/10))
@@ -641,7 +641,7 @@ async function refillClock(session) {
   commitHooks(session,events)
 }
 
-async function pump(session) {
+async function pump(session, lead) {
   if (session.busy || current !== session) return
   advanceTrace()
   const { plan, program, origin, graph, media } = session
@@ -649,7 +649,7 @@ async function pump(session) {
   if (plan.dynamic) {
     session.busy = true
     try {
-      await refillClock(session)
+      await refillClock(session, lead)
     } catch (error) {
       if (session !== current) return
       stop()
@@ -775,7 +775,9 @@ async function start(song, options, levels) {
     checkSession(song)
     const samples = (options.sampleHost ?? createSampleHost()).begin(song, { ...options, signal: control.signal })
     const program = openProgram(control.signal, samples, song.profile)
+    const compiling = performance.now()
     const [, metadata] = await Promise.all([enableAudio(control.signal), program.compile(song)])
+    const compileMs = performance.now() - compiling
     control.signal.throwIfAborted()
     const dynamic = song.profile === 'strudel' && song.mode === 'live'
     const { bpm } = metadata
@@ -857,9 +859,18 @@ async function start(song, options, levels) {
     async function prepareClock() {
       let replacement, time, rate=bpm
       if (previous?.plan.dynamic) {
-        // Wait for pending message delivery before reading lastEnd. Reserve
-        // a short slice of the existing lead, never the full worker timeout.
-        while (previous.busy || previous.delivery) {
+        // A cold worker can spend longer than a full 210 + 100 ms lead
+        // on its first queries. Before choosing the handoff, let the old
+        // graph queue up to three ordinary refills, waiting for any hook
+        // in each window before querying the next. Never move an onset.
+        const lead = .42
+        let refills = compileMs > 310 ? 3 : 0
+        while (true) {
+          if (!previous.busy && !previous.delivery) {
+            if (!refills || previous.origin + previous.until >= context.currentTime + lead) break
+            refills--
+            pump(previous, lead)
+          }
           await new Promise(resolve=>setTimeout(resolve,5))
           control.signal.throwIfAborted()
         }
