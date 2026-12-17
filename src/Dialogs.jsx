@@ -11,7 +11,7 @@ import {
   SquareArrowOutUpRight,
 } from 'lucide-react'
 import { Modal } from './ui'
-import { download, exportProject, mixLevel, calculatedTempo, clamp } from './project'
+import { download, exportProject, mixLevel, calculatedTempo, clamp, uid } from './project'
 import { checkBackupLimits } from './studio/song'
 import { packSong, recoverSong } from './studio/bundle'
 import Library from './sampler/Library'
@@ -641,7 +641,7 @@ export function ExportMenu({ project, song, active, sound, setDialog, readAsset,
       )}
       <hr />
       <button onClick={() => exportBackup(song, readAsset, message => song.assets.length
-        ? setDialog({ kind: 'recovery-files', message, song }) : notify(message))}>
+        ? setDialog({ kind: 'recovery-files', attempt: uid(), message, song }) : notify(message))}>
         <FolderOpen /> Project backup <small>{song.assets.length ? '.phase.zip' : '.phase.json'}</small>
       </button>
       <BackupWarning song={song} />
@@ -664,7 +664,7 @@ export default function Dialogs(props) {
   if (d.kind === 'recovery-files') return (
     <Modal title="Project backup unavailable" onClose={close}>
       <p className="failure">{d.message}</p>
-      <RecoveryFiles song={d.song} readAsset={props.readAsset} />
+      <RecoveryFiles key={d.attempt} song={d.song} readAsset={props.readAsset} />
     </Modal>
   )
   if (d.kind === 'library') return <Library {...props} />

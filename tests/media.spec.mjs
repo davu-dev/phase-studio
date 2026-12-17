@@ -253,7 +253,7 @@ test('partial recovery identifies an offline WAV before downloading pending audi
   expect(Buffer.from(entries['assets/' + pending.id + '.wav']).equals(second.buffer)).toBe(true)
 })
 
-test('a delayed backup failure recovers the original song after switching projects', async ({ page }) => {
+async function startDelayedBackupAndSwitch(page) {
   await page.goto('/')
   await load(page, wav())
   await expect(page.locator('dialog')).toHaveCount(0)
@@ -282,6 +282,10 @@ test('a delayed backup failure recovers the original song after switching projec
   await page.locator('[data-initial]').fill('Other song')
   await page.locator('dialog button[type=submit]').click()
   await expect(page.locator('.project-selector')).toHaveText('Other song')
+}
+
+test('a delayed backup failure recovers the original song after switching projects', async ({ page }) => {
+  await startDelayedBackupAndSwitch(page)
   await page.evaluate(() => window.finishRead())
   await expect(page.locator('dialog')).toContainText(/voice.wav.*offline/i)
   await page.getByRole('button', { name: 'Prepare recovery files' }).click()
@@ -294,4 +298,32 @@ test('a delayed backup failure recovers the original song after switching projec
   expect(project.assets[0].name).toBe('voice.wav')
   expect(zip.suggestedFilename()).toBe('Language.recovery.zip')
   await expect(page.locator('.project-selector')).toHaveText('Other song')
+})
+
+test('overlapping backup failures discard the other attempt’s prepared recovery ZIP', async ({ page }) => {
+  await startDelayedBackupAndSwitch(page)
+  await load(page, { ...wav(48001), name: 'other.wav' })
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await saved(page)
+  await removeMedia(page)
+  await page.getByTitle('Export', { exact: true }).click()
+  await page.getByText('Project backup').click()
+  const prepare = page.getByRole('button', { name: 'Prepare recovery files' })
+  const download = page.getByRole('button', { name: 'Download recovery ZIP' })
+  await prepare.click()
+  await expect(download).toBeVisible()
+  await expect(page.locator('dialog')).toContainText(/omitted.*other.wav/i)
+
+  await page.evaluate(() => window.finishRead())
+  await expect(page.locator('dialog')).toContainText(/voice.wav.*offline/i)
+  await expect(download).toHaveCount(0)
+  await prepare.click()
+  const event = page.waitForEvent('download')
+  await download.click()
+  const zip = await event
+  const entries = unzipSync(await readFile(await zip.path()))
+  const project = JSON.parse(new TextDecoder().decode(entries['project.json'])).project
+  expect(project.name).toBe('Language')
+  expect(project.assets.map(a => a.name)).toEqual(['voice.wav'])
+  expect(zip.suggestedFilename()).toBe('Language.recovery.zip')
 })
