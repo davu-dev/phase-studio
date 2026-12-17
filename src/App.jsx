@@ -149,7 +149,8 @@ function Minimap({ code, go }) {
   )
 }
 // A display name or live mixer adjustment never requires recompilation.
-const signature = (p) => JSON.stringify([
+const signature = (p, mediaRevision) => JSON.stringify([
+  mediaRevision,
   p.patterns.map(f => [f.id, f.homeTrackId, f.source ?? f.phrase]), p.bpm, p.tempoSource, p.patches.map(({ name, ...sound }) => sound),
   p.instruments.map(({ name, ...settings }) => settings),
   p.assets.map(a => [a.id, a.frames, a.sampleRate, a.channels]),
@@ -229,8 +230,8 @@ function StudioView({ initial, store }) {
     panelRef = useRef()
   const paused = !!pausedPerformance,
     playing = !!performance,
-    dirty = playing && performance.key !== signature(project)
-  const resolved = performance ?? (paused && pausedPerformance.key === signature(project) ? pausedPerformance : null)
+    dirty = playing && performance.key !== signature(project, mediaRevision)
+  const resolved = performance ?? (paused && pausedPerformance.key === signature(project, mediaRevision) ? pausedPerformance : null)
   const bpm = resolved?.bpm ?? project.bpm
   function changeFile(id, changes) {
     const edits = []
@@ -389,7 +390,7 @@ function StudioView({ initial, store }) {
     halt()
     setPosition(tick)
     // Only edits made after Pause should invalidate the displayed tempo.
-    setPausedPerformance({ bpm, calculated: performance.calculated, key: signature(project) })
+    setPausedPerformance({ bpm, calculated: performance.calculated, key: signature(project, mediaRevision) })
   }
   async function locate(tick) {
     setPosition(tick)
@@ -446,7 +447,7 @@ function StudioView({ initial, store }) {
       if (n !== generation.current) return
       setError(null)
       setPausedPerformance(null)
-      setPerformance({ ...result, calculated: calculatedTempo(p, result.tempoFileId), key: signature(p) })
+      setPerformance({ ...result, calculated: calculatedTempo(p, result.tempoFileId), key: signature(p, mediaRevision) })
       log(
         (playing ? 'Updated' : 'Playing') + ' ' + p.name + ' · ' + Number(result.bpm.toFixed(2)) + ' BPM',
         'success',

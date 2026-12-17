@@ -5,7 +5,8 @@ import * as mini from '@strudel/mini'
 import * as tonal from '@strudel/tonal'
 import { transpiler } from '@strudel/transpiler'
 import { patternCode } from './visual/code.js'
-import { resolveVoice, soundKey } from './synthVoices.js'
+import { sampleRateRatio } from './sampler/voice.js'
+import { eventFrequency, resolveVoice, soundKey } from './synthVoices.js'
 
 export function addWindowEvent(events, event) {
   if (events.length >= 2048) {
@@ -48,13 +49,13 @@ async function installScope() {
 
 // Raw text and generated visual expressions share one REPL and source order.
 // Keep the same per-file coordinate system for spans and diagnostics.
-export async function compileSources(patterns, bpm, logTarget, patchSlugs, live, tempoSource) {
+export async function compileSources(patterns, bpm, logTarget, patchSlugs, live, tempoSource, oneShots) {
   const files = patterns.map(p => ({ id: p.id, name: p.name, code: patternCode(p) }))
   if (!live && !files.some(f => f.code.trim())) return null
-  return compilePatterns(files, bpm, logTarget, patchSlugs, tempoSource)
+  return compilePatterns(files, bpm, logTarget, patchSlugs, tempoSource, oneShots)
 }
 
-export async function compilePatterns(files, bpm, logTarget, patchSlugs = [], tempoSource) {
+export async function compilePatterns(files, bpm, logTarget, patchSlugs = [], tempoSource, oneShots) {
   const slugs = new Set(patchSlugs)
   if (!files.some((file) => file.code.trim())) {
     throw new Error('Add a Strudel pattern to a playing file first.')
@@ -120,7 +121,16 @@ export async function compilePatterns(files, bpm, logTarget, patchSlugs = [], te
           throw new Error('Use setcpm or setcps for a single project tempo.')
         }
         const start = held ? core.Fraction(from) : hap.whole.begin
-        const duration = held ? hap.endClipped.sub(start) : hap.duration
+        // An ungated one-shot can outlast its Strudel step or end before
+        // it. Placement and range ends still limit the resulting voice.
+        const e = hap.value
+        const shot = held && e.clip == null && e.duration == null && oneShots?.get(soundKey(e.s ?? e.sound))
+        let duration = held ? hap.endClipped.sub(start) : hap.duration
+        if (shot) {
+          const speed = sampleRateRatio(eventFrequency(e, shot.rootHz), shot.rootHz, shot.fineCents)
+          if (!(speed > 0)) continue
+          duration = hap.whole.begin.add(core.Fraction(shot.seconds * cps / speed)).sub(start)
+        }
         if (!(duration > 0 && Number.isFinite(Number(duration)))) continue
         addWindowEvent(events, { fileId, value: hap.value, start, duration,
           ...(held && { elapsed: Number(start.sub(hap.whole.begin)) / cps }), locations: hap.context.locations ?? [] })

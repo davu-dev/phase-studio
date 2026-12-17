@@ -110,3 +110,35 @@ test('Stop cancels pending media reads before any buffer or late warning can esc
   assert.equal(library.buffers.size, 0)
   assert.deepEqual(warnings, [])
 })
+
+test('ungated one-shots resume after the Strudel step, respecting pitch, trim, pads and clip ends', async () => {
+  const song = makeSong()
+  const p = song.patterns[0]
+  async function at(source, start = 1440) {
+    p.source = source
+    const score = await compileScore(scoreInput(song))
+    return score.events({ start, end: start + 1 }, true)
+  }
+  const played = await at('s("my_hum ~ ~ ~")')
+  assert.deepEqual(played.map(e => [e.elapsed, e.durationTicks]), [[.75, 480]])
+  assert.deepEqual(await at('s("my_hum ~ ~ ~")', 1920), [])
+  assert.deepEqual(await at('s("my_hum ~ ~ ~").clip(.5)'), [])
+  assert.deepEqual(await at('note("a4 ~ ~ ~").s("my_hum")'), [])
+  assert.equal((await at('note("a2 ~ ~ ~").s("my_hum")'))[0].durationTicks, 2400)
+  assert.deepEqual(await at('s("my_hum_2")', 480), [])
+  assert.equal((await at('s("my_hum_2 ~ ~ ~").speed(.25)'))[0].durationTicks, 480)
+  song.instruments[0].trimFrames = { start: 12000, end: 36000 }
+  assert.equal((await at('note("a2 ~ ~ ~").s("my_hum")'))[0].durationTicks, 480)
+  song.instruments[0].fineCents = -100
+  const [fine] = await at('note("a2 ~ ~ ~").s("my_hum")')
+  assert.ok(Math.abs(fine.durationTicks - (1920 * 2 ** (100 / 1200) - 1440)) < .01)
+  song.mode = 'arrange'
+  song.clips = [{ id: 'clip', patternId: p.id, trackId: p.homeTrackId, start: 0, length: 1560, offset: 0 }]
+  assert.equal((await at('note("a2 ~ ~ ~").s("my_hum")'))[0].durationTicks, 120)
+})
+
+test('a synth patch cannot masquerade as a sampler when restored or copied', () => {
+  const song = makeSong()
+  song.patches[0].assetId = asset.id
+  assert.throws(() => checkLive(copySong(song, uid)), /patch/i)
+})

@@ -2,7 +2,7 @@ import { sampleVoice } from './sampler/voice.js'
 import { loadBuffer } from './sampler/buffers.js'
 import { factoryPatches, clamp, number, periodicWave, validatePatch } from './synthPatches.js'
 import { drumNames, drumBuffer, randomSequence } from './synthDrums.js'
-import { colors, resolveVoice, soundKey, eventGain, eventSpeed } from './synthVoices.js'
+import { colors, resolveVoice, soundKey, eventGain, eventSpeed, eventFrequency } from './synthVoices.js'
 import { liveContext, recoverAudio, releaseAudio } from './liveAudio.js'
 export { supportsSound } from './synthVoices.js'
 export {
@@ -110,18 +110,6 @@ const sounds = {
   },
 }
 export const builtInSounds = [...Object.keys(drumNames), ...Object.keys(sounds), ...colors]
-
-function midi(value) {
-  if (typeof value === 'string') {
-    const match = /^([a-g])([#b♭♯]*)(-?\d+)?$/i.exec(value.trim())
-    if (match) {
-      const base = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[match[1].toLowerCase()]
-      const accidental = [...match[2]].reduce((n, c) => n + ('#♯'.includes(c) ? 1 : -1), 0)
-      return clamp(12 * (Number(match[3] ?? 3) + 1) + base + accidental, 0, 135)
-    }
-  }
-  return number(value, 48, 0, 135)
-}
 
 const gain = (ctx, value) => {
   const node = ctx.createGain()
@@ -320,7 +308,7 @@ export function createSynth(ctx, destination, patches = [], media) {
 
     const [, variant] = name.split(':')
     const speed = eventSpeed(e)
-    const frequency = number(e.freq, 440 * 2 ** ((midi(e.note ?? e.n) - 69) / 12), 1, 22000) * speed
+    const frequency = eventFrequency(e, sample?.rootHz)
     const velocity = eventGain(e)
     if (!velocity && !held) return
     const defaults = sample?.adsr ?? patch
@@ -343,8 +331,7 @@ export function createSynth(ctx, destination, patches = [], media) {
     if (sample) {
       const buffer = preview?.buffer ?? media?.buffers.get(sample.assetId)
       if (!buffer) return
-      const targetHz = e.note == null && e.n == null && e.freq == null ? sample.rootHz * speed : frequency
-      sampled = sampleVoice(ctx, buffer, sample, { targetHz, start, gateLimit, elapsed, adsr,
+      sampled = sampleVoice(ctx, buffer, sample, { targetHz: frequency, start, gateLimit, elapsed, adsr,
         duration: preview ? Infinity : length, gated: e.clip != null || e.duration != null })
       if (!sampled) return
       signal = sampled.output

@@ -1,4 +1,4 @@
-import { number } from './synthPatches.js'
+import { clamp, number } from './synthPatches.js'
 import { drumNames } from './synthDrums.js'
 
 // Keep selector resolution independent of patch controls and Web Audio so
@@ -67,4 +67,23 @@ export function eventGain(e) {
     number(e.amp, 1, 0, 4) *
     number(e.postgain, 1, 0, 4) *
     number(e.distortvol, 1, 0, 4)
+}
+
+function midi(value) {
+  if (typeof value === 'string') {
+    const match = /^([a-g])([#b♭♯]*)(-?\d+)?$/i.exec(value.trim())
+    if (match) {
+      const base = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[match[1].toLowerCase()]
+      const accidental = [...match[2]].reduce((n, c) => n + ('#♯'.includes(c) ? 1 : -1), 0)
+      return clamp(12 * (Number(match[3] ?? 3) + 1) + base + accidental, 0, 135)
+    }
+  }
+  return number(value, 48, 0, 135)
+}
+
+// Both the score and the audio graph need the same transposed source rate.
+export function eventFrequency(e, rootHz) {
+  const speed = eventSpeed(e)
+  if (rootHz != null && e.note == null && e.n == null && e.freq == null) return rootHz * speed
+  return number(e.freq, 440 * 2 ** ((midi(e.note ?? e.n) - 69) / 12), 1, 22000) * speed
 }

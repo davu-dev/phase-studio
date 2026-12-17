@@ -251,6 +251,19 @@ test('missing media is silent and named, including an otherwise silent export', 
   await openMaker(page)
   await button(page, 'Create instrument').click()
   await button(page, 'Add pattern').click()
+  await removeRecordings(page)
+  await page.locator('.run').click()
+  await expect(page.locator('.readiness')).toHaveText('Playing')
+  await expect(page.locator('.toast')).toContainText('My Hum.wav')
+  await page.locator('.stop').click()
+  expect(await page.evaluate(() => window.fallbacks)).toBe(0)
+  await page.locator('.export').click()
+  await page.getByRole('button', { name: /Export audio/ }).click()
+  await button(page, 'Export WAV').click()
+  await expect(page.locator('dialog .failure')).toContainText('My Hum.wav')
+})
+
+async function removeRecordings(page) {
   await expect(page.getByText('Saved in this browser', { exact: true })).toBeVisible()
   await page.evaluate(async () => {
     const db = await new Promise(resolve => {
@@ -268,13 +281,83 @@ test('missing media is silent and named, including an otherwise silent export', 
       return start.apply(this, args)
     }
   })
+}
+
+test('relink while playing marks the revision dirty and Update plays restored bytes', async ({ page }) => {
+  await openMaker(page)
+  await button(page, 'Create instrument').click()
+  await button(page, 'Add pattern').click()
+  await removeRecordings(page)
+  await page.evaluate(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    window.starts = 0
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer.sampleRate === 48000) window.starts++
+      return start.apply(this, args)
+    }
+  })
   await page.locator('.run').click()
   await expect(page.locator('.readiness')).toHaveText('Playing')
-  await expect(page.locator('.toast')).toContainText('My Hum.wav')
+  expect(await page.evaluate(() => window.starts)).toBe(0)
+  await button(page, 'Sample library').click()
+  const file = page.waitForEvent('filechooser')
+  await button(page, 'Relink WAV').click()
+  await (await file).setFiles(await wav())
+  await expect(button(page, 'Make instrument')).toBeVisible()
+  await button(page, 'Close').click()
+  await expect(page.locator('.readiness')).toHaveText('Playing · Edits pending')
+  await page.locator('.run').click()
+  await expect(page.locator('.readiness')).toHaveText('Playing')
+  await expect.poll(() => page.evaluate(() => window.starts)).toBeGreaterThan(0)
   await page.locator('.stop').click()
-  expect(await page.evaluate(() => window.fallbacks)).toBe(0)
+})
+
+test('successful mixed export keeps all missing recordings visible until dismissed', async ({ page }) => {
+  await openMaker(page)
+  await button(page, 'Create instrument').click()
+  await button(page, 'Add pattern').click()
+  await button(page, 'Sample library').click()
+  await page.locator('dialog input[type=file]').setInputFiles({ ...await wav(true), name: 'Click.wav' })
+  await page.locator('.recording').filter({ hasText: 'Click.wav' }).getByText('Make instrument').click()
+  await page.getByLabel('Confirm manual root').check()
+  await button(page, 'Create instrument').click()
+  await button(page, 'Add pattern').click()
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('stack(s("click_2"), note("a3").s("sine"))')
   await page.locator('.export').click()
+  await removeRecordings(page)
   await page.getByRole('button', { name: /Export audio/ }).click()
+  await page.getByLabel('Cycles').fill('1')
+  const download = page.waitForEvent('download')
   await button(page, 'Export WAV').click()
-  await expect(page.locator('dialog .failure')).toContainText('My Hum.wav')
+  expect((await download).suggestedFilename()).toBe('Session.wav')
+  await expect(page.locator('dialog')).toContainText('My Hum.wav')
+  await expect(page.locator('dialog')).toContainText('Click.wav')
+  await button(page, 'Done').click()
+  await expect(page.locator('dialog')).toHaveCount(0)
+})
+
+test('rendering a selection preserves a one-shot tail and stops at the selection end', async ({ page }) => {
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const { renderSong } = await import('/src/engine.js')
+    const { ingestWav, decodeWav } = await import('/src/platform/media.js')
+    const { encodeStereo } = await import('/src/engine-encoding.js')
+    const { newInstrument } = await import('/src/sampler/instrument.js')
+    const rate = 48000
+    const marker = Float32Array.from({ length: rate }, (_, i) => i > 36000 ? Math.sin(i / 50) : 0)
+    const wav = encodeStereo({ left: marker, right: marker, rate, format: 'wav' }, () => {})
+    const { asset, bytes } = await ingestWav(await wav.arrayBuffer(), 'tail.wav')
+    const instrument = newInstrument(asset, 'My Hum', 'my_hum', 220, 'sampler')
+    const song = {
+      mode: 'arrange', bpm: 120, tracks: [{ id: 'bus', volume: 1 }], assets: [asset], instruments: [instrument],
+      patterns: [{ id: 'p', name: 'Tail', kind: 'code', source: 's("my_hum ~ ~ ~")' }],
+      clips: [{ id: 'c', patternId: 'p', trackId: 'bus', start: 0, length: 3840, offset: 0 }],
+    }
+    const mix = await renderSong(song, { range: { start: 1440, end: 1680 }, readAsset: async () => bytes })
+    const { frames, channelData } = decodeWav(new Uint8Array(await mix.arrayBuffer()))
+    return { frames, audible: channelData[0].slice(1000, 5000).some(v => Math.abs(v) > .5) }
+  })
+  expect(result).toEqual({ frames: 5513, audible: true })
 })

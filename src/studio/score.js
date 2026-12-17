@@ -16,12 +16,20 @@ export async function compileScore(song, logTarget) {
   const live = song.mode === 'live'
   const placed = live ? null : new Set(song.clips.map(c => c.patternId))
   const patterns = song.patterns.filter(p => live || placed.has(p.id))
-  const slugs = [...(song.patchSlugs ?? song.patches?.map(p => p.slug) ?? []),
-    ...(song.instruments ?? []).flatMap(p => [p.slug, ...(p.zones ?? []).map(z => z.slug)])]
-  const program = await compileSources(patterns, song.bpm, logTarget,
-    slugs, live, song.tempoSource)
-  const bpm = program?.bpm ?? song.bpm
   const assets = new Map(song.assets?.map(a => [a.id, a]))
+  const oneShots = new Map()
+  const slugs = [...(song.patchSlugs ?? song.patches?.map(p => p.slug) ?? [])]
+  for (const p of song.instruments ?? []) {
+    for (const sound of [p, ...(p.zones ?? [])]) {
+      slugs.push(sound.slug)
+      if (sound.mode === 'sustain' || !sound.trimFrames) continue
+      const { start, end } = sound.trimFrames
+      const seconds = (end - start) / assets.get(sound.assetId).sampleRate
+      oneShots.set(sound.slug, { seconds, rootHz: p.rootHz, fineCents: p.fineCents })
+    }
+  }
+  const program = await compileSources(patterns, song.bpm, logTarget, slugs, live, song.tempoSource, oneShots)
+  const bpm = program?.bpm ?? song.bpm
   const placements = live
     ? patterns.map(p => ({ patternId: p.id, trackId: p.homeTrackId, start: 0, length: Infinity, offset: 0 }))
     : song.clips

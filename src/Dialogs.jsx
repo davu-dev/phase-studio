@@ -192,6 +192,7 @@ function audibleLayers(song, range) {
   return song.tracks.filter(t => destinations.has(t.id) && mixLevel(t, song.tracks) > 0).length
 }
 function AudioExport({ song, close, bpm, notify, selection, readAsset }) {
+  const [omissions, showOmissions] = useState(null)
   const [format, setFormat] = useState('wav'),
     [cycles, setCycles] = useState(song.loopCycles ?? 8),
     [selected, setSelected] = useState(!!selection),
@@ -232,8 +233,12 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset }) {
       })
       if (c.signal.aborted) return
       download(song.name + '.' + format, blob)
-      close()
-      notify(format.toUpperCase() + ' exported' + (warnings.size ? ' · ' + [...warnings][0] : ''))
+      if (warnings.size) {
+        showOmissions([...warnings])
+      } else {
+        close()
+        notify(format.toUpperCase() + ' exported')
+      }
     } catch (e) {
       if (!c.signal.aborted) {
         fail([e.message, ...warnings].join(' '))
@@ -241,6 +246,13 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset }) {
       }
     }
   }
+  if (omissions) return (
+    <Modal title="Exported with warnings" onClose={cancel}>
+      <p>{song.name}.{format} was exported with these changes to the mix.</p>
+      <ul>{omissions.map(message => <li key={message}><p>{message}</p></li>)}</ul>
+      <footer><button className="primary" onClick={cancel}>Done</button></footer>
+    </Modal>
+  )
   return (
     <Modal title="Export audio" onClose={cancel}>
       <form onSubmit={start}>

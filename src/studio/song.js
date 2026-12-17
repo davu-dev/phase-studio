@@ -83,6 +83,9 @@ export function restoreProjectV2(data, newId) {
 // Only the fields used to compile and query music cross the worker boundary.
 // In particular, never clone sample bytes, patches or recording data.
 export function scoreInput({ mode, bpm, tempoSource, patterns, clips = [], assets = [], patches = [], instruments = [] }) {
+  const source = ({ slug, assetId, trimFrames }) => ({
+    slug, assetId, ...(trimFrames && { trimFrames: { start: trimFrames.start, end: trimFrames.end } }),
+  })
   const sampled = new Set(instruments.flatMap(p => [p.assetId, ...(p.zones ?? []).map(z => z.assetId)]))
   return {
     mode, bpm, ...(tempoSource && { tempoSource }),
@@ -94,8 +97,8 @@ export function scoreInput({ mode, bpm, tempoSource, patterns, clips = [], asset
       id, trackId, patternId, assetId, start, length, offset,
       clock: clock === 'song' ? 'song' : 'local', muted: Boolean(muted),
     })),
-    instruments: instruments.map(({ slug, assetId, mode, rootHz, fineCents, zones }) => ({
-      slug, assetId, mode, rootHz, fineCents, zones: zones?.map(({ slug, assetId }) => ({ slug, assetId })),
+    instruments: instruments.map(p => ({
+      ...source(p), mode: p.mode, rootHz: p.rootHz, fineCents: p.fineCents, zones: p.zones?.map(source),
     })),
     assets: assets.filter(a => mode !== 'live' || sampled.has(a.id)).map(({ id, frames, sampleRate }) => ({ id, frames, sampleRate })),
   }

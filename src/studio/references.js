@@ -30,6 +30,9 @@ function bounded(value, lo, hi) {
 
 export function checkPatch(patch) {
   checkName(patch.name)
+  // Only validated sampler rows may carry the asset reference that selects
+  // the sample editor and preview path.
+  if ('assetId' in patch) throw Error('A synth patch cannot carry a sampler asset reference.')
   if (typeof patch.slug !== 'string' || !/^[a-z0-9_]{1,96}$/.test(patch.slug))
     throw Error('Invalid patch selector.')
   // The legacy parser supplies defaults and clamps knobs. A v2 patch already
