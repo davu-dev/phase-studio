@@ -52,7 +52,7 @@ test('a large WAV survives reload and restores twice independently in a fresh br
     await saved(fresh)
     await fresh.context().setOffline(true)
     for (const name of ['Language 2', 'Language 3']) {
-      await load(fresh, bundle)
+      await load(fresh, name === 'Language 2' ? bundle : { ...bundle, name: 'Language.phase (1).zip' })
       await expect(fresh.locator('.project-selector')).toHaveText(name)
       await expect(fresh.locator('.readiness')).toHaveText('Ready')
       await saved(fresh)
@@ -103,11 +103,7 @@ test('duplicate WAVs share a searchable, tagged entry and preview uses the origi
   expect(await page.locator('dialog').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true)
 })
 
-test('missing audio is labeled offline and only the matching bytes relink it', async ({ page }) => {
-  await page.goto('/')
-  await load(page, wav())
-  await expect(page.locator('dialog')).toHaveCount(0)
-  await saved(page)
+async function removeMedia(page) {
   await page.evaluate(async () => {
     const db = await new Promise(resolve => {
       const r = indexedDB.open('phase-studio')
@@ -118,7 +114,24 @@ test('missing audio is labeled offline and only the matching bytes relink it', a
     await new Promise(resolve => { tx.oncomplete = resolve })
     db.close()
   })
+}
+
+test('missing audio is labeled offline and only the matching bytes relink it', async ({ page }) => {
+  await page.goto('/')
+  await load(page, wav())
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await saved(page)
+  await removeMedia(page)
+  async function restoreVersion() {
+    await page.locator('.project-selector').click()
+    await page.getByText('Previous versions', { exact: true }).click()
+    await page.getByRole('button', { name: 'Restore revision 1 as copy' }).click()
+  }
   await page.reload()
+  await restoreVersion()
+  await expect(page.locator('dialog .failure')).toContainText(/voice.wav.*offline/i)
+  await expect(page.locator('.project-selector')).toHaveText('Language')
+  await close(page)
   await library(page)
   await expect(page.locator('dialog')).toContainText('Offline')
   async function relink(file) {
@@ -133,6 +146,9 @@ test('missing audio is labeled offline and only the matching bytes relink it', a
   await close(page)
   await saved(page)
   await page.reload()
+  await restoreVersion()
+  await expect(page.locator('.project-selector')).toHaveText('Language restored')
+  await saved(page)
   await library(page)
   await expect(page.getByRole('button', { name: 'Preview voice.wav' })).toBeEnabled()
 })
@@ -199,4 +215,40 @@ test('a stale media writer can keep both versions without attaching its WAV to t
   await library(other)
   await expect(other.getByRole('button', { name: 'Preview voice.wav' })).toBeEnabled()
   await expect(other.getByText('other.wav', { exact: true })).toHaveCount(0)
+})
+
+test('partial recovery identifies an offline WAV before downloading pending audio and the current draft', async ({ page }) => {
+  await page.goto('/')
+  await load(page, wav())
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await saved(page)
+  await removeMedia(page)
+  await page.reload()
+  await saved(page)
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => { throw new DOMException('Full', 'QuotaExceededError') }
+  })
+  const second = { ...wav(48001), name: 'pending.wav' }
+  await load(page, second)
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('s("hh*2")')
+  await page.getByText('Unsaved changes', { exact: true }).click()
+  await page.getByRole('button', { name: 'Export backup', exact: true }).click()
+  await expect(page.locator('dialog')).toContainText(/voice.wav.*offline/i)
+  const prepare = page.getByRole('button', { name: 'Prepare recovery files' })
+  await expect(prepare).toBeVisible()
+  await prepare.click()
+  await expect(page.locator('dialog')).toContainText(/omitted.*voice.wav/i)
+  const event = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download recovery ZIP' }).click()
+  const zip = await event
+  expect(zip.suggestedFilename()).toMatch(/\.recovery\.zip$/)
+  const entries = unzipSync(await readFile(await zip.path()))
+  expect(new TextDecoder().decode(entries['README.txt'])).toContain('voice.wav')
+  const project = JSON.parse(new TextDecoder().decode(entries['project.json'])).project
+  expect(project.patterns.find(p => p.id === project.active).source).toBe('s("hh*2")')
+  const pending = project.assets.find(a => a.name === 'pending.wav')
+  expect(Buffer.from(entries['assets/' + pending.id + '.wav']).equals(second.buffer)).toBe(true)
 })

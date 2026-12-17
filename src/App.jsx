@@ -878,7 +878,7 @@ function StudioView({ initial, store }) {
       return
     }
     if (relinkId) throw Error('Choose the original WAV to relink.')
-    if (list.some(f => /\.phase\.zip$/i.test(f.name))) {
+    if (list.some(f => /\.phase(?:\s*\(\d+\)|[ -]\d+)?\.zip$/i.test(f.name))) {
       if (list.length !== 1) throw Error('Import one project backup at a time.')
       const { song, assets } = await unpackSong(list[0], signal)
       checkLive(song)

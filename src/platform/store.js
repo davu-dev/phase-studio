@@ -1,7 +1,7 @@
 import { checkLive, copySong, loadStudio, uid, upgradeStudio } from '../project.js'
 import { validateSong } from '../studio/references.js'
 import { indexedDb } from './indexedDb.js'
-import { checkWavInfo, sha256 } from './media.js'
+import { checkWavInfo, sha256, verifyWav } from './media.js'
 
 function conflict(id) {
   throw Object.assign(Error('Save conflict. Another tab changed this project or its draft.'), { conflict: id })
@@ -170,12 +170,24 @@ export function createStore(db) {
     })
   }
 
+  const readAsset = db.readAsset ?? (hash => db.read(tx => tx.get('assets', hash)))
+  async function restore(id, revision, signal) {
+    const { song } = await db.read(tx => readVersion(tx, id, revision))
+    // Hash outside the transaction, one original at a time. Only restore
+    // verifies all media eagerly so the working project can still relink it.
+    for (const asset of song.assets) {
+      signal?.throwIfAborted()
+      await verifyWav(asset, await readAsset(asset.id))
+    }
+    signal?.throwIfAborted()
+    return copySong(song, uid)
+  }
+
   return {
-    start, write, close: db.close,
+    start, write, readAsset, restore, close: db.close,
     load: id => db.read(tx => tx.get('projects', id)),
     list: () => db.read(tx => tx.all('projects')),
     save: (song, previousRevision, assets) => write([{ id: song.id, previousRevision, song }], undefined, assets),
-    readAsset: db.readAsset ?? (hash => db.read(tx => tx.get('assets', hash))),
     history: id => db.read(async tx => {
       const versions = []
       for (const [, revision] of (await tx.revisions(id)).reverse()) {
@@ -184,7 +196,6 @@ export function createStore(db) {
       }
       return versions
     }),
-    restore: (id, revision) => db.read(async tx => copySong((await readVersion(tx, id, revision)).song, uid)),
   }
 }
 

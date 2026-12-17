@@ -7,7 +7,7 @@ import { autosave } from '../src/platform/autosave.js'
 import { historyFor } from '../src/studio/history.js'
 import { memoryStore } from './helpers/memoryStore.mjs'
 import { decodeWav, ingestWav } from '../src/platform/media.js'
-import { packSong, unpackSong } from '../src/studio/bundle.js'
+import { packSong, recoverSong, unpackSong } from '../src/studio/bundle.js'
 
 function wav({ channels = 1, rate = 44100, bits = 16, frames = 16 } = {}) {
   const stride = bits / 8 * channels
@@ -191,4 +191,55 @@ test('a matching project checksum cannot hide forged source frame counts', async
   manifest.project = Buffer.from(await crypto.subtle.digest('SHA-256', entries['project.json'])).toString('hex')
   entries['manifest.json'] = strToU8(JSON.stringify(manifest))
   await assert.rejects(unpackSong(zip(entries)), /metadata/i)
+})
+
+for (const failure of ['missing', 'corrupted']) {
+  test('restore as copy rejects ' + failure + ' checkpoint audio until the original is relinked', async () => {
+    const db = memoryStore(), store = createStore(db)
+    const initial = await store.start(legacy)
+    const song = initial.studio.projects[0]
+    const recording = await ingestWav(wav(), 'take.wav')
+    const withAudio = { ...song, revision: 1, assets: [recording.asset] }
+    await store.save(withAudio, 0, [recording])
+    const latest = { ...withAudio, revision: 2, name: 'Working version' }
+    await store.save(latest, 1)
+    const damaged = recording.bytes.slice()
+    damaged[44] ^= 1
+    const hash = recording.asset.id
+    await db.write(tx => failure === 'missing' ? tx.remove('assets', hash) : tx.put('assets', hash, damaged))
+    await assert.rejects(store.restore(song.id, 1), failure === 'missing' ? /offline/i : /checksum/i)
+    const { studio } = await store.start()
+    assert.deepEqual(studio.projects, [latest])
+    assert.equal(studio.current, song.id)
+    await store.write([{ id: song.id, previousRevision: 2, selection: latest }], undefined, [recording])
+    const copy = await store.restore(song.id, 1)
+    assert.notEqual(copy.id, song.id)
+    assert.equal(copy.name, withAudio.name)
+    assert.deepEqual(copy.assets, [recording.asset])
+    await store.save(copy, undefined)
+    const exported = await unpackSong(await packSong(copy, store.readAsset))
+    assert.deepEqual(exported.assets[0].bytes, recording.bytes)
+  })
+}
+
+test('partial recovery keeps oversized source and verified originals, labels omissions and cannot pass as a complete bundle', async () => {
+  const offline = await ingestWav(wav(), 'offline.wav')
+  const corrupted = await ingestWav(wav({ channels: 2 }), 'changed.wav')
+  const available = await ingestWav(wav({ bits: 24 }), 'good.wav')
+  const song = fixture(offline.asset)
+  song.assets.push(corrupted.asset, available.asset)
+  song.patterns[0].source = 'a'.repeat(4_000_001)
+  const read = id => id === offline.asset.id ? undefined : available.bytes
+  await assert.rejects(packSong(song, read), /4 MB/i)
+  const { blob, omissions } = await recoverSong(song, read)
+  const entries = await entriesOf(blob)
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(entries['project.json'])), exportProjectV2(song))
+  assert.deepEqual(entries['assets/' + available.asset.id + '.wav'], available.bytes)
+  assert.equal(Object.keys(entries).filter(key => key.endsWith('.wav')).length, 1)
+  const note = new TextDecoder().decode(entries['README.txt'])
+  for (const text of [/offline.wav/, /changed.wav/, /4 MB/, /checksum/]) {
+    assert.match(note, text)
+    assert.match(omissions.join('\n'), text)
+  }
+  await assert.rejects(unpackSong(blob))
 })

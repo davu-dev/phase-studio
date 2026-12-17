@@ -13,7 +13,7 @@ import {
 import { Modal } from './ui'
 import { download, exportProject, mixLevel, calculatedTempo, clamp } from './project'
 import { checkBackupLimits } from './studio/song'
-import { packSong } from './studio/bundle'
+import { packSong, recoverSong } from './studio/bundle'
 import Library from './sampler/Library'
 import { renderSong, compositionReport, getPerformanceTrace } from './engine'
 import { renderRange, sampleRate } from './studio/transport'
@@ -399,7 +399,8 @@ function BackupWarning({ song }) {
     checkBackupLimits(song)
     return null
   } catch (e) {
-    return <p className="failure">{e.message} This backup cannot be imported whole. Export it to keep your work.</p>
+    return <p className="failure">{e.message} This backup cannot be imported whole.
+      {song.assets.length ? ' Use recovery files to keep your work.' : ' Export it to keep your work.'}</p>
   }
 }
 
@@ -415,7 +416,7 @@ function Versions({ song, store, restore, close }) {
     setBusy(true)
     read(async signal => {
       try {
-        const copy = await store.restore(song.id, revision)
+        const copy = await store.restore(song.id, revision, signal)
         if (!signal.aborted) restore(copy)
       } finally {
         if (!signal.aborted) setBusy(false)
@@ -439,6 +440,41 @@ function Versions({ song, store, restore, close }) {
   )
 }
 
+function RecoveryFiles({ song, readAsset }) {
+  const request = useRef()
+  const [result, setResult] = useState()
+  const [error, fail] = useState('')
+  const [busy, setBusy] = useState(false)
+  useLayoutEffect(() => () => request.current?.abort(), [])
+  async function prepare() {
+    const controller = new AbortController()
+    request.current = controller
+    setBusy(true)
+    fail('')
+    try {
+      const files = await recoverSong(song, readAsset, controller.signal)
+      if (!controller.signal.aborted) setResult(files)
+    } catch (error) {
+      if (!controller.signal.aborted) fail(error.message)
+    } finally {
+      if (!controller.signal.aborted) setBusy(false)
+    }
+  }
+  return <>
+    <p>Recovery files include your current source and available WAVs. Extract them manually.
+      Phase cannot open this ZIP as a project.</p>
+    {error && <p role="alert" className="failure">{error}</p>}
+    {result ? <>
+      {result.omissions.map(message => <p className="failure" key={message}>{message}</p>)}
+      <button className="secondary" onClick={() => download(song.name + '.recovery.zip', result.blob)}>
+        <Download />Download recovery ZIP
+      </button>
+    </> : <button className="secondary" disabled={busy} onClick={prepare}>
+      {busy ? 'Checking recordings…' : 'Prepare recovery files'}
+    </button>}
+  </>
+}
+
 function Recovery({ song, conflictSong, pendingSongs, store, recovery, retry, resolveConflict, close, readAsset }) {
   const [error, fail] = useState('')
   const targets = pendingSongs.length ? pendingSongs : store && !conflictSong ? [] : [conflictSong || song]
@@ -455,6 +491,7 @@ function Recovery({ song, conflictSong, pendingSongs, store, recovery, retry, re
             <button className="secondary" onClick={() => exportBackup(target, readAsset, fail)}>Export backup</button>
           </div>
           <BackupWarning song={target} />
+          {!!target.assets.length && <RecoveryFiles song={target} readAsset={readAsset} />}
         </div>
       ))}
       <footer>
@@ -603,7 +640,8 @@ export function ExportMenu({ project, song, active, sound, setDialog, readAsset,
         </button>
       )}
       <hr />
-      <button onClick={() => exportBackup(song, readAsset, notify)}>
+      <button onClick={() => exportBackup(song, readAsset, message => song.assets.length
+        ? setDialog({ kind: 'recovery-files', message }) : notify(message))}>
         <FolderOpen /> Project backup <small>{song.assets.length ? '.phase.zip' : '.phase.json'}</small>
       </button>
       <BackupWarning song={song} />
@@ -623,6 +661,12 @@ export default function Dialogs(props) {
   )
   if (d.kind === 'versions') return <Versions {...props} />
   if (d.kind === 'recovery') return <Recovery {...props} />
+  if (d.kind === 'recovery-files') return (
+    <Modal title="Project backup unavailable" onClose={close}>
+      <p className="failure">{d.message}</p>
+      <RecoveryFiles song={props.song} readAsset={props.readAsset} />
+    </Modal>
+  )
   if (d.kind === 'library') return <Library {...props} />
   if (d.kind === 'import') return <ImportDialog {...props} />
   if (d.kind === 'performance') return <PerformanceReview {...props} />

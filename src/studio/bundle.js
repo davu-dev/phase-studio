@@ -24,9 +24,7 @@ export function checkBundleLimits(song) {
   return project
 }
 
-export async function packSong(input, readAsset, signal) {
-  const { project: song } = exportProjectV2(input)
-  const project = checkBundleLimits(song)
+function zipWriter(limit) {
   const parts = []
   const archive = new Zip((error, data) => {
     if (error) throw error
@@ -35,12 +33,23 @@ export async function packSong(input, readAsset, signal) {
   let total = 0
   function add(path, bytes) {
     total += bytes.length
-    if (total > maxBundleBytes) throw Error(tooLarge)
+    if (total > limit) throw Error(tooLarge)
     const entry = new ZipPassThrough(path)
     archive.add(entry)
     for (let i = 0; i < bytes.length; i += chunkSize)
       entry.push(bytes.subarray(i, i + chunkSize), i + chunkSize >= bytes.length)
   }
+  function finish() {
+    archive.end()
+    return new Blob(parts, { type: 'application/zip' })
+  }
+  return { add, finish }
+}
+
+export async function packSong(input, readAsset, signal) {
+  const { project: song } = exportProjectV2(input)
+  const project = checkBundleLimits(song)
+  const { add, finish } = zipWriter(maxBundleBytes)
   add('manifest.json', manifest(await sha256(project), song.assets))
   add('project.json', project)
   for (const asset of song.assets) {
@@ -49,8 +58,44 @@ export async function packSong(input, readAsset, signal) {
     await verifyWav(asset, bytes)
     add(assetPath(asset.id), bytes)
   }
-  archive.end()
-  return new Blob(parts, { type: 'application/zip' })
+  return finish()
+}
+
+// Emergency export is deliberately separate from the restorable format.
+// Keep the user's current text even when it exceeds the import budget.
+// Never emit a Phase manifest or include media with an invalid digest.
+export async function recoverSong(input, readAsset, signal) {
+  const data = exportProjectV2(input)
+  const project = json(data)
+  const { add, finish } = zipWriter(maxBundleBytes + project.length + maxDirectory)
+  const omissions = [], originals = []
+  try {
+    checkBundleLimits(data.project)
+  } catch (error) {
+    omissions.push('Whole-project import unavailable. ' + error.message)
+  }
+  add('project.json', project)
+  for (const asset of data.project.assets) {
+    signal?.throwIfAborted()
+    let bytes
+    try {
+      bytes = await readAsset(asset.id)
+      await verifyWav(asset, bytes)
+    } catch (error) {
+      omissions.push('Omitted ' + asset.name + ' (' + asset.id + '). ' + error.message)
+      continue
+    }
+    add(assetPath(asset.id), bytes)
+    originals.push(asset.name + ' — ' + assetPath(asset.id))
+  }
+  signal?.throwIfAborted()
+  add('README.txt', strToU8([
+    'Phase recovery files for ' + data.project.name,
+    'Extract this ZIP manually. Phase cannot restore it as a project.',
+    'project.json contains your edits. Find each code pattern under project.patterns and copy its source.',
+    ...omissions, ...originals,
+  ].join('\n')))
+  return { blob: finish(), omissions }
 }
 
 function header(bytes) {
