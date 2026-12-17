@@ -1,17 +1,74 @@
-import test from 'node:test'
+import test, { after } from 'node:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { digest } from './compat/sampleFixtures.mjs'
 import assert from 'node:assert/strict'
 import { inventory, loadSuite } from './compat/reference.mjs'
 import { gate, proof, deviceResults } from './compat/report.mjs'
 import { compareCase } from './compat/compare.mjs'
 
+const directory = mkdtempSync(join(tmpdir(),'phase-proof-'))
+after(()=>rmSync(directory,{recursive:true,force:true}))
+const chrome = {project:'chromium',os:'Android',browser:'Chrome'}
+const firefox = {project:'firefox',os:'Windows',browser:'Firefox'}
+function capture(c,host=chrome,extra={}) {
+  const run = proof(c,{...host,browser:host.browser+' 120.0',revision:'now',reference:'pin',
+    physical:true,permission:'granted',device:c.device},[144,60,80],[144,60,80])
+  const {expected,...packet} = {...run,...extra}
+  const data = JSON.stringify(packet)
+  const artifactSha256 = digest(data)
+  const path = join(directory,artifactSha256+'.json')
+  writeFileSync(path,data)
+  return {...packet,expected,path,artifactSha256}
+}
+
+test('receiver artifact must exist and agree with its attributed observation', () => {
+  const c = {id:'out',fixture:'note',device:'midi',environments:[chrome]}
+  const run = capture(c)
+  const check = r=>gate([c],[c],{revision:'now',results:[r]}).ready
+  assert.equal(check(run),true)
+  assert.equal(check({...run,path:run.path+'.missing'}),false)
+  const other = capture(c,chrome,{actual:[1]})
+  assert.equal(check({...run,path:other.path,artifactSha256:other.artifactSha256}),false)
+  writeFileSync(run.path,'{}')
+  assert.equal(check(run),false)
+})
+
+test('named sessions require matching OS, browser and project, conditional cases require one capable host', () => {
+  const {cases} = loadSuite()
+  const android = cases.find(c=>c.id==='workflow:session:Android Chrome')
+  const check = (c,...results)=>gate([c],[c],{revision:'now',results})
+  assert.equal(check(android,capture(android)).ready,true)
+  for (const wrong of [firefox,{...chrome,project:'firefox'},{...chrome,browser:'Firefox'},{...chrome,os:'macOS'}])
+    assert.equal(check(android,capture(android,wrong)).ready,false)
+  const c = cases.find(c=>c.id==='method:midi')
+  const unavailable = capture(c,firefox,{status:'unavailable',permission:'unsupported',physical:false,reason:'no API'})
+  assert.equal(check(c,unavailable).ready,false)
+  const combined = check(c,capture(c),unavailable)
+  assert.equal(combined.ready,true)
+  assert.deepEqual(combined.unavailable,[c.id])
+  assert.equal(check(c,capture(c),capture(c,firefox,{status:'fail'})).ready,false)
+})
+
+test('MIDI pitch conversions are local language cases', () => {
+  const {cases} = loadSuite()
+  for (const name of ['midi2note','midiToFreq']) {
+    const conversions = cases.filter(c=>c.binding===name || c.binding==='core:'+name)
+    assert.ok(conversions.length>=2)
+    assert.ok(conversions.every(c=>!c.device && c.family==='E1'))
+  }
+  assert.equal(cases.find(c=>c.id==='method:midi').device,'MIDI controller')
+})
+
 test('coverage cannot pass by omission', () => {
   const cases = [
     { id: 'silentEffect', fixture: 'rich', tolerance: { audible: true } },
-    { id: 'deviceOutput', fixture: 'chord', device: 'midi' },
+    { id: 'deviceOutput', fixture: 'chord', device: 'midi', environments:[chrome] },
   ]
   const entries = structuredClone(cases)
-  const evidence = { revision: 'current', results: cases.map(c =>
-    proof(c, { revision: 'current', os: 'test', browser: 'browser 1', path: 'run.json',
+  const evidence = { revision: 'now', results: cases.map(c => c.device ? capture(c) :
+    proof(c, { revision: 'now', os: 'test', browser: 'browser 1', path: 'run.json',
       device: c.device || 'guest', physical: true, permission: 'granted' },
     { pcm: [1, 0] }, { pcm: [1, 0] })) }
   assert.equal(gate(entries, cases, evidence).ready, true)
@@ -27,9 +84,8 @@ test('coverage cannot pass by omission', () => {
 })
 
 test('empty, skipped, duplicate, unavailable, stale and simulated proof cannot certify a case', () => {
-  const c = {id:'midi', fixture: 'note', device:'midi'}
-  const run = proof(c, {revision:'now', os:'OS', browser:'browser', path:'evidence',
-    device:'midi', physical:true, permission:'granted'}, [144,60,80], [144,60,80])
+  const c = {id:'midi', fixture: 'note', device:'midi',environments:[chrome]}
+  const run = capture(c)
   const check = (...results) => gate([c], [c], {revision:'now', results})
   assert.equal(check(run).ready, true)
   assert.equal(check(run,run).ready, false)

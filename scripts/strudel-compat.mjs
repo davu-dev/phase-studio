@@ -81,6 +81,15 @@ async function run() {
     for (const child of suite.suites ?? []) visit(child)
   }
   visit(data)
+  // Physical evidence is independent of the browser automation projects. Each
+  // named session has one eligible environment. Other conditional features
+  // require a positive result on a capable host, even if other APIs are absent.
+  const conditional = cases.filter(c=>c.device)
+  const ids = new Set(conditional.map(c=>c.id))
+  const physical = deviceResults(records,cases,oracles,lock.commit)
+  const devicesGate = gate(entries.filter(e=>ids.has(e.id)),conditional,{revision:candidate,results:physical})
+  if (devicesGate.missing.length || devicesGate.failures.length) problems.push('Device mappings or comparisons failed')
+  if (devicesGate.unavailable.length) console.log('Unavailable environments',devicesGate.unavailable)
   const reports = {}
   if (!data.stats?.expected || data.stats.skipped || data.stats.flaky || data.stats.unexpected)
     problems.push('Empty, skipped, flaky or failing Playwright suite')
@@ -105,15 +114,16 @@ async function run() {
     }
     const evidence = {revision:candidate,results}
     const local = gate(installed,installed,evidence)
-    const physical = deviceResults(records,cases,oracles,lock.commit,host)
-    const all = gate(entries,cases,{revision:candidate,results:[...results,...physical]})
+    const all = gate(entries.filter(e=>!ids.has(e.id)),cases.filter(c=>!c.device),evidence)
     if (!local.ready) problems.push(host+' installed cases '+JSON.stringify(local))
     if (all.missing.length || all.failures.length) problems.push(host+' inventory mappings or comparisons failed')
     console.log(host,executed.length,'browser checks,',results.length,'observations,',all.unverified.length,'unverified')
     if (all.unavailable.length) console.log(host,'unavailable',all.unavailable)
-    reports[host] = {all,results,physical,tests:executed.map(r=>r.title)}
+    reports[host] = {all,results,tests:executed.map(r=>r.title)}
   }
-  const remaining = new Set(Object.values(reports).flatMap(r=>r.all.unverified))
+  console.log('Physical evidence',devicesGate.unverified.length,'of',conditional.length,'unverified')
+  const remaining = new Set([...devicesGate.unverified,...Object.values(reports).flatMap(r=>r.all.unverified)])
+  console.log(remaining.size,'total unverified obligations')
   for (const family of Object.keys(reference.manifest.families)) {
     const group = cases.filter(c=>c.family===family)
     const open = group.filter(c=>remaining.has(c.id))
@@ -125,7 +135,7 @@ async function run() {
   const verification = {upstream:lock.surface.sha256,manifest:lock.surface.casesSha256,
     cases:lock.surface.entriesSha256,node:process.version}
   mkdirSync('test-results',{recursive:true})
-  writeFileSync(path,json({candidate,reference:lock.commit,verification,ready,problems,devices,reports,cases}))
+  writeFileSync(path,json({candidate,reference:lock.commit,verification,ready,problems,devices,devicesGate,physical,reports,cases}))
   console.log('Full case definitions, evidence and remaining IDs in',path)
   console.log('Release',ready ? 'ready' : 'not certified')
   if (problems.length || (strict && !ready)) {

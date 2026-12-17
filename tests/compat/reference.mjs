@@ -32,7 +32,7 @@ export function inventory({surface:s,manifest}) {
     const name = key.replace(/^Pattern#/,'')
     const canonical = Object.hasOwn(s.aliases,name) ? s.aliases[name] : name
     if (/^(setcps|setcpm|cps|cpm|all|each|hush|[dpq]\d?|onTrigger|onSchedule|clock|scheduler)$/i.test(canonical)) return 'E3'
-    if (/^(midi|ccn|ccv|nrpn|nrpv|sysex|polyTouch|progNum|ctlNum)/i.test(canonical)) return 'E7'
+    if (/^(midi(?:bend|chan|cmd|map|port|touch|Input(?:#createCC)?)?|ccn|ccv|nrpnn|nrpv|sysex(?:data|id)?|polyTouch|progNum|ctlNum)$/i.test(canonical)) return 'E7'
     if (/^(osc(host|port)?|sdbus|superdirt|mqtt|serial|websocket)$/i.test(canonical)) return 'E8'
     if (/mouse|slider|keyDown|gamepad|widget/i.test(canonical)) return 'E9'
     if (/pianoroll|punchcard|markcss|pitchwheel|spiral|spectrum|color|^_?scope$/i.test(canonical)) return 'E10'
@@ -118,9 +118,11 @@ export function loadSuite({review=false}={}) {
       oracles.set(id,file.observations[entry.expected])
     }
     const device = Object.hasOwn(manifest.devices,binding) ? manifest.devices[binding] : row.device
+    const namedHost = entry.family==='session' && manifest.environments[binding.slice('session:'.length)]
+    const environments = device ? namedHost ? [namedHost] : Object.values(manifest.environments) : undefined
     if (!hash || !tests[task] || !fixture || !row.expected) throw Error('Incomplete definition '+id)
     const tolerance = kind==='marker' ? {fields:{levels:5,crossings:1}} : entry.tolerance ?? row.tolerance
-    return {...row,...entry,task,digest:hash,fixture:[fixture,row.fixture],device,tolerance,
+    return {...row,...entry,task,digest:hash,fixture:[fixture,row.fixture],device,environments,tolerance,
       test:'tests/'+tests[task]+'.spec.mjs',id}
   })
   const hashes = {casesSha256:digest(raw),entriesSha256:digest(JSON.stringify(cases))}

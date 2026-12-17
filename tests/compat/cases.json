@@ -577,5 +577,37 @@
       "bank and chop change the actual source audio"
     ]
   },
-  "measured": []
+  "measured": [],
+  "environments": {
+    "macOS Chrome": {
+      "os": "macOS",
+      "browser": "Chrome",
+      "project": "chromium"
+    },
+    "macOS Safari": {
+      "os": "macOS",
+      "browser": "Safari",
+      "project": "webkit"
+    },
+    "Windows Chrome": {
+      "os": "Windows",
+      "browser": "Chrome",
+      "project": "chromium"
+    },
+    "Windows Firefox": {
+      "os": "Windows",
+      "browser": "Firefox",
+      "project": "firefox"
+    },
+    "iOS Safari": {
+      "os": "iOS",
+      "browser": "Safari",
+      "project": "webkit"
+    },
+    "Android Chrome": {
+      "os": "Android",
+      "browser": "Chrome",
+      "project": "chromium"
+    }
+  }
 }

@@ -130,7 +130,7 @@
       "Keep undocumented exports, underscore helpers, documented-only names and disabled upstream snapshot examples open pending individual review."
     ],
     "sha256": "e68714efbe7728013b7302145f02852c6b710d4a46da0a5cc882c3bac47cde34",
-    "casesSha256": "5187181bec3e54dcdd90b329ae90b6d0b8f77f184d381f1a4535400851d4ead7",
-    "entriesSha256": "d1d5c3e89232db69b150749dccb423fbae7a7933846c90ebeeddc15c8c26631a"
+    "casesSha256": "1c00bd446c3be80a6496d59fcee6c34cac5aa951513942fc0e34e0d5dc341a76",
+    "entriesSha256": "b31b0246c5a22a79227f4d01d62faa666b3ccd9418f07a4ebe985a6892a13454"
   }
 }
