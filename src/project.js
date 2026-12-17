@@ -1,4 +1,4 @@
-import { checkPerformanceLane, cleanName } from './studio/references.js'
+import { checkPerformanceLane, checkWavAsset, cleanName } from './studio/references.js'
 import { checkBackupLimits, checkCodeLimits, liveFiles, upgradeStudio, restoreProjectV2, exportProjectV2 } from './studio/song.js'
 import { starterBpm, starterParts, starterPatches, starterTitle, starterVersion } from './language.js'
 import { factoryPatches, validatePatch, patchSlug, builtInSounds } from './synth.js'
@@ -84,11 +84,12 @@ export function loadStudio() {
 export function checkLive(song) {
   const { patterns, tracks, patches, open, active } = song
   if (!['live', 'arrange'].includes(song.mode) || !patterns.length || 'files' in song ||
-      ['assets', 'instruments', 'takes', 'buses'].some(key => song[key].length) ||
+      ['instruments', 'takes', 'buses'].some(key => song[key].length) || song.clips.some(c => c.assetId != null) ||
       patterns.some(p => p.instrumentId != null) ||
       tracks.some(t => t.pan !== 0 || t.instrumentId != null) ||
       tracks.length !== patterns.length || new Set(patterns.map(p => p.homeTrackId)).size !== tracks.length)
     throw Error('This editor supports Live and Arrange projects with one channel per pattern.')
+  for (const asset of song.assets) checkWavAsset(asset)
   for (const lane of song.lanes) checkPerformanceLane(lane, song)
   if (new Set(open).size !== open.length || (open.length ? !open.includes(active) : active != null))
     throw Error('Invalid Live editor tabs.')
@@ -100,6 +101,7 @@ export function checkLive(song) {
 
 export function restoreLive(data, others = []) {
   if (data?.version === 2) {
+    if (data.project?.assets?.length) throw Error('Open the .phase.zip bundle to verify the original media.')
     const song = checkLive(restoreProjectV2(data, uid))
     return { ...song, name: unique(song.name, others) }
   }

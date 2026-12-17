@@ -23,12 +23,25 @@ function changesSince(before, after) {
 
 export function autosave(store, initial, report) {
   let written = initial, latest = initial, running, timer, error
+  // Keep media outside history snapshots. Stage by immutable hash so a
+  // conflict fork, retry or redo can still reach an uncommitted recording.
+  const pending = new Map()
+  async function readAsset(id) {
+    return pending.get(id)?.bytes.slice() ?? store?.readAsset(id)
+  }
   async function drain() {
     try {
       while (latest !== written && !timer) {
         const next = latest
         const current = next.studio.current
-        await store.write(changesSince(written, next), written.studio.current === current ? undefined : current)
+        const changes = changesSince(written, next)
+        const batch = new Set()
+        for (const { song, selection } of changes) {
+          for (const { id } of (song || selection)?.assets || [])
+            if (pending.has(id)) batch.add(pending.get(id))
+        }
+        await store.write(changes, written.studio.current === current ? undefined : current, [...batch])
+        for (const entry of batch) if (pending.get(entry.id) === entry) pending.delete(entry.id)
         written = next
       }
       if (written === latest) report({ saved: true })
@@ -47,13 +60,16 @@ export function autosave(store, initial, report) {
     return running || (running = drain())
   }
   return {
-    flush,
+    flush, readAsset,
     pendingSongs() {
       return new Set(changesSince(written, latest)
-        .filter(change => change.song || change.draft !== undefined)
+        .filter(change => change.song || change.draft !== undefined ||
+          change.selection?.assets.some(a => pending.has(a.id)))
         .map(change => change.id))
     },
-    stage(studio, drafts, manual, dragging) {
+    stage(studio, drafts, manual, dragging, media = []) {
+      for (const { asset, bytes } of media)
+        pending.set(asset.id, { id: asset.id, bytes })
       latest = { studio, drafts }
       if (manual) error = null
       if (!store || error) return

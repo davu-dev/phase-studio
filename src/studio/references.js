@@ -89,6 +89,19 @@ export function checkPattern(pattern) {
   }
 }
 
+export function checkWavAsset(asset) {
+  const keys = ['id', 'name', 'format', 'frames', 'sampleRate', 'channels', 'tags', 'byteLength']
+  checkName(asset.name)
+  if (Object.keys(asset).some(k => !keys.includes(k)) || asset.format !== 'wav' ||
+      ![1, 2].includes(asset.channels) || !bounded(asset.sampleRate, 8000, 192000) || !asset.frames)
+    throw Error('Invalid WAV asset.')
+  if ('byteLength' in asset) position(asset.byteLength, 'WAV size', asset.frames * asset.channels * 2 + 44)
+  if ('tags' in asset && (!Array.isArray(asset.tags) || asset.tags.length > 16 ||
+      asset.tags.some(tag => typeof tag !== 'string' || !tag || tag.length > 32 ||
+        tag !== tag.trim() || /[,\x00-\x1f]/.test(tag))))
+    throw Error('Use up to 16 tags, 32 characters each.')
+}
+
 export function checkTrack(track) {
   checkName(track.name)
   if (!bounded(track.volume, 0, 1) || !bounded(track.pan, -1, 1) ||
@@ -180,6 +193,8 @@ function inspectSong(song, newId) {
     position(clip.start, 'clip start')
     position(clip.length, 'clip length', 1)
     position(clip.offset, 'clip offset')
+    if (clip.assetId != null && clip.offset >= entries.get(clip.assetId).row.frames)
+      throw Error('Audio clip starts beyond the recording.')
     position(clip.start + clip.length, 'clip end')
     if (clip.patternId != null) {
       if (!['local', 'song'].includes(clip.clock) || typeof clip.muted !== 'boolean')
@@ -192,7 +207,10 @@ function inspectSong(song, newId) {
     link(take, 'assetId', 'assets')
     position(take.start, 'take start')
     position(take.offsetFrames, 'take offset')
-    position(take.frames, 'take frames')
+    position(take.frames, 'take frames', 1)
+    const asset = entries.get(take.assetId).row
+    if (take.offsetFrames + take.frames > asset.frames || ('sampleRate' in take && take.sampleRate !== asset.sampleRate))
+      throw Error('Take does not match its recording.')
   }
   for (const sampler of song.instruments) {
     link(sampler, 'assetId', 'assets')
@@ -209,6 +227,7 @@ function inspectSong(song, newId) {
     position(asset.frames, 'asset frames')
     position(asset.sampleRate, 'sample rate', 1)
     position(asset.channels, 'channel count', 1)
+    if ('format' in asset) checkWavAsset(asset)
   }
   for (const marker of song.markers) {
     position(marker.tick, 'marker tick')

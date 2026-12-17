@@ -1,6 +1,7 @@
 import { checkLive, copySong, loadStudio, uid, upgradeStudio } from '../project.js'
 import { validateSong } from '../studio/references.js'
 import { indexedDb } from './indexedDb.js'
+import { checkWavInfo, sha256 } from './media.js'
 
 function conflict(id) {
   throw Object.assign(Error('Save conflict. Another tab changed this project or its draft.'), { conflict: id })
@@ -12,19 +13,32 @@ function checkDraft(song, draft) {
     throw Error('Invalid or outdated draft.')
 }
 
-async function checkAssets(assets) {
-  return Promise.all(assets.map(async ({ id, bytes }) => {
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-    if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !== id)
-      throw Error('Asset hash mismatch.')
-    return { id, bytes }
-  }))
+async function checkAssets(assets, changes) {
+  const refs = new Map()
+  for (const { song, selection } of changes) {
+    for (const asset of (song || selection)?.assets || []) refs.set(asset.id, asset)
+  }
+  for (const { id, bytes } of assets) {
+    if (await sha256(bytes) !== id) throw Error('Asset hash mismatch.')
+    const asset = refs.get(id)
+    if (!asset) throw Error('Unreferenced asset bytes.')
+    if (asset.format === 'wav') checkWavInfo(asset, bytes)
+  }
 }
 
-async function checkpoint(tx, song) {
+async function checkpoint(tx, song, previous) {
   validateSong(song)
-  for (const asset of song.assets)
-    if (!await tx.get('assets', asset.id)) throw Error('Missing asset bytes.')
+  const known = new Map(previous?.assets.map(a => [a.id, a]))
+  for (const asset of song.assets) {
+    // A missing recording remains relinkable. Do not block unrelated
+    // edits when its reference was already present at the last checkpoint.
+    const prior = known.get(asset.id)
+    if (prior && ['format', 'channels', 'frames', 'sampleRate', 'byteLength'].every(k => prior[k] === asset[k]))
+      continue
+    const bytes = await tx.get('assets', asset.id)
+    if (!bytes) throw Error('Missing asset bytes. Relink ' + (asset.name || 'the original recording') + '.')
+    if (asset.format === 'wav') checkWavInfo(asset, bytes)
+  }
   await tx.put('projects', song.id, song)
   const key = [song.id, song.revision]
   await tx.put('revisions', key, { song, savedAt: Date.now() })
@@ -98,7 +112,7 @@ async function applyChange(tx, meta, change) {
     await tx.remove('projects', id)
   } else if (song) {
     if (song.id !== id || (before && song.revision <= previousRevision)) throw Error('Invalid save revision.')
-    await checkpoint(tx, song)
+    await checkpoint(tx, song, before)
     if (!before) meta.ids.push(id)
   } else if (selection) {
     const { active, open, sound } = selection
@@ -132,17 +146,19 @@ export function createStore(db) {
   // may reuse its buffer while earlier saves are still pending.
   let tail = Promise.resolve()
   async function write(changes, current, assets = []) {
-    const copies = assets.map(({ id, bytes }) => ({ id, bytes: new Uint8Array(bytes).slice() }))
+    const copies = assets.map(({ id, asset, bytes }) => ({
+      id: id ?? asset?.id, bytes: bytes instanceof ArrayBuffer ? new Uint8Array(bytes.slice(0)) : new Uint8Array(bytes),
+    }))
     const result = tail.then(() => persist(changes, current, copies))
     tail = result.catch(() => {})
     return result
   }
 
   async function persist(changes, current, assets) {
-    const checked = assets.length ? await checkAssets(assets) : []
+    if (assets.length) await checkAssets(assets, changes)
     return db.write(async tx => {
       const meta = checkMetadata(await tx.get('metadata', 'studio'))
-      for (const asset of checked) await tx.put('assets', asset.id, asset.bytes)
+      for (const asset of assets) await tx.put('assets', asset.id, asset.bytes)
       const oldCurrent = meta.current
       for (const change of changes) await applyChange(tx, meta, change)
       if (current !== undefined) {
@@ -159,7 +175,7 @@ export function createStore(db) {
     load: id => db.read(tx => tx.get('projects', id)),
     list: () => db.read(tx => tx.all('projects')),
     save: (song, previousRevision, assets) => write([{ id: song.id, previousRevision, song }], undefined, assets),
-    readAsset: hash => db.read(tx => tx.get('assets', hash)),
+    readAsset: db.readAsset ?? (hash => db.read(tx => tx.get('assets', hash))),
     history: id => db.read(async tx => {
       const versions = []
       for (const [, revision] of (await tx.revisions(id)).reverse()) {

@@ -21,8 +21,10 @@ export function checkCodeLimits(sources) {
 export function checkBackupLimits(song) {
   checkCodeLimits(song.patterns.map(patternCode))
   const json = JSON.stringify({ type: 'phase-project', version: 2, project: song })
-  if (new TextEncoder().encode(json).byteLength > maxBackupBytes)
+  const bytes = new TextEncoder().encode(json)
+  if (bytes.byteLength > maxBackupBytes)
     throw Error('Project backups can contain up to 32 MB of JSON.')
+  return bytes
 }
 
 function migrateProject(project, newId) {

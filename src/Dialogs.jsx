@@ -13,6 +13,8 @@ import {
 import { Modal } from './ui'
 import { download, exportProject, mixLevel, calculatedTempo, clamp } from './project'
 import { checkBackupLimits } from './studio/song'
+import { packSong } from './studio/bundle'
+import Library from './sampler/Library'
 import { renderSong, compositionReport, getPerformanceTrace } from './engine'
 import { renderRange, sampleRate } from './studio/transport'
 import { secondsAt } from './studio/time'
@@ -344,7 +346,7 @@ function ImportDialog({ close, load }) {
         ref={input}
         type="file"
         multiple
-        accept=".strudel,.js,.mjs,.txt,.json,.zip"
+        accept=".strudel,.js,.mjs,.txt,.json,.zip,.wav"
         onChange={(e) => {
           select(e.target.files)
           e.target.value = ''
@@ -373,15 +375,23 @@ function ImportDialog({ close, load }) {
         <AudioLines /> Load a Phase sound from a .patch.json file.
       </p>
       <p className="info-row">
-        <FolderOpen /> Restore a .phase.json backup as a new project.
+        <Music2 /> Add WAVs to Sample library, up to 64 MiB each.
+      </p>
+      <p className="info-row">
+        <FolderOpen /> Open a .phase.zip or .phase.json backup as a new project.
       </p>
       <small>Strudel code runs JavaScript on playback and audio export. Only run code you trust.</small>
       {error && <p className="failure">{error}</p>}
     </Modal>
   )
 }
-function exportBackup(song) {
-  download(song.name + '.phase.json', JSON.stringify(exportProject(song)))
+async function exportBackup(song, readAsset, fail) {
+  try {
+    if (song.assets.length) download(song.name + '.phase.zip', await packSong(song, readAsset))
+    else download(song.name + '.phase.json', JSON.stringify(exportProject(song)))
+  } catch (error) {
+    fail(error.message)
+  }
 }
 
 function BackupWarning({ song }) {
@@ -429,18 +439,20 @@ function Versions({ song, store, restore, close }) {
   )
 }
 
-function Recovery({ song, conflictSong, pendingSongs, store, recovery, retry, resolveConflict, close }) {
+function Recovery({ song, conflictSong, pendingSongs, store, recovery, retry, resolveConflict, close, readAsset }) {
+  const [error, fail] = useState('')
   const targets = pendingSongs.length ? pendingSongs : store && !conflictSong ? [] : [conflictSong || song]
   return (
     <Modal title="Unsaved changes" onClose={close}>
       {!store && <p>Phase couldn’t open browser storage. This temporary session uses an older local copy or the starter. Export edits before reloading.</p>}
       <p className="failure">{recovery.message}</p>
+      {error && <p role="alert" className="failure">{error}</p>}
       {conflictSong && <p>Save “{conflictSong.name}” separately to keep both versions. Reload after saving to see the original.</p>}
       {targets.map(target => (
         <div key={target.id}>
           <div className="dialog-line recovery-song">
             <strong>{target.name}</strong>
-            <button className="secondary" onClick={() => exportBackup(target)}>Export backup</button>
+            <button className="secondary" onClick={() => exportBackup(target, readAsset, fail)}>Export backup</button>
           </div>
           <BackupWarning song={target} />
         </div>
@@ -491,7 +503,7 @@ function exportFiles(project) {
     zipSync(Object.fromEntries(project.files.map(f => [f.name, strToU8(f.code)]))), 'application/zip')
 }
 
-function Composition({ song, project, selection, close, dialog }) {
+function Composition({ song, project, selection, close, dialog, readAsset }) {
   const [trace] = useState(() => dialog.trace ?? getPerformanceTrace(song.id))
   const passes = [...new Set(trace?.events.map(e => e.pass))].reverse()
   const [pass, setPass] = useState(passes[0])
@@ -557,7 +569,7 @@ function Composition({ song, project, selection, close, dialog }) {
       </> : <p>Play a procedural part first to convert the events you heard.</p>}
       <footer className="score-actions">
         <button className="secondary" onClick={() => exportFiles(project)}>Original files</button>
-        <button className="secondary" onClick={() => exportBackup(song)}>Project backup</button>
+        <button className="secondary" onClick={() => exportBackup(song, readAsset, fail)}>Project backup</button>
         <button disabled={!report?.code} className="primary"
           onClick={() => download(song.name.slice(0, 48) + ' - Composition.strudel', report.code, 'text/plain')}>
           <Download />Download composition
@@ -567,7 +579,7 @@ function Composition({ song, project, selection, close, dialog }) {
   )
 }
 
-export function ExportMenu({ project, song, active, sound, setDialog }) {
+export function ExportMenu({ project, song, active, sound, setDialog, readAsset, notify }) {
   return (
     <>
       <button onClick={() => setDialog({ kind: 'audio' })}>
@@ -591,8 +603,8 @@ export function ExportMenu({ project, song, active, sound, setDialog }) {
         </button>
       )}
       <hr />
-      <button onClick={() => exportBackup(song)}>
-        <FolderOpen /> Project backup <small>.phase.json</small>
+      <button onClick={() => exportBackup(song, readAsset, notify)}>
+        <FolderOpen /> Project backup <small>{song.assets.length ? '.phase.zip' : '.phase.json'}</small>
       </button>
       <BackupWarning song={song} />
     </>
@@ -611,6 +623,7 @@ export default function Dialogs(props) {
   )
   if (d.kind === 'versions') return <Versions {...props} />
   if (d.kind === 'recovery') return <Recovery {...props} />
+  if (d.kind === 'library') return <Library {...props} />
   if (d.kind === 'import') return <ImportDialog {...props} />
   if (d.kind === 'performance') return <PerformanceReview {...props} />
   if (d.kind === 'composition') return <Composition {...props} />
@@ -657,7 +670,7 @@ export default function Dialogs(props) {
           </label>
         ))}
         <p>
-          Projects and sounds autosave in this browser. To move a project here, choose Export → Project backup in your other copy of Phase, then import the .phase.json file here.
+          Projects and sounds autosave in this browser. To move a project here, choose Export → Project backup in your other copy of Phase, then import the .phase.zip or .phase.json file here.
         </p>
         <small>Phase 1.0 · Built with Strudel · AGPL-3.0-or-later</small>
       </Modal>

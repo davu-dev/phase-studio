@@ -19,6 +19,12 @@ function checkOscillators(payload) {
 }
 
 function add(song, payload) {
+  if (payload.asset) {
+    fields(payload, ['asset'])
+    if (payload.asset.format !== 'wav') throw Error('Expected a WAV asset.')
+    song.assets = [...song.assets, payload.asset]
+    return
+  }
   if (payload.lane) {
     fields(payload, ['lane'])
     checkPerformanceLane(payload.lane, song)
@@ -81,6 +87,7 @@ function remove(song, pattern, patch) {
 function apply(song, { type, targetId, payload }) {
   const project = targetId === song.id
   const match = row => row.id === targetId
+  const asset = song.assets.find(match)
   const track = song.tracks.find(match)
   const clip = song.clips.find(match)
   const marker = song.markers.find(match)
@@ -93,8 +100,14 @@ function apply(song, { type, targetId, payload }) {
     case 'add':
       if (project) return add(song, structuredClone(payload))
       break
+    case 'tags':
+      if (!asset) break
+      fields(payload, ['tags'])
+      replace('assets', { ...asset, tags: structuredClone(payload.tags) })
+      return
     case 'remove':
       if (payload !== undefined) throw Error('Unexpected remove payload.')
+      if (asset) return void (song.assets = song.assets.filter(a => a !== asset))
       if (clip) return void (song.clips = song.clips.filter(c => c !== clip))
       if (marker) return void (song.markers = song.markers.filter(m => m !== marker))
       return remove(song, pattern, patch)

@@ -17,8 +17,8 @@ export async function indexedDb() {
 
   // Only await IndexedDB requests inside a transaction. A request succeeding
   // is not a commit, e.g. quota checks can still abort the whole transaction.
-  async function transact(mode, run) {
-    const tx = db.transaction(tables, mode)
+  async function transact(mode, run, scope = tables) {
+    const tx = db.transaction(scope, mode)
     const done = new Promise((resolve, reject) => {
       tx.oncomplete = resolve
       tx.onabort = () => reject(tx.error || Error('Storage transaction interrupted.'))
@@ -43,6 +43,7 @@ export async function indexedDb() {
   }
   return {
     read: run => transact('readonly', run),
+    readAsset: hash => transact('readonly', tx => tx.get('assets', hash), ['assets']),
     write: run => transact('readwrite', run),
     close: () => db.close(),
   }

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
   AudioLines,
+  LibraryBig,
   ScanLine,
   Piano,
   BookOpen,
@@ -73,6 +74,8 @@ import {
   clamp,
 } from './project'
 import { openStore } from './platform/store'
+import { checkSpace, checkWavSize, ingestWav, sha256 } from './platform/media'
+import { checkBundleLimits, maxBundleBytes, maxBundleEntries, unpackSong } from './studio/bundle'
 import { recordPerformance } from './arrange/performance'
 import { applyBatch } from './studio/edits'
 import { checkBackupLimits, maxBackupBytes, maxCodeBytes, maxCodeFiles } from './studio/song'
@@ -493,7 +496,7 @@ function StudioView({ initial, store }) {
     setPanel(p.mode === 'arrange' ? '' : 'Visualizer')
     setView(p.mode === 'arrange' ? 'timeline' : 'editor')
     collapse({})
-    state.changeProject(p, extra.projects, extra.leaveId, extra.edits)
+    state.changeProject(p, extra.projects, extra.leaveId, extra.edits, extra.media)
     return true
   }
   function nameAvailable(text, items, ignore) {
@@ -825,7 +828,7 @@ function StudioView({ initial, store }) {
       </>
     )
   }
-  async function load(list, signal) {
+  async function load(list, signal, relinkId) {
     const revision = history.current.revision
     function checkTarget() {
       signal.throwIfAborted()
@@ -838,6 +841,52 @@ function StudioView({ initial, store }) {
       update(selection, edits)
     }
     const size = list.reduce((a, f) => a + f.size, 0)
+    async function preflight(assets) {
+      const missing = []
+      for (const item of assets) {
+        checkTarget()
+        const prior = await state.readAsset(item.asset.id)
+        if (!prior || await sha256(prior) !== item.asset.id) missing.push(item)
+      }
+      await checkSpace(missing.reduce((size, entry) => size + entry.bytes.length, 0))
+      checkTarget()
+      return missing
+    }
+    if (list.some(f => /\.wav$/i.test(f.name))) {
+      if (!list.every(f => /\.wav$/i.test(f.name))) throw Error('Import WAVs separately from code or backups.')
+      if (relinkId && list.length !== 1) throw Error('Select one matching WAV to relink.')
+      for (const file of list) checkWavSize(file.size)
+      if (size > maxBundleBytes || list.length + 2 > maxBundleEntries)
+        throw Error('Choose up to 1,022 WAVs totaling at most 256 MiB.')
+      const incoming = new Map()
+      for (const file of list) {
+        checkTarget()
+        const item = await ingestWav(await file.arrayBuffer(), file.name)
+        if (relinkId && item.asset.id !== relinkId)
+          throw Error('The audio does not match. Choose the original WAV, even if its name changed.')
+        if (!incoming.has(item.asset.id)) incoming.set(item.asset.id, item)
+      }
+      const edits = [...incoming.values()].filter(({ asset }) => !project.assets.some(a => a.id === asset.id))
+        .map(({ asset }) => ({ type: 'add', targetId: project.id, payload: { asset } }))
+      if (edits.length)
+        checkBundleLimits(applyBatch(state.documentSong, { projectId: project.id, revision, edits }))
+      const media = await preflight(incoming.values())
+      // Relinking existing references repairs storage without a new undo step.
+      if (edits.length) update(undefined, edits, media)
+      else if (media.length) update({ active }, [], media)
+      notify(edits.length ? 'Added to Sample library' : media.length ? 'Audio relinked' : 'Already in Sample library')
+      return
+    }
+    if (relinkId) throw Error('Choose the original WAV to relink.')
+    if (list.some(f => /\.phase\.zip$/i.test(f.name))) {
+      if (list.length !== 1) throw Error('Import one project backup at a time.')
+      const { song, assets } = await unpackSong(list[0], signal)
+      checkLive(song)
+      const media = await preflight(assets)
+      const restored = { ...song, name: unique(song.name, studio.projects) }
+      if (changeProject(restored, { media })) notify('Project restored')
+      return
+    }
     const json = list.length === 1 && /\.json$/i.test(list[0].name)
     const tooLarge = 'Choose up to 4 MB of code or sound files at a time.'
     if (json && size > maxBackupBytes) throw Error('Project backups can contain up to 32 MB of JSON.')
@@ -1011,6 +1060,10 @@ function StudioView({ initial, store }) {
           </button>
         </div>
         <div className="spacer" />
+        <button className="library-launch" title="Sample library" aria-label="Sample library"
+          onClick={() => setDialog({ kind: 'library' })}>
+          <LibraryBig /><span>Samples</span>
+        </button>
         <button className="import" title="Import" onClick={() => setDialog({ kind: 'import' })}>
           <Upload />
           <span>Import</span>
@@ -1019,7 +1072,7 @@ function StudioView({ initial, store }) {
           align="right"
           className="secondary export"
           title="Export"
-          menu={<ExportMenu song={state.documentSong} project={project} active={file} sound={sound} setDialog={setDialog} />}
+          menu={<ExportMenu readAsset={state.readAsset} notify={notify} song={state.documentSong} project={project} active={file} sound={sound} setDialog={setDialog} />}
         >
           <Download />
           <span>Export</span>
@@ -1352,6 +1405,8 @@ function StudioView({ initial, store }) {
         createTake={createTake} discardTake={() => { setReviewTake(null); setDialog(null) }}
         dialog={dialog}
         store={store}
+        readAsset={state.readAsset}
+        update={update}
         recovery={state.status.error}
         conflictSong={state.conflictSong}
         pendingSongs={state.pendingSongs}

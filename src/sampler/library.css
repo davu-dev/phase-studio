@@ -1,0 +1,114 @@
+.app-header .library-launch {
+  color: #d6d8df;
+  font-size: .875rem;
+  height: 34px;
+  padding: 0 8px;
+}
+.sample-toolbar, .sample-summary, .sample-tags, .sample-search, .sample-relink {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sample-toolbar button {
+  height: 40px;
+}
+.sample-search, .sample-tags {
+  color: #a1a5ae;
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.sample-search svg, .sample-tags svg {
+  position: absolute;
+  left: 11px;
+}
+.dialog-content .sample-toolbar input[type=search], .dialog-content .sample-tags input:not([type=checkbox]) {
+  padding-left: 36px;
+  color: var(--text);
+  min-width: 0;
+}
+.sample-list {
+  padding: 0;
+  list-style: none;
+  max-height: 52dvh;
+  overflow: auto;
+  margin: 16px 0;
+  border: 1px solid #393b41;
+  border-radius: 9px;
+  background: #151619;
+}
+.recording {
+  padding: 14px;
+}
+.recording + .recording {
+  border-top: 1px solid var(--border);
+}
+.recording.playing {
+  background: #ffca6108;
+}
+.sample-info {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: .9rem;
+}
+.sample-info small {
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.sample-summary .sample-play {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  color: var(--gold);
+  background-color: #ffca6117;
+}
+.sample-summary .sample-play:hover:not(:disabled), .playing .sample-play {
+  color: #221a0e;
+  background-color: var(--gold);
+}
+.sample-summary .sample-play svg {
+  width: 14px;
+  height: 14px;
+}
+.sample-tags, .sample-relink {
+  margin: 10px 0 0 50px;
+}
+.dialog-content .sample-tags input:not([type=checkbox]) {
+  font-size: .8125rem;
+  padding-block: 6px;
+}
+.sample-relink {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.dialog-content .sample-relink small {
+  color: var(--danger);
+}
+.sample-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 36px 14px;
+  margin-top: 18px;
+  border: 1px dashed #45474e;
+  border-radius: 10px;
+}
+.sample-empty svg {
+  color: var(--gold);
+}
+@media (max-width: 1170px) {
+  .library-launch span { display: none }
+  .app-header .library-launch { padding: 0 5px }
+}
+@media (max-width: 520px) {
+  .sample-tags, .sample-relink { margin-left: 0 }
+  .sample-toolbar, .sample-summary { gap: 8px }
+  .sample-toolbar button { padding-inline: 10px }
+  .recording { padding: 12px }
+}
+@media (max-width: 345px) {
+  .app-header .brand { display: none }
+  .app-header .modes { left: 43% }
+}

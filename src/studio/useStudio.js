@@ -37,15 +37,15 @@ export function useStudio(initial, store) {
     }
   }, [queue])
 
-  function publish(next, manual = false) {
+  function publish(next, manual = false, media) {
     latest.current = next
     setStudio(next)
-    queue.stage(next, [...drafts.values()], manual, !!gesture.current)
+    queue.stage(next, [...drafts.values()], manual, !!gesture.current, media)
   }
 
-  function replace(value, manual) {
+  function replace(value, manual, media) {
     const current = latest.current
-    publish({ ...current, projects: current.projects.map(p => p.id === value.id ? value : p) }, manual)
+    publish({ ...current, projects: current.projects.map(p => p.id === value.id ? value : p) }, manual, media)
   }
 
   function type(targetId, source) {
@@ -72,16 +72,16 @@ export function useStudio(initial, store) {
     if (manual || value) replace(history.current, manual)
   }
 
-  function update(selection, edits = []) {
+  function update(selection, edits = [], media) {
     if (!isCurrent()) return
     if (!edits.length) {
       commitTyping()
-      return replace(history.select(selection))
+      return replace(history.select(selection), false, media)
     }
     commit()
     replace(history.dispatch({
       projectId: song.id, revision: history.current.revision, edits, gesture: gesture.current, selection,
-    }))
+    }), false, media)
   }
 
   // Focusing a recovered draft doesn't transfer ownership from its writer.
@@ -89,7 +89,7 @@ export function useStudio(initial, store) {
     if (typing) commit()
   }
 
-  function changeProject(target, projects, leaveId, edits) {
+  function changeProject(target, projects, leaveId, edits, media) {
     if (!isCurrent()) return
     commitTyping()
     gesture.current = undefined
@@ -115,7 +115,7 @@ export function useStudio(initial, store) {
       return histories.get(p.id).current
     })
     if (leaveId) queue.leaveOriginal(leaveId)
-    publish({ ...latest.current, projects, current: id })
+    publish({ ...latest.current, projects, current: id }, false, media)
   }
 
   function travel(direction) {
@@ -134,6 +134,7 @@ export function useStudio(initial, store) {
 
   const pending = status.error && queue.pendingSongs()
   return {
+    readAsset: queue.readAsset,
     studio, project, update, changeProject, type, draft, commit, history, travel, isCurrent, status, documentSong,
     commitTyping, drafting: typing || draft?.targetId === song.active,
     pendingSongs: pending && studio.projects.filter(p => pending.has(p.id)).map(p => withDraft(p, drafts.get(p.id))),
