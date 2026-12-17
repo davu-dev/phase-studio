@@ -3,6 +3,15 @@ import { runtimePin } from '../../src/strudel/profile.js'
 import { performancePlan } from '../../src/strudel/performance.js'
 import { commitWindow } from '../../src/strudel/hooks.js'
 
+export const rangeProbe = {
+  range: { start: 0, end: 7680 },
+  source: `let count=0
+setcpm(30)
+$: note("c4").slow(2)
+$: cps("<0.5 1>")
+$: stack(s("bd sd"),s("bd sd")).slow(4).onSchedule((h,t,cps)=>console.log('hit '+h.value.s+(++count)),false)`,
+}
+
 async function digest(rows) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(rows)))
   return Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, '0')).join('')

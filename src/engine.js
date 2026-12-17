@@ -117,6 +117,16 @@ function pruneResumedSamples(events) {
   }
 }
 
+function checkStrudelSound(song, media, event, file) {
+  if (song.profile !== 'strudel' || event.silent || event.sample) return
+  const sound = event.value.s ?? event.value.sound
+  if (!sound) return
+  const key = soundKey(sound)
+  if (!supportsSound(String(sound), song.patches, song.instruments) ||
+      (key.startsWith('gm_') && !media.instruments.has(key) && !song.patches?.some(p=>p.slug===key)))
+    throw Object.assign(Error(file.name+': Unavailable Strudel sound “'+sound+'”. Load its samples first.'),{fileId:file.id})
+}
+
 // Shared signal path for playback and offline rendering. Track gain follows
 // each synth's effects, so muting also silences its delay and reverb tails.
 function mixer(context, destination, song, media, onWarning, levels = Object.create(null)) {
@@ -200,12 +210,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
           }
         }
         const sound = event.value.s ?? event.value.sound
-        if (song.profile === 'strudel' && !event.sample && sound &&
-            (!supportsSound(String(sound),patches,song.instruments) ||
-             (soundKey(sound).startsWith('gm_') && !media.instruments.has(soundKey(sound)) &&
-              !patches?.some(p=>p.slug===soundKey(sound))))) {
-          throw Object.assign(Error(file.name+': Unavailable Strudel sound “'+sound+'”. Load its samples first.'),{fileId:file.id})
-        }
+        checkStrudelSound(song, media, event, file)
         if (!event.sample && onWarning && sound && !warned.has(sound) && !supportsSound(String(sound), patches, song.instruments)) {
           warned.add(sound)
           const message = `${file.name}: Sound “${sound}” is missing. Using a fallback voice.`
@@ -597,7 +602,8 @@ async function refillClock(session) {
     session.anchor={...point,seconds:session.plan.offset+context.currentTime-session.origin+(point.wall-Date.now())/1000}
   }
   const events = await session.plan.next(seconds,session.anchor)
-  await session.media.preload(events)
+  // A preflighted sample already owns its decoded buffer and playback plan.
+  await session.media.preload(events.filter(e => !('samplePlan' in e)))
   if (session !== current) return
   session.graph.schedule(events, session.origin, session.plan.bpm, session.trace)
   session.events = session.events.filter(e=>e.start+activeDuration(e)>elapsed(session)).concat(events)
@@ -827,7 +833,7 @@ async function start(song, options, levels) {
           await new Promise(resolve=>setTimeout(resolve,5))
           control.signal.throwIfAborted()
         }
-        previous.handoffUntil = Math.min(context.currentTime+.08,previous.origin+previous.until-.07)
+        previous.handoffUntil = previous.origin + previous.until - .07
         const {plan,until,origin} = previous
         const seconds = plan.offset + until
         replacement = {history:plan.tempoHistory.filter(p=>p.seconds<=seconds),seconds,cycle:plan.cycle}
@@ -847,6 +853,18 @@ async function start(song, options, levels) {
       })
       const events = await plan.next(.2)
       await media.preload(events)
+      // An empty replacement checks the next onset within one cycle.
+      // A dominant hook already has an onset, even without synth output.
+      // Packs can select a different sample on a later cycle, so always
+      // check their bounded interval before replacing the playing graph.
+      const empty = !events.some(e => !e.silent || e.hook)
+      if (!checkpoint && (preflight || (previous && empty))) {
+        const cycles = preflight ? Math.min(song.loopCycles ?? 4, 8) : 1
+        const future = await plan.preflight(cycles, !preflight)
+        await media.preload(future)
+        const files = new Map(song.patterns.map(p => [p.id, p]))
+        for (const event of future) checkStrudelSound(song, media, event, files.get(event.fileId))
+      }
       prepared.push({events,until:plan.until})
       return {plan,time}
     }
@@ -873,14 +891,14 @@ async function start(song, options, levels) {
     for (const track of channels) levels[track.id] ??= mixLevel(track, channels)
     graph = mixer(context, monitor, song, media, onWarning, levels)
     if (time != null && time < context.currentTime + 0.015)
-      throw Error('Update took too long. The previous performance is still playing.')
+      throw Error('Update took too long. The previous performance is still playing. Retry Update.')
     if (dynamic && previous && (previous !== current || previous.plan.dynamic && previous.origin + previous.until !== time))
-      throw Error('Update crossed the next scheduling window. The previous performance is still playing.')
+      throw Error('Update crossed the next scheduling window. The previous performance is still playing. Retry Update.')
     const origin = time ?? context.currentTime + (dynamic ? .11 : .035)
     graph.schedule(events, origin, bpm, trace)
     control.signal.throwIfAborted()
     if (time != null && origin <= context.currentTime)
-      throw Error('Update took too long. The previous performance is still playing.')
+      throw Error('Update took too long. The previous performance is still playing. Retry Update.')
     advanceTrace()
     samples.commit()
     let history = checkpoint?.history

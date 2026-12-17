@@ -126,6 +126,7 @@ test('off-grid capture retains scheduled revisions and snaps mutes on the Live g
   const project = createProject('Phase')
   project.files[0].code = 's("bd*16")'
   const first = upgradeStudio({ projects: [project], current: project.id }, uid).projects[0]
+  first.patterns[0].cursor = { version: 1, anchor: 0, head: 3 }
   const second = structuredClone(first)
   second.patterns[0].source = 's("hh*16")'
   second.revision++
@@ -138,6 +139,7 @@ test('off-grid capture retains scheduled revisions and snaps mutes on the Live g
     { tick: 1660, tracks },
   ])
   const take = historyFor(base).dispatch({ projectId: base.id, revision: 0, edits })
+  assert.deepEqual(take.patterns.at(-1).cursor, first.patterns[0].cursor)
   const score = await compileScore(take)
   assert.deepEqual(score.events({ start: 0, end: 1880 }, true).map(e => [e.tick, e.value.s]), [
     [190, 'bd'], [430, 'bd'], [670, 'bd'], [910, 'hh'], [1630, 'hh'], [1870, 'hh'],
@@ -256,4 +258,57 @@ test('played export discloses explicit drum gates and retains plain drums and ga
     assert.match(omission.reason, /drum gate/i)
   }
   assert.deepEqual(await exported(report.code, bar), [120, [[0, 345.6, null, 'hh', 1], [0, 1920, 60, 'triangle', 1]]])
+})
+
+import { addClip, clipEdit, splitClip } from '../src/arrange/placements.js'
+import { mixLevel, mixTracks } from '../src/project.js'
+import { runtimePin } from '../src/strudel/profile.js'
+
+function recordedTake() {
+  const project = createProject('Performance')
+  project.files[0].code = 'throw Error("must not execute captured source")'
+  const live = upgradeStudio({ projects: [project], current: project.id }, uid).projects[0]
+  Object.assign(live, { profile: 'strudel', runtimePin, bpm: 120 })
+  const [home] = live.tracks
+  home.volume = 0.6
+  live.tracks.push({ ...home, id: uid(), name: 'Arrange only', solo: true })
+  const base = copySong({ ...live, mode: 'arrange' }, uid)
+  const played = {
+    seconds: 2, inputs: [], tempoHistory: [{ seconds: 0, cycle: 0, cps: 0.5 }],
+    events: ['bd', 'sd'].map((s, i) => ({
+      fileId: live.patterns[0].id, seconds: i, duration: 0.25, cps: 0.5, value: { s },
+      whole: ['0', '1'], part: ['0', '1'],
+    })),
+  }
+  const edits = recordPerformance({ start: 0, end: bar, base, newId: uid, played }, [
+    { seconds: 0, song: live, tracks: live.tracks },
+    { seconds: 0.5, tracks: [{ ...home, volume: 0.3 }, live.tracks[1]] },
+  ])
+  return historyFor(base).dispatch({ projectId: base.id, revision: 0, edits })
+}
+
+test('an Arrange-only solo left behind in Live cannot silence a played take', () => {
+  const take = recordedTake()
+  assert.equal(mixLevel(take.tracks[0], mixTracks(take)), 1)
+  assert.deepEqual(take.clips[0].performance.mix, [{ seconds: 0, volume: 0.6 }, { seconds: 0.5, volume: 0.3 }])
+})
+
+test('repeat, duplicate and split keep played notes and mixer state through restore', async () => {
+  const take = recordedTake()
+  const [clip] = take.clips
+  const [left, right] = splitClip(clip, 1920, uid())
+  const edits = [
+    clipEdit(clip, { length: left.length }), addClip(take, right),
+    addClip(take, { ...clip, id: uid(), start: clip.length }),
+    addClip(take, { ...right, id: uid(), start: 9000 }),
+  ]
+  const edited = historyFor(take).dispatch({ projectId: take.id, revision: take.revision, edits })
+  const restored = restoreLive(exportProjectV2(edited))
+  assert.deepEqual(restored.clips.map(c => c.offset), [0, 1920, 0, 1920])
+  const score = await compileScore(scoreInput(restored))
+  const events = score.events({ start: 0, end: 11000 }, true)
+  assert.deepEqual(events.map(e => [e.tick, e.volume ?? e.value.s]), [
+    [0, 0.6], [0, 'bd'], [960, 0.3], [1920, 0.3], [1920, 'sd'],
+    [3840, 0.6], [3840, 'bd'], [4800, 0.3], [5760, 'sd'], [9000, 0.3], [9000, 'sd'],
+  ])
 })

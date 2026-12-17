@@ -12,16 +12,41 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
   if (replacement) reset = { ...reset, cycle: replacement.cycle, seconds: replacement.seconds }
   if (prefix) reset = prefix.reset
   let cursor = prefix ? { seconds: prefix.start, cycle: cycleAt(prefix.start, tempoHistory) } : reset
-  async function query(options) {
-    const result = await program.timing({ reset, ...options, synced, inputs })
-    reset = undefined
-    cursor = result.cursor
-    for (const point of result.changes) {
+  let pending
+  function applyChanges(changes) {
+    for (const point of changes) {
       if (point.cycle === tempoHistory.at(-1)?.cycle) tempoHistory.pop()
       tempoHistory.push(point)
     }
     if (tempoHistory.length > 65536) throw Error('More than 65,536 tempo changes. Shorten this performance.')
-    return result.events
+  }
+  async function query(options) {
+    const events = []
+    const controlsChanged = pending && !reset && pending.inputs !== JSON.stringify(inputs)
+    if (pending && (reset || controlsChanged)) {
+      // The effective clock or control values changed. Release only callbacks
+      // that never reached the scheduling frontier, then resume at its edge.
+      const ids = pending.events.slice(pending.index).filter((e) => e.hook).map((e) => [e.id, null])
+      if (ids.length) program.dispatch({ ids })
+      pending = undefined
+      reset ??= { ...cursor, cps: cpsAt(cursor.seconds, tempoHistory) }
+    }
+    if (pending) {
+      const to = cursor.seconds + options.seconds
+      const stop = Math.min(to, pending.until)
+      while (pending.events[pending.index]?.seconds < stop - 1e-10) events.push(pending.events[pending.index++])
+      while (pending.changes[pending.change]?.seconds < stop - 1e-10) applyChanges([pending.changes[pending.change++]])
+      cursor = { seconds: stop, cycle: cycleAt(stop, tempoHistory) }
+      if (stop >= pending.until - 1e-10) pending = undefined
+      if (to <= stop + 1e-10) return events
+      options.seconds = to - stop
+    }
+    const result = await program.timing({ reset, ...options, synced, inputs })
+    reset = undefined
+    cursor = result.cursor
+    // A controls-only rewind restates the existing tempo at the cursor.
+    applyChanges(controlsChanged ? result.changes.slice(1) : result.changes)
+    return events.concat(result.events)
   }
   if (!Number.isFinite(from) || from < 0) throw Error('Invalid playback position.')
   const reconstruct = !prefix || checkpoint.seconds > checkpoint.committed
@@ -55,7 +80,45 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
     if (until > cursor.seconds + 1e-9) events.push(...(await query({ seconds: until - cursor.seconds, live: true })))
     return events
   }
+  function normalize(events) {
+    for (const event of events) {
+      const age = Math.max(0, offset - event.seconds)
+      event.start = Math.max(0, event.seconds - offset)
+      event.duration = Math.max(0, event.gate - age)
+      event.gateLimit = Infinity
+      event.pass = 0
+      if (age) {
+        event.hook = false
+        event.elapsed = age
+        event.tick = from
+        event.sampleGate = event.gate
+        event.durationTicks = event.duration * event.cps * ticksPerCycle
+      }
+    }
+    return events
+  }
   const plan = {
+    // Check a bounded future without publishing its tempo, extending the
+    // handoff or dispatching hooks. Refills consume these exact worker draws.
+    async preflight(cycles, firstOnset) {
+      const end = cursor.cycle + cycles
+      const events = [],
+        changes = []
+      let until = cursor.seconds,
+        bytes = 0
+      for (let i = 0; i < 8; i++) {
+        const result = await program.timing({ seconds: 4, probe: { end, firstOnset }, live: true, synced, inputs })
+        bytes += JSON.stringify(result.events).length * 2
+        if (events.length + result.events.length > 65536 || bytes > 32 * 1024 * 1024)
+          throw Error('Sample preflight exceeds 65,536 events or 32 MiB. Shorten the range or reduce density.')
+        for (const event of result.events) events.push(event)
+        for (const point of result.changes) changes.push(point)
+        until = result.cursor.seconds
+        if (result.cursor.cycle >= end || (firstOnset && result.events.some((e) => !e.silent))) break
+      }
+      pending = { events, changes, until, index: 0, change: 0, inputs: JSON.stringify(inputs) }
+      return normalize(events)
+    },
     dynamic: true,
     bpm,
     tempoHistory,
@@ -84,21 +147,7 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
         const batch = synced ? await sharedWindow(seconds, point) : await query({ seconds, end, live: end == null })
         for (const event of batch) events.push(event)
       }
-      for (const event of events) {
-        const age = Math.max(0, offset - event.seconds)
-        event.start = Math.max(0, event.seconds - offset)
-        event.duration = Math.max(0, event.gate - age)
-        event.gateLimit = Infinity
-        event.pass = 0
-        if (age) {
-          event.hook = false
-          event.elapsed = age
-          event.tick = from
-          event.sampleGate = event.gate
-          event.durationTicks = event.duration * event.cps * ticksPerCycle
-        }
-      }
-      return events
+      return normalize(events)
     },
   }
   return plan

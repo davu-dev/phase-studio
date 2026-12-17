@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { rangeProbe } from './compat/clock.mjs'
 
 async function setup(page, code) {
   await page.goto('/')
@@ -17,18 +18,11 @@ test('dynamic tempo and partial events share one clock', async ({ page, browser 
   page.on('console', (m) => {
     if (m.text().startsWith('hit ')) sends.push(m.text().slice(0, 6))
   })
-  await setup(
-    page,
-    `let count=0
-setcpm(30)
-$: note("c4").slow(2)
-$: cps("<0.5 1>")
-$: stack(s("bd sd"),s("bd sd")).slow(4).onSchedule((h,t,cps)=>console.log('hit '+h.value.s+(++count)),false)`,
-  )
-  const frames = await page.evaluate(async () => {
-    const wav = await engine.renderSong(song, { range: { start: 0, end: 7680 } })
+  await setup(page, rangeProbe.source)
+  const frames = await page.evaluate(async (range) => {
+    const wav = await engine.renderSong(song, { range })
     return (wav.size - 44) / 4
-  })
+  }, rangeProbe.range)
   await record(test.info(), browser, 'E13:clock-range', { frames }, { rate: 44100 })
   expect(frames).toEqual(132300)
   expect(sends).toEqual([])
@@ -368,3 +362,107 @@ test('a deleted layer cannot reappear on pause or backward seek', async ({ page 
   })
   expect(result).toEqual({ after: ['a3'], before: ['a3'], edited: ['a3'] })
 })
+
+for (const [name, source, error] of [
+  ['pack', `samples({late:'https://bad.test/missing.wav'})\nsetcpm(24)\ns("<bd late>")`, /late.*404/],
+  ['voice', "setcpm(24)\ns('missing_voice')", /missing_voice/],
+]) {
+  test('a sparse Live update checks the next '+name+' before retiring the old beat', async ({ page }) => {
+    await setup(page, 'setcpm(30);s("bd*8")')
+    const hooks = []
+    page.on('console', (m) => {
+      if (m.text().startsWith('uncommitted')) hooks.push(m.text())
+    })
+    const result = await page.evaluate(async (source) => {
+      const { createSampleHost } = await import('/src/platform/sampleSources.js')
+      const requests = []
+      const sampleHost = createSampleHost({ ask: () => true, fetch: (url) => {
+        requests.push(url)
+        return new Response(null, { status: 404 })
+      } })
+      try {
+        await engine.playSong(song, { sampleHost })
+        const next = structuredClone(song)
+        next.patterns[0].source = source + '.onSchedule(()=>console.log("uncommitted"), false)'
+        let failure
+        try { await engine.playSong(next, { sampleHost }) } catch (e) { failure = e.message }
+        const before = engine.getTick()
+        await new Promise((resolve) => setTimeout(resolve, 450))
+        return { failure, requests, bpm: engine.getLiveBpm(), playing: engine.isPlaying(), advanced: engine.getTick() > before }
+      } finally { engine.stop() }
+    }, source)
+    expect(result).toEqual({
+      failure: expect.stringMatching(error),
+      requests: name === 'pack' ? ['https://bad.test/missing.wav'] : [],
+      bpm: 120, playing: true, advanced: true,
+    })
+    expect(hooks).toEqual([])
+  })
+}
+
+for (const [mode, name] of [
+  ['ready', 'a sparse update with warm audio takes new Live controls at the scheduled onset'],
+  ['late', 'a sparse update missing its deadline keeps the prior graph and tempo'],
+  ['abort', 'cancelling a sparse update releases its pending sample and retains playback'],
+]) {
+  test(name, async ({ page }) => {
+    await setup(page, 'setcpm(30);s("bd*8")')
+    const hooks = []
+    page.on('console', (m) => {
+      if (m.text().startsWith('sample-gain ')) hooks.push(m.text())
+    })
+    const result = await page.evaluate(async (mode) => {
+      const { createSampleHost } = await import('/src/platform/sampleSources.js')
+      const { encodeStereo } = await import('/src/engine-encoding.js')
+      const left = Float32Array.from({ length: 8000 }, (_, i) => Math.sin(2 * Math.PI * 240 * i / 8000))
+      const wav = encodeStereo({ left, right: left, rate: 8000, format: 'wav' }, () => {})
+      // Prepare real decoded audio outside the live deadline. The late
+      // case deliberately misses that deadline regardless of codec speed.
+      const decoded = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await wav.arrayBuffer())
+      const requests = []
+      const controller = new AbortController()
+      let canceled = false
+      const sampleHost = createSampleHost({
+        ask: () => true,
+        decode: () => decoded,
+        fetch: async (url, { signal }) => {
+          requests.push(url)
+          if (mode === 'late') await new Promise((resolve) => setTimeout(resolve, 600))
+          if (mode === 'abort') {
+            controller.abort()
+            canceled = signal.aborted
+          }
+          return new Response(wav)
+        },
+      })
+      try {
+        await engine.playSong(song, { sampleHost })
+        const next = structuredClone(song)
+        next.loopCycles = 1
+        next.patterns[0].source = `samples({late:'https://good.test/late.wav'})
+setcps(1)
+s("late").gain(signal((t,c)=>c.level ?? .25)).onSchedule(h=>console.log('sample-gain '+h.value.gain),false)`
+        try {
+          await engine.playSong(next, { sampleHost, signal: controller.signal })
+        } catch (e) {
+          return { requests, canceled, failure: e.message, bpm: engine.getLiveBpm(), playing: engine.isPlaying() }
+        }
+        const loaded = requests.length
+        engine.setLiveControls({ level: 0.65 })
+        const deadline = performance.now() + 4000
+        while (performance.now() < deadline && !engine.getActiveEvents().some(e => e.value.s === 'late'))
+          await new Promise(resolve => setTimeout(resolve, 30))
+        return { loaded, requests, bpm: engine.getLiveBpm(), events: engine.getActiveEvents().map(e => e.value.gain) }
+      } finally { engine.stop() }
+    }, mode)
+    const requests = ['https://good.test/late.wav']
+    if (mode === 'ready') {
+      expect(result).toEqual({ loaded: 1, requests, bpm: 240, events: [0.65] })
+      expect(hooks).toEqual(['sample-gain 0.65'])
+    } else {
+      const failure = mode === 'abort' ? expect.stringMatching(/abort/i) : expect.stringMatching(/previous performance/)
+      expect(result).toEqual({ requests, canceled: mode === 'abort', failure, bpm: 120, playing: true })
+      expect(hooks).toEqual([])
+    }
+  })
+}

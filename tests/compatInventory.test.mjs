@@ -1,5 +1,5 @@
 import test, { after } from 'node:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { digest } from './compat/sampleFixtures.mjs'
@@ -132,3 +132,19 @@ test('reviewed surface maps every public entry, including lazy imports and publi
   for (const c of cases) for (const field of ['id','feature','binding','reference','digest','fixture','setup','prerequisite','expected','tolerance','test','task'])
     assert.ok(c[field], c.id + ' ' + field)
 })
+
+for (const [input, before, after] of [
+  ['language-inputs.json', '.onTrigger(()=>{},false)', ''],
+  ['clock.mjs', "'sd', 120.5", "'sd', 120.6"],
+]) {
+  test(input+' drift requires review even with untouched independent observations', () => {
+    function readFixture(file) {
+      const data = readFileSync(new URL('./compat/'+file,import.meta.url))
+      if (file!==input) return data
+      const text = data.toString()
+      assert.ok(text.includes(before))
+      return Buffer.from(text.replace(before,after))
+    }
+    assert.throws(()=>loadSuite({readFixture}),/entriesSha256 changed without inventory review/)
+  })
+}

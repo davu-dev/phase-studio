@@ -88,6 +88,10 @@ export function recordPerformance({ start, end, base, bpm = base.bpm, newId, pla
 function playedClips({base,bpm,newId,played},changes) {
   if (played.overflow) throw Error('Capture exceeded 65,536 played events. Record a shorter take.')
   const edits = [{type:'tempo',targetId:base.id,payload:{bpm,tempoSource:'transport'}}]
+  // Live solo levels are already in the recorded mix. An unused channel
+  // (including one only present in Arrange) must not override that mix.
+  for (const track of base.tracks)
+    if (track.solo) edits.push({type:'mix',targetId:track.id,payload:{solo:false}})
   const first = changes[0].song
   for (const [index,pattern] of first.patterns.entries()) {
     const events = played.events.filter(e=>e.fileId===pattern.id).map(({fileId,...e})=>e)
@@ -108,7 +112,7 @@ function playedClips({base,bpm,newId,played},changes) {
     const {tempoHistory,inputs,seconds} = played
     const performance = {version:1,seconds,tempoHistory,inputs,mix,events,revisions}
     const target = base.patterns[index]
-    edits.push({type:'mix',targetId:target.homeTrackId,payload:{volume:1,muted:false,solo:false}})
+    edits.push({type:'mix',targetId:target.homeTrackId,payload:{volume:1,muted:false}})
     edits.push({type:'add',targetId:base.id,payload:{clip:{
       id:newId(),trackId:target.homeTrackId,patternId:target.id,clock:'local',
       start:0,length:Math.ceil(ticksAt(seconds,bpm)),offset:0,muted:false,performance,

@@ -42,7 +42,7 @@ export function createClock(language, song, host, generation) {
   let cursor,
     point,
     serial = 0
-  function read({ reset, seconds, end = Infinity, live, inputs = {}, synced = false }) {
+  function read({ reset, seconds, end = Infinity, live, probe, inputs = {}, synced = false }) {
     if (!(seconds > 0 && seconds <= 4)) throw Error('Invalid clock query window.')
     const changes = [],
       events = []
@@ -57,6 +57,7 @@ export function createClock(language, song, host, generation) {
       queries = 0
     while (cursor.seconds < until && cursor.cycle < end) {
       const to = Math.min(until, round(cursor.seconds + 0.05))
+      const priorCount = events.length
       let begin = cursor.cycle
       while (true) {
         const stop = Math.min(end, point.cycle + (to - point.seconds) * point.cps)
@@ -121,6 +122,9 @@ export function createClock(language, song, host, generation) {
       }
       const cycle = point.cycle + (to - point.seconds) * point.cps
       cursor = cycle >= end - 1e-11 ? { cycle: end, seconds: timeAt(end, [point]) } : { cycle, seconds: to }
+      // Finish the pulse at a probe boundary. A partial query here would
+      // create an extra processParts callback on the next refill.
+      if (probe && (cursor.cycle >= probe.end || (probe.firstOnset && events.slice(priorCount).some((e) => !e.silent)))) break
     }
     return { events, changes, cursor }
   }

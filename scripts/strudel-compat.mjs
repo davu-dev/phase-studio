@@ -2,6 +2,7 @@
 // every case on every applicable host. The JSON report lives outside the app.
 // To extend: add {id,family,task,fixture,expected} to cases.json's measured list.
 // fixture is a JSON filename under tests/compat, expected is its top-level key.
+// Map that filename to its executable inputs in fixtureInputs.
 // Record the candidate from the task's .spec.mjs with record(test.info(),browser,id,actual).
 // Reuse an inventory ID only for its exact obligation, review, then run --review.
 // For conditional tests, PHASE_COMPAT_DEVICE_EVIDENCE points to a JSON array of

@@ -577,6 +577,10 @@
       "bank and chop change the actual source audio"
     ]
   },
+  "fixtureInputs": {
+    "language.json": "language-inputs.json",
+    "clock.json": "clock.mjs"
+  },
   "measured": [
     {
       "id": "E3:stack",

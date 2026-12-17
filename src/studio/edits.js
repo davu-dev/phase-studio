@@ -69,7 +69,8 @@ function add(song, payload) {
   checkTrack(track)
   song.tracks = [...song.tracks, track]
   if (!('pattern' in payload)) return
-  fields(pattern, ['id', 'name', 'kind', pattern.kind === 'code' ? 'source' : 'phrase', 'homeTrackId'])
+  const content = pattern.kind === 'code' ? ['source', 'cursor'] : ['phrase']
+  fields(pattern, ['id', 'name', 'kind', 'homeTrackId', ...content])
   if (pattern.homeTrackId !== track.id) throw Error('Invalid Live pattern.')
   checkPattern(pattern)
   checkName(pattern.name)

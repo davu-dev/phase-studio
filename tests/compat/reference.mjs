@@ -82,7 +82,7 @@ export function inventory({surface:s,manifest}) {
 
 // The two reference captures have deliberately different lifetimes. Reviewing a new
 // case may change the case list but cannot update the deployment or sampler pins.
-export function loadSuite({review=false}={}) {
+export function loadSuite({review=false,readFixture=read}={}) {
   const data = read('surface.json')
   if (digest(data)!==lock.surface.sha256 || digest(read('sample-observations.json'))!==lock.observationsSha256)
     throw Error('Independent reference drift')
@@ -109,8 +109,13 @@ export function loadSuite({review=false}={}) {
     if (kind==='measured') {
       if (!/^[\w-]+\.json$/.test(fixture)) throw Error('Invalid fixture file '+id)
       if (!files.has(fixture)) {
-        const data = read(fixture)
-        files.set(fixture,{hash:digest(data),observations:JSON.parse(data)})
+        const data = readFixture(fixture)
+        const input = manifest.fixtureInputs[fixture]
+        if (!/^[\w-]+\.(json|mjs)$/.test(input)) throw Error('Missing fixture input for '+id)
+        // Bind each reviewed observation to the source and probe parameters
+        // that produce it, even when an edit leaves the trace unchanged.
+        const hash = digest(JSON.stringify([digest(data),digest(readFixture(input))]))
+        files.set(fixture,{hash,observations:JSON.parse(data)})
       }
       const file = files.get(fixture)
       hash = file.hash

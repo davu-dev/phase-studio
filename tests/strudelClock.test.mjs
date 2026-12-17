@@ -181,3 +181,55 @@ test('capture subwindows partition onsets and issue one mix entry per wrap', () 
     Array.from({ length: 6144 }, (_, i) => i % 3072),
   )
 })
+
+test('checking a sparse edit preserves the handoff, query draws and pending hooks until refill', async (t) => {
+  const session = await open(t, `const sends=[]
+const draws = new Set()
+const once = h => {
+  if (getTime() < 100 && draws.has(getTime())) throw Error("queried a draw twice")
+  draws.add(getTime())
+  return {...h,gain:Math.random()}
+}
+setcps(1)
+$: cps("<1 2>")
+$: s("~ bd").fmap(once).onSchedule((h)=>sends.push(h.value.s),false)
+log: s("hh").filter(()=>getTime()===999).fmap(()=>({sends}))`)
+  const plan = await performancePlan({ timing: (timing) => session.request({ timing }) }, 240)
+  await plan.next(0.2)
+  const checked = await plan.preflight(1.1, false)
+  assert.deepEqual(checked.filter((e) => !e.silent).map((e) => e.value.s), ['bd'])
+  assert.equal(plan.until, 0.2)
+  assert.equal(plan.cycle, 0.2)
+  assert.equal(plan.tempoHistory.length, 1)
+  const inspect = async () =>
+    (await session.request({ arc: { start: 999, end: 1000 } })).events.find((e) => e[2].sends)[2].sends
+  assert.deepEqual(await inspect(), [])
+  assert.deepEqual(await plan.next(0.3), [])
+  const [event] = await plan.next(0.1)
+  assert.deepEqual(event.value, checked.find((e) => !e.silent).value)
+  session.port.postMessage({ commit: { ids: [[event.id, event.start]], now: 0.4, origin: 0.11 } })
+  assert.deepEqual(await inspect(), ['bd'])
+  await plan.next(0.6)
+  assert.equal(plan.rateAt(1.1), 2)
+  assert.ok(Math.abs(plan.cycle - 1.4) < 1e-8)
+})
+
+test('a control change updates a preflighted onset before its committed window', async (t) => {
+  const session = await open(t, 's("~ bd").gain(signal((t,c)=>c.level ?? .25))')
+  const inputs = {}
+  const plan = await performancePlan({ timing: (timing) => session.request({ timing }) }, 240, { inputs })
+  await plan.next(0.2)
+  const checked = await plan.preflight(4, true)
+  assert.deepEqual(checked.map((e) => e.value.gain), [0.25])
+  inputs.level = 0.75
+  assert.deepEqual((await plan.next(0.4)).map((e) => e.value.gain), [0.75])
+  assert.equal(plan.tempoHistory.length, 1)
+})
+
+test('a preflight boundary between pulses cannot split a partial hook into two callbacks', async (t) => {
+  const session = await open(t, 'sine._processParts().onSchedule(()=>{})')
+  const plan = await performancePlan({ timing: (timing) => session.request({ timing }) }, 240)
+  await plan.next(0.2)
+  await plan.preflight(0.123, false)
+  assert.deepEqual((await plan.next(0.2)).map(e => e.part[0]), ['1/5', '1/4', '3/10', '7/20'])
+})
