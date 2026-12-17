@@ -1,0 +1,199 @@
+.phase-editor {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color: #d8dbe2;
+}
+
+.phase-editor .cm-editor {
+  height: 100%;
+  font-size: var(--code-size);
+  outline: none;
+}
+.phase-editor .cm-editor.cm-focused {
+  outline: none;
+}
+.phase-editor .cm-scroller {
+  font-family: var(--mono, 'JetBrains Mono Variable', monospace);
+  line-height: 1.68;
+  font-variant-ligatures: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #3e4148 transparent;
+  scrollbar-width: thin;
+}
+.phase-editor .cm-editor .cm-content {
+  padding: 18px 0 48px;
+  caret-color: #ffd074;
+}
+.phase-editor .cm-line {
+  padding: 0 24px 0 3px;
+}
+.phase-editor .cm-editor .cm-gutters {
+  background-color: #111214;
+  color: #65666e;
+  border: 0;
+}
+.phase-editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 49px;
+  padding: 0 6px 0 8px;
+}
+.phase-editor .cm-foldGutter .cm-gutterElement {
+  width: 20px;
+  text-align: center;
+}
+.phase-editor .cm-foldGutter span {
+  opacity: 0;
+}
+.phase-editor .cm-gutters:hover .cm-foldGutter span {
+  opacity: 1;
+}
+.phase-editor .cm-foldGutter span:hover {
+  color: #ffd074;
+}
+.phase-editor .cm-foldPlaceholder {
+  color: #dcdde3;
+  background: #303238;
+  border-color: #40444d;
+}
+.phase-editor .cm-editor .cm-activeLine,
+.phase-editor .cm-editor .cm-activeLineGutter {
+  background: #d9ddff0c;
+}
+.phase-editor .cm-editor .cm-activeLineGutter {
+  color: #b4b6bf;
+}
+.phase-editor .cm-editor .cm-cursor,
+.phase-editor .cm-editor .cm-dropCursor {
+  border-left-color: #ffd074;
+}
+.phase-editor .cm-editor .cm-selectionLayer .cm-selectionBackground {
+  background: #343844;
+}
+.phase-editor .cm-editor.cm-focused .cm-scroller .cm-selectionLayer .cm-selectionBackground {
+  background: #344965;
+}
+.phase-editor .cm-selectionMatch {
+  background: #84bcfa21;
+}
+.phase-editor .cm-editor.cm-focused .cm-matchingBracket {
+  color: #fff;
+  background: #536378;
+}
+.phase-editor .cm-sounding {
+  background: #ffd074;
+  border-radius: 2px;
+}
+.phase-editor .cm-sounding,
+.phase-editor .cm-sounding * {
+  color: #17181c;
+}
+.phase-editor .cm-line:has(.cm-lintRange-error, .cm-lintPoint-error) {
+  background: #ff6d7915;
+  box-shadow: inset 2px 0 #ff7987;
+}
+.phase-editor .cm-editor .cm-diagnostic-error {
+  border-left-color: #ff7987;
+}
+
+.phase-editor .cm-editor .cm-tooltip {
+  background: #1e2025;
+  color: #dddfe6;
+  font: 13px/1.5 var(--mono, monospace);
+  box-shadow: 0 9px 20px #07080966;
+  border: 1px solid #3a3d44;
+  border-radius: 6px;
+}
+.phase-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  padding: 4px;
+  font: inherit;
+  scrollbar-width: thin;
+  scrollbar-color: #50525b transparent;
+}
+.phase-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  padding: 3px 8px;
+  border-radius: 3px;
+}
+.phase-editor .cm-editor .cm-tooltip-autocomplete ul li[aria-selected] {
+  background: #39352d;
+  color: #fff6df;
+}
+.phase-editor .cm-editor .cm-completionMatchedText {
+  color: #ffd074;
+  text-decoration: none;
+}
+.phase-editor .cm-completionDetail {
+  color: #a1a6b2;
+  font-style: normal;
+  font-size: 12px;
+  margin-left: 16px;
+}
+.phase-editor .cm-editor .cm-panels {
+  color: #c8cbd3;
+  background: #1a1b20;
+  border-bottom: 1px solid #32343a;
+  font-size: 13px;
+}
+.phase-editor .cm-panel.cm-search {
+  padding: 6px 36px 6px 14px;
+}
+.phase-editor .cm-panel .cm-textfield,
+.phase-editor .cm-panel .cm-button {
+  font: inherit;
+  padding: 5px 8px;
+  background: #111214;
+  border: 1px solid #3c3e46;
+  border-radius: 5px;
+  color: #e6e8ed;
+}
+.phase-editor .cm-panel .cm-textfield {
+  width: min(190px, 100%);
+}
+.phase-editor .cm-panel .cm-button {
+  background: #292c32;
+  cursor: pointer;
+  text-transform: capitalize;
+}
+.phase-editor .cm-panel .cm-button:hover {
+  background: #393c44;
+}
+.phase-editor .cm-panel :is(button, input):focus-visible {
+  outline: 1px solid #ffd074;
+  outline-offset: 1px;
+}
+.phase-editor .cm-panel.cm-search label {
+  font-size: 12px;
+}
+.phase-editor .cm-panel.cm-search input[type='checkbox'] {
+  accent-color: #ffd074;
+  vertical-align: middle;
+}
+.phase-editor .cm-panel.cm-search button[name='close'] {
+  cursor: pointer;
+  color: #c8cbd3;
+  font-size: 20px;
+  top: 6px;
+  right: 8px;
+  width: 24px;
+}
+.phase-editor .cm-editor .cm-searchMatch {
+  background: #ffd07438;
+}
+.phase-editor .cm-editor .cm-searchMatch-selected {
+  background: #ffd07465;
+}
+@media (max-width: 620px) {
+  .phase-editor .cm-lineNumbers .cm-gutterElement {
+    min-width: 32px;
+    padding: 0 4px;
+  }
+  .phase-editor .cm-foldGutter .cm-gutterElement {
+    width: 10px;
+  }
+  .phase-editor .cm-line {
+    padding-right: 8px;
+  }
+}

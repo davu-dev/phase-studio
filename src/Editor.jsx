@@ -1,0 +1,350 @@
+import React, { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from 'react'
+import { basicSetup } from 'codemirror'
+import { Compartment, EditorState, Prec, StateEffect, StateField } from '@codemirror/state'
+import { Decoration, EditorView, keymap } from '@codemirror/view'
+import { javascript, javascriptLanguage } from '@codemirror/lang-javascript'
+import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
+import { indentWithTab, redo, toggleLineComment, undo } from '@codemirror/commands'
+import { closeCompletion, snippetCompletion } from '@codemirror/autocomplete'
+import { openSearchPanel, search } from '@codemirror/search'
+import { setDiagnostics } from '@codemirror/lint'
+import { tags } from '@lezer/highlight'
+import { builtInSounds } from './synth.js'
+import './editor.css'
+
+const highlights = HighlightStyle.define([
+  { tag: tags.comment, color: '#81858e', fontStyle: 'italic' },
+  { tag: tags.string, color: '#95dfbf' },
+  { tag: [tags.number, tags.bool, tags.null], color: '#bf9cff' },
+  { tag: [tags.keyword, tags.labelName], color: '#ff91a8' },
+  { tag: [tags.operator, tags.punctuation], color: '#c4c8d0' },
+  { tag: [tags.variableName, tags.propertyName], color: '#8ecbff' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: '#ffd074' },
+])
+
+const patterns = {
+  note: 'notes or MIDI numbers',
+  n: 'scale degrees or indices',
+  s: 'sound',
+  sound: 'sound',
+  bank: 'drum kit',
+  chord: 'chord symbols',
+  scale: 'root and mode',
+  voicing: 'chord voicing',
+  transpose: 'semitones',
+  gain: 'level',
+  postgain: 'output level',
+  pan: 'stereo position',
+  velocity: 'strength',
+  lpf: 'low pass · Hz',
+  hpf: 'high pass · Hz',
+  bpf: 'band pass · Hz',
+  lpq: 'resonance',
+  attack: 'seconds',
+  decay: 'seconds',
+  sustain: 'level',
+  release: 'seconds',
+  adsr: 'a:d:s:r',
+  room: 'reverb send',
+  delay: 'delay send',
+  delaytime: 'seconds',
+  delayfeedback: 'feedback',
+  distort: 'drive',
+  vib: 'vibrato',
+  wt: 'wavetable position',
+  speed: 'playback rate',
+  fast: 'speed up',
+  slow: 'slow down',
+  late: 'delay · cycles',
+  early: 'advance · cycles',
+  rev: 'reverse',
+  palindrome: 'alternate direction',
+  every: 'cycles, transform',
+  sometimes: 'transform',
+  rarely: 'transform',
+  often: 'transform',
+  degradeBy: 'probability',
+  euclid: 'pulses, steps',
+  struct: 'rhythm',
+  mask: 'gates',
+  swing: 'subdivision',
+  add: 'add values',
+  mul: 'multiply values',
+  range: 'min, max',
+  legato: 'duration factor',
+  ply: 'repeats',
+  off: 'time, transform',
+  jux: 'stereo transform',
+  echo: 'count, time, feedback',
+  stack: 'layer patterns',
+  cat: 'alternate cycles',
+  seq: 'sequence',
+  choose: 'random choice',
+}
+const globals = {
+  setcpm: 'cycles per minute',
+  setcps: 'cycles per second',
+  arrange: '[cycles, pattern], …',
+  run: 'number of steps',
+  irand: 'random integer',
+  mini: 'mini notation',
+}
+const noArgs = new Set(['rev', 'palindrome', 'voicing'])
+function functions(entries) {
+  return Object.entries(entries).map(([label, detail]) =>
+    snippetCompletion(label + (noArgs.has(label) ? '()' : '(${})'), {
+      label,
+      detail,
+      type: 'function',
+      boost: 5,
+    }),
+  )
+}
+const methods = functions(patterns)
+const topLevel = [
+  ...methods,
+  ...functions(globals),
+  ...['sine', 'saw', 'tri', 'square', 'rand', 'perlin', 'silence'].map((label) => ({
+    label,
+    type: 'constant',
+  })),
+]
+const sounds = builtInSounds.map((label) => ({ label, type: 'constant', detail: 'built-in' }))
+const banks = ['tr808', 'tr909'].map((label) => ({ label, type: 'constant', detail: 'drum kit' }))
+
+function completions(context, patches) {
+  const { state, pos, explicit } = context
+  const node = syntaxTree(state).resolveInner(pos, -1)
+  const word = context.matchBefore(/[\w$]*/)
+  if (!word || /Comment|RegExp/.test(node.name)) return null
+  if (/^(String|TemplateString)$/.test(node.name)) {
+    const before = state.sliceDoc(Math.max(0, node.from - 32), node.from)
+    if (/["'`]/.test(state.sliceDoc(node.from + 1, pos))) return null
+    if (/\bbank\s*\(\s*$/.test(before)) return { from: word.from, options: banks, validFor: /^\w*$/ }
+    if (!/\b(?:s|sound)\s*\(\s*$/.test(before)) return null
+    const project = patches.map((p) => ({ label: p.slug, detail: p.name, type: 'variable', boost: 10 }))
+    return { from: word.from, options: [...project, ...sounds], validFor: /^\w*$/ }
+  }
+  const chained = word.from > 0 && state.sliceDoc(word.from - 1, word.from) === '.'
+  if ((!explicit && !chained && !word.text) || /^\d/.test(word.text)) return null
+  return { from: word.from, options: chained ? methods : topLevel, validFor: /^[\w$]*$/ }
+}
+
+const wrapMode = new Compartment()
+const highlightNotes = StateEffect.define()
+const liveMark = Decoration.mark({ class: 'cm-sounding' })
+const liveNotes = StateField.define({
+  create: () => Decoration.none,
+  update(previous, tr) {
+    for (const effect of tr.effects) if (effect.is(highlightNotes)) return effect.value
+    return tr.docChanged ? Decoration.none : previous
+  },
+  provide: (field) => EditorView.decorations.from(field),
+})
+
+// Keep transport updates out of React and dispatch only when the sounding tokens change.
+function watchNotes(view, latest) {
+  let frame,
+    previous = ''
+  const tick = () => {
+    const { file, getActiveEvents } = latest.current
+    const ranges = new Map()
+    for (const event of getActiveEvents()) {
+      if (event.fileId !== file.id || event.code !== file.code || !Array.isArray(event.locations)) continue
+      for (const location of event.locations) {
+        const { start, end } = location ?? {}
+        if (
+          Number.isInteger(start) &&
+          Number.isInteger(end) &&
+          start >= 0 &&
+          start < end &&
+          end <= view.state.doc.length
+        ) {
+          ranges.set(start + '-' + end, [start, end])
+        }
+      }
+    }
+    const key = [...ranges.keys()].join(',')
+    if (key !== previous) {
+      const marks = [...ranges.values()].map(([from, to]) => liveMark.range(from, to))
+      view.dispatch({ effects: highlightNotes.of(Decoration.set(marks, true)) })
+      previous = key
+    }
+    frame = requestAnimationFrame(tick)
+  }
+  frame = requestAnimationFrame(tick)
+  return () => {
+    cancelAnimationFrame(frame)
+    if (previous && !view.destroyed) view.dispatch({ effects: highlightNotes.of(Decoration.none) })
+  }
+}
+
+function reportCursor(state, latest) {
+  const head = state.selection.main.head
+  const line = state.doc.lineAt(head)
+  latest.current.onCursor?.({ line: line.number, col: head - line.from + 1 })
+}
+
+// Tempo changes and patterns added by Sound Lab should preserve the cursor,
+// folds and undo history outside the edited region.
+function syncDocument(view, code) {
+  const previous = view.state.doc.toString()
+  if (previous === code) return
+  let from = 0,
+    end = previous.length,
+    nextEnd = code.length
+  while (from < end && from < nextEnd && previous[from] === code[from]) from++
+  while (end > from && nextEnd > from && previous[end - 1] === code[nextEnd - 1]) {
+    end--
+    nextEnd--
+  }
+  view.dispatch({
+    changes: { from, to: end, insert: code.slice(from, nextEnd) },
+    userEvent: 'input.external',
+  })
+}
+
+function documentState(latest) {
+  const bindings = {
+    Enter: () => latest.current.onRun?.(),
+    '.': () => latest.current.onStop?.(),
+    s: () => latest.current.onSave?.(),
+    '/': toggleLineComment,
+    f: openSearchPanel,
+  }
+  const commands = Object.entries(bindings).flatMap(([key, action]) =>
+    ['Ctrl-', 'Meta-'].map((prefix) => ({
+      key: prefix + key,
+      stopPropagation: true,
+      run(view) {
+        action(view)
+        return true
+      },
+    })),
+  )
+  return EditorState.create({
+    doc: latest.current.file.code,
+    extensions: [
+      basicSetup,
+      javascript(),
+      EditorState.tabSize.of(2),
+      search({ top: true }),
+      EditorView.theme({}, { dark: true }),
+      syntaxHighlighting(highlights),
+      liveNotes,
+      EditorView.contentAttributes.of({
+        'aria-label': 'Strudel code editor',
+        spellcheck: 'false',
+        autocorrect: 'off',
+        autocapitalize: 'off',
+      }),
+      javascriptLanguage.data.of({ autocomplete: (ctx) => completions(ctx, latest.current.patches ?? []) }),
+      wrapMode.of([]),
+      Prec.highest(keymap.of(commands)),
+      keymap.of([indentWithTab]),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged && !update.transactions.some((t) => t.isUserEvent('input.external'))) {
+          latest.current.onChange?.(update.state.doc.toString())
+        }
+        if (update.docChanged || update.selectionSet) reportCursor(update.state, latest)
+      }),
+    ],
+  })
+}
+
+const Editor = forwardRef(function Editor(props, ref) {
+  const { file, wrap = false, fontSize = 15, error, playing, getActiveEvents } = props
+  const container = useRef(null)
+  const editor = useRef(null)
+  const latest = useRef(props)
+  const documents = useRef(new Map())
+  const activeId = useRef(file.id)
+
+  useLayoutEffect(() => {
+    latest.current = props
+  })
+
+  useLayoutEffect(() => {
+    const view = new EditorView({ state: documentState(latest), parent: container.current })
+    editor.current = view
+    return () => {
+      view.destroy()
+      editor.current = null
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const view = editor.current
+    if (activeId.current !== file.id) {
+      closeCompletion(view)
+      documents.current.set(activeId.current, { state: view.state, scroll: view.scrollSnapshot() })
+      const saved = documents.current.get(file.id)
+      documents.current.delete(file.id)
+      activeId.current = file.id
+      view.setState(saved?.state ?? documentState(latest))
+      view.dispatch({ effects: saved?.scroll ?? EditorView.scrollIntoView(0, { y: 'start' }) })
+    }
+    syncDocument(view, file.code)
+  }, [file.id, file.code])
+
+  useLayoutEffect(() => {
+    reportCursor(editor.current.state, latest)
+  }, [file.id])
+
+  useLayoutEffect(() => {
+    editor.current.dispatch({ effects: wrapMode.reconfigure(wrap ? EditorView.lineWrapping : []) })
+  }, [file.id, wrap])
+
+  useLayoutEffect(() => {
+    editor.current.requestMeasure()
+  }, [fontSize])
+
+  useLayoutEffect(() => {
+    const view = editor.current
+    const line = error?.line
+    const diagnostics = []
+    if (Number.isInteger(line) && line > 0 && line <= view.state.doc.lines) {
+      const { from, to, text } = view.state.doc.line(line)
+      diagnostics.push({
+        from: from + text.length - text.trimStart().length,
+        to,
+        severity: 'error',
+        message: error.message || 'Pattern error',
+      })
+    }
+    view.dispatch(setDiagnostics(view.state, diagnostics))
+  }, [file.id, error?.line, error?.message])
+
+  useLayoutEffect(() => {
+    if (playing && getActiveEvents) return watchNotes(editor.current, latest)
+  }, [file.id, playing, Boolean(getActiveEvents)])
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => editor.current.focus(),
+      find: () => openSearchPanel(editor.current),
+      undo: () => undo(editor.current),
+      redo: () => redo(editor.current),
+      insert(text) {
+        const view = editor.current
+        view.dispatch({ ...view.state.replaceSelection(text), scrollIntoView: true, userEvent: 'input' })
+        view.focus()
+      },
+      goToLine(n) {
+        const view = editor.current
+        const line = view.state.doc.line(Math.max(1, Math.min(Math.trunc(n) || 1, view.state.doc.lines)))
+        view.dispatch({
+          selection: { anchor: line.from },
+          effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
+        })
+        view.focus()
+      },
+    }),
+    [],
+  )
+
+  return <div ref={container} className="phase-editor" style={{ '--code-size': fontSize + 'px' }} />
+})
+
+export default Editor

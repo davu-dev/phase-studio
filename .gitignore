@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+*.log
+__pycache__/
+dist/
+.sites-runtime/
+.openai/
+.env
+.env.*
+*.phase.json
+*.patch.json
