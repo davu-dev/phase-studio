@@ -1,3 +1,4 @@
+import { drumNames } from '../synthDrums.js'
 import { decodeWav, verifyWav } from '../platform/media.js'
 import { soundKey, supportsSound } from '../synthVoices.js'
 import { prepareSample } from './voice.js'
@@ -65,7 +66,7 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
         continue
       }
       const sound = value.s ?? value.sound
-      if (samples?.registry.size && sound != null) {
+      if (samples && (samples.registry.size || value.bank) && sound != null) {
         const [selector, suffix] = String(sound).split(':')
         try {
           const hit = await samples.resolveSample(selector, value.bank, value.n ?? suffix, value)
@@ -74,7 +75,8 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
             buffers.set(hit.assetId, samples.buffers.get(hit.assetId))
             continue
           }
-          if (value.bank || !supportsSound(selector, song.patches, song.instruments))
+          const modeledKit = /^(tr808|tr909)$/i.test(value.bank) && Object.hasOwn(drumNames, soundKey(selector))
+          if (value.bank ? !modeledKit : !supportsSound(selector, song.patches, song.instruments))
             throw Error('Sample is missing. Check the bank, name and pack in Samples → Packs.')
         } catch (cause) {
           signal.throwIfAborted()

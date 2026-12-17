@@ -127,3 +127,82 @@ test('reopened pack never contacts an approved origin until a fresh approval', a
   await expect(page.locator('.workspace')).toContainText('denied')
   expect(requests).toHaveLength(1)
 })
+
+test('a later Arrange sample failure rejects the candidate before the old tempo and graph retire', async ({page}) => {
+  await open(page)
+  await page.locator('.cm-content').click()
+  const result = await page.evaluate(async () => {
+    const engine = await import('/src/engine.js')
+    const { createSampleHost } = await import('/src/platform/sampleSources.js')
+    const requests = []
+    const sampleHost = createSampleHost({ask:()=>true, fetch:url=>{
+      requests.push(url)
+      return new Response(null,{status:404})
+    }})
+    const song = {
+      id:'song', mode:'arrange', bpm:120, tracks:[{id:'bus',volume:1}],
+      patterns:[{id:'src',kind:'code',name:'p',source:'note("c3").s("sine").sustain(1)'}],
+      clips:[{id:'a',patternId:'src',trackId:'bus',start:0,length:3840*5,offset:0}],
+    }
+    try {
+      await engine.playSong(song,{sampleHost})
+      const candidate = structuredClone(song)
+      candidate.patterns[0].source = "samples({late:'https://bad.test/missing.wav'})\nsetcpm(24)\ns('<bd late>')"
+      let error
+      try { await engine.playSong(candidate,{sampleHost}) } catch(e) { error=e.message }
+      const playing = engine.isPlaying()
+      const {bpm} = await engine.seek(0)
+      return {error,playing,bpm,requests}
+    } finally { engine.stop() }
+  })
+  expect(result).toEqual({error:expect.stringMatching(/late.*404/),playing:true,bpm:120,requests:['https://bad.test/missing.wav']})
+})
+
+test('unawaited samples aliases finish before evaluation and a project switch cancels a late response', async ({page}) => {
+  await open(page)
+  let finish
+  const pending = new Promise(resolve=>{ finish=resolve })
+  const requests = []
+  await page.route('https://slow.test/**',async route=>{
+    requests.push(route.request().url())
+    await pending
+    await route.fulfill({json:{bd:'new.wav'},headers:{'Access-Control-Allow-Origin':'*'}}).catch(()=>{})
+  })
+  await edit(page,"const load = samples; load('https://slow.test/strudel.json'); s('bd')")
+  await page.locator('.run').click()
+  await button(page,'Allow origin').click()
+  await expect.poll(()=>requests.length).toBe(1)
+  await expect(page.locator('.readiness')).toHaveText('Loading')
+  await page.locator('.project-selector').click()
+  await page.locator('.popover button').filter({hasText:'Language'}).click()
+  await expect(page.locator('.project-selector')).toContainText('Language')
+  finish()
+  await expect.poll(()=>page.workers().length).toBe(0)
+  await button(page,'Sample library').click()
+  await button(page,'Packs').click()
+  await expect(page.locator('.packs')).toContainText('0 sounds')
+  await expect(page.locator('.packs')).not.toContainText('slow.test')
+  expect(requests).toHaveLength(1)
+})
+
+test('aliased samples registration waits for the selected audio and discloses escaped speech', async ({page}) => {
+  await open(page)
+  const requests = []
+  await page.route('https://shabda.ndre.gr/**',route=>{
+    requests.push(route.request().url())
+    const headers = {'Access-Control-Allow-Origin':'*'}
+    if (requests.length===1) return route.fulfill({headers,json:{bd:'unavailable.wav'}})
+    return route.fulfill({headers,status:404})
+  })
+  await edit(page,"const load = samples; load('https://shabda.ndre.gr/demo.json'); s('bd')")
+  await page.locator('.run').click()
+  await button(page,'Allow origin').click()
+  await expect(page.locator('.workspace')).toContainText(/bd.*404/)
+  expect(requests).toEqual(['https://shabda.ndre.gr/demo.json','https://shabda.ndre.gr/unavailable.wav'])
+  await edit(page,"samples('https://shabda.ndre.gr/%73peech/hello.json'); s('hello')")
+  await page.locator('.run').click()
+  await expect(page.getByRole('dialog')).toContainText(/Google Cloud.*hello/)
+  await button(page,'Deny').click()
+  await expect(page.locator('.workspace')).toContainText('denied')
+  expect(requests).toHaveLength(2)
+})

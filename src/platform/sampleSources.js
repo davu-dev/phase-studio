@@ -13,6 +13,14 @@ const licenses = new Map([
   [cdn+'uzu-drumkit.json', ['Uzu drumkit', 'Unlicense']],
 ])
 const unknown = 'Redistribution unverified'
+// Use the same decoded route for the disclosure and for deciding if a
+// separate per-phrase approval is needed, including escaped path segments.
+export function speechRequest(url) {
+  const target = new URL(url)
+  return target.origin === new URL(shabda).origin &&
+    /^\/+speech(?:\/|$)/i.test(decodeURIComponent(target.pathname))
+}
+
 function pathCheck(value) {
   if (typeof value !== 'string' || !value.trim() || value !== value.trim() || value.length > 4096 ||
       /[\\\x00-\x1f]|^\/\/|%(?:2f|5c|25|00)/i.test(value) ||
@@ -166,7 +174,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
     }
     async function download(url, json) {
       const { origin } = new URL(url)
-      const speech = url.startsWith(shabda + 'speech/')
+      const speech = speechRequest(url)
       const permission = speech ? url : origin
       if (!grants.has(origin) || (speech && !speechGrants.has(url))) {
         if (!waiting.has(permission)) {
@@ -190,7 +198,15 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
           abort.throwIfAborted()
           throw Error('Sample offline or blocked by CORS or redirect at ' + origin + '. Check permissions and retry.')
         }
-        return readResponse(response, url, json)
+        try {
+          abort.throwIfAborted()
+          return await readResponse(response, url, json)
+        } catch (cause) {
+          // Header/redirect rejection precedes obtaining a reader. A large
+          // or never-ending response still needs to release its connection.
+          if (!response.body?.locked) response.body?.cancel().catch(() => {})
+          throw cause
+        }
       }, 20000, 'Sample request timed out at ' + origin)
     }
     async function source(spec, expected, folder) {
@@ -242,7 +258,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
         if (options.folder) return path
         return address(path, override ? sampleURL(override,true,directory) : directory)
       }, { sourceId, revision, license, attribution })
-      if (url?.startsWith(shabda) && !url.startsWith(shabda+'speech/') && url.endsWith('?strudel=1')) {
+      if (url?.startsWith(shabda) && !speechRequest(url) && url.endsWith('?strudel=1')) {
         const details = await source(url.replace('?strudel=1','?complete=1'))
         if (!Array.isArray(details.map)) throw Error('Invalid Shabda credits.')
         for (const row of details.map) {

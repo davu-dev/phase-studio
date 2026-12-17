@@ -467,6 +467,7 @@ async function pump(session) {
 
 export async function playSong(song, options = {}) {
   audition?.abort()
+  if (current?.song.id && song.id && current.song.id !== song.id) stop()
   return start(song, options, Object.create(null))
 }
 
@@ -515,6 +516,24 @@ async function start(song, options, levels) {
         if (!buffer) throw Error('Relink ' + asset.name + ' in Sample library before playing this arrangement.')
       }
     }
+    // Before a handoff, check remaining placements and the part of a loop
+    // before the entry tick. Live has no end: check its next cycle(s) only.
+    // Later generated names still resolve in pump with normal diagnostics.
+    async function preflight(plan, from) {
+      if (!previous && !samples.registry.size) return
+      const cycle = loop === undefined ? song.loop : loop
+      const entry = plan.tickAt(0)
+      const end = song.mode === 'live'
+        ? Math.min(song.loopCycles ?? 4, 8) * ticksPerCycle
+        : plan.end - Math.min(entry, cycle?.start ?? entry)
+      while (from < end) {
+        control.signal.throwIfAborted()
+        const until = Math.min(from + step, end)
+        const events = await program.query(plan, from, until)
+        await media.preload(events.filter(event => event.sourceFrame == null))
+        from = until
+      }
+    }
     async function prepare(lead) {
       const replacement = previous && handoff(previous, elapsed(previous), lead)
       const plan = playback(song, bpm, {
@@ -531,6 +550,8 @@ async function start(song, options, levels) {
     // once with a wider lead, keeping the previous performance on failure.
     const started = context.currentTime
     let batch = await prepare(0.06)
+    await preflight(batch.plan, batch.until)
+    control.signal.throwIfAborted()
     if (previous && batch.time < context.currentTime + 0.035) {
       batch = await prepare(Math.min(0.35, context.currentTime - started + 0.06))
     }

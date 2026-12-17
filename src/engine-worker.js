@@ -13,16 +13,31 @@ self.onmessage = ({ ports: [port] }) => {
   let program, requestId = 0
   const waiting = new Map()
   function samplePort(run) {
+    let closed = false
+    const registrations = []
     function request(spec, base, reset = false) {
+      if (closed) throw Error('Register samples during evaluation, before querying the pattern.')
+      if (registrations.length >= 128) throw Error('Too many sample registrations.')
       const id = ++requestId
-      return new Promise((resolve, reject) => {
+      const pending = new Promise((resolve, reject) => {
         if (waiting.size >= 16) throw Error('Too many concurrent sample registrations.')
         if (JSON.stringify([spec,base]).length > 4_000_000) throw Error('Sample registration is too large.')
         port.postMessage({ sampleRequest: { run, id, spec, base, reset } })
         waiting.set(id, { run, resolve, reject })
       })
+      // Aliases and callbacks bypass the transpiler's automatic await.
+      // Observe rejections even for promises that user code discards.
+      registrations.push(pending.catch(error => error))
+      return pending
     }
-    return { registerSamples: request, resetLoadedSounds: () => request(null,null,true) }
+    async function finish() {
+      for (const pending of registrations) {
+        const failure = await pending
+        if (failure) throw failure
+      }
+      closed = true
+    }
+    return { registerSamples: request, resetLoadedSounds: () => request(null,null,true), finish }
   }
   port.onmessage = async ({ data }) => {
     if (data.sampleResponse) {
@@ -40,7 +55,9 @@ self.onmessage = ({ ports: [port] }) => {
         const result = trace ? await exportPlayed(trace, range) : await exportScore(song, range)
         port.postMessage({ result })
       } else if (data.song) {
-        program = await compileScore(data.song, logTarget, samplePort(data.run))
+        const samples = samplePort(data.run)
+        program = await compileScore(data.song, logTarget, samples)
+        await samples.finish()
         port.postMessage({ result: { bpm: program.bpm, tempoFileId: program.tempoFileId } })
       } else if (data.windows) {
         // Batch rapid wraps in one trip with the same total density guard.

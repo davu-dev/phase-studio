@@ -182,3 +182,40 @@ test('recorded deployed sampler agrees on ties, negative n and wrap around', asy
     assert.ok(Math.abs(hit.targetHz/hit.rootHz-reference.playbackRate)<1e-9)
   }
 })
+
+test('rejecting a stream before decoding cancels its body immediately', async () => {
+  for (const headers of [{ 'content-type':'text/html' }, { 'content-length':5_000_000 }]) {
+    let canceled = false
+    const host = createSampleHost({ ask:()=>true, fetch:()=>new Response(new ReadableStream({
+      cancel() { canceled = true },
+    }),{headers}) })
+    await assert.rejects(host.begin({id:'s'}).registerSamples(pack), /type|exceeds/)
+    assert.equal(canceled,true)
+  }
+})
+
+test('encoded Shabda speech paths still require disclosure after approving the host', async () => {
+  const approvals = [], requests = []
+  const run = createSampleHost({
+    ask:({url})=>{ approvals.push(url); return approvals.length===1 },
+    fetch:url=>{ requests.push(url); return json({x:'one.wav'}) },
+  }).begin({id:'s'})
+  await run.registerSamples('https://shabda.ndre.gr/sounds.json')
+  await assert.rejects(run.registerSamples('https://shabda.ndre.gr/%73peech/words.json'),/denied/)
+  assert.equal(approvals.length,2)
+  assert.equal(requests.length,1)
+})
+
+test('an empty registry rejects missing explicit banks and preserves modeled Phase kits', async () => {
+  const {sampleLibrary} = await import('../src/sampler/buffers.js')
+  const song = {id:'first', instruments:[], patches:[]}
+  const host = createSampleHost()
+  const samples = host.begin(song)
+  assert.throws(()=>host.begin({id:'other'}), /different project/)
+  const media = sampleLibrary(null,song,{signal:new AbortController().signal,samples})
+  const play = (s,bank)=>media.preload([{value:{s,bank}}])
+  await play('kick','tr909')
+  await play('hh','TR808')
+  await assert.rejects(play('bd','RolandTR909'),/RolandTR909_bd/)
+  await assert.rejects(play('piano','TR909'),/TR909_piano/)
+})

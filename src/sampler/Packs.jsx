@@ -1,19 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { FolderOpen, Globe, Play, Search, Square, Trash2 } from 'lucide-react'
-import { createSampleHost, sampleFolder, sampleURL, previewPack } from '../platform/sampleSources'
+import { createSampleHost, sampleFolder, sampleURL, speechRequest, previewPack } from '../platform/sampleSources'
 import { Modal, IconButton } from '../ui'
 
 const empty = {version:1, defaults:false, sources:[], folders:[]}
 
 function Permission({ request }) {
   const { origin, url, answer } = request
-  const speech = url.startsWith('https://shabda.ndre.gr/speech/')
+  const speech = speechRequest(url)
   return <Modal title="Sample permission" onClose={() => answer(false)}>
     <p>Allow sample requests to <strong>{origin}</strong> while this project is open?</p>
     <p className="pack-url">{url}</p>
     <small>The host sees your IP address, the full URL and any words in it. Requests omit cookies and the referring page.
       Permissions stay on this device. Revoke access under Samples → Packs.</small>
-    {speech && <p>Shabda may send these words to Google Cloud for speech synthesis.</p>}
+    {speech && <p>Shabda may send these words to Google Cloud for speech synthesis. <strong>{decodeURIComponent(new URL(url).pathname).split('/').at(-1).replace(/\.json$/,'')}</strong></p>}
     <footer>
       <button className="secondary" onClick={() => answer(false)}>Deny</button>
       <button className="primary" onClick={() => answer(true)}>Allow origin</button>
