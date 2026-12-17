@@ -17,7 +17,7 @@ export default function CodePreview({ file, project, apply, detach, close }) {
     try { return locked ? file.code : sessionStorage.getItem(key) ?? file.code } catch { return file.code }
   })
   const [error, fail] = useState('')
-  const parsed = useMemo(() => !locked && readPhrase(source, [...project.patches, ...sampleSounds(project.instruments)]), [source, project.patches, project.instruments, locked])
+  const parsed = useMemo(() => !locked && readPhrase(source, [...project.patches, ...sampleSounds(project.instruments)], project), [source, project.patches, project.instruments, project.sampleLocks, locked])
   function applyLiteral() {
     const phrase = parsed.phrase
     const kind = phrase.events.length ? phraseKind(phrase) : file.kind

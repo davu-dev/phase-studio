@@ -1,3 +1,5 @@
+import Dependencies from './Dependencies.jsx'
+import { lockedRegistry } from '../strudel/sampleMaps'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { FolderOpen, Globe, Play, Search, Square, Trash2 } from 'lucide-react'
 import { createSampleHost, sampleFolder, sampleURL, speechRequest, previewPack } from '../platform/sampleSources'
@@ -52,7 +54,8 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   const [origins, review] = useState(host.origins)
   const pending = useRef()
   const input = useRef()
-  const entries = host.list()
+  const locked = useMemo(()=>[...lockedRegistry(song).values()],[song.sampleLocks])
+  const entries = host.list().length ? host.list() : locked
   const conflicts = entries.map(entry => entry.name).filter(name =>
     supportsSound(name, song.patches, song.instruments) || modeledKit(...name.split('_',2)))
   const list = entries.filter(entry => entry.name.includes(query.trim().toLowerCase()))
@@ -84,6 +87,9 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   }
   function load(changes, handles) {
     run('Loading sample maps', async signal => {
+      if (changes && song.sampleLocks && (changes.defaults===false || changes.sources?.length < packs.sources.length ||
+          changes.folders && packs.folders.some(f=>!changes.folders.includes(f))))
+        throw Error('Remove pins before removing a source or replacing a folder.')
       const next = {...packs, ...changes}
       for (const spec of next.sources) sampleURL(spec)
       const stage = host.begin({...song, samplePacks:next},{signal, readAsset})
@@ -129,7 +135,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       <button disabled={!!busy} className="secondary" onClick={()=>input.current.click()}><FolderOpen />Add folder</button>
       <button disabled={!!busy} className="secondary" onClick={()=>load()}>Reload maps</button>
     </div>
-    <small>Only selected audio loads. Folder files and cached audio last for this session. Choose the same folder to reconnect.</small>
+    <small>Only selected audio loads. Pin it to keep it offline. Remote hosts must allow CORS. Reconnect unpinned folders after reopening.</small>
     {packs.sources.map(source => <div className="dialog-line" key={source}>
       <span>{source}</span>
       <IconButton title={'Remove '+source} disabled={!!busy} onClick={()=>load({sources:packs.sources.filter(s=>s!==source)})}><Trash2/></IconButton>
@@ -147,32 +153,37 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       <button className="secondary" onClick={()=>pending.current.abort()}><Square/>Cancel</button>
     </div>}
     {error && <p className="failure" role="alert">{error}</p>}
-    <div className="sample-toolbar">
-      <label className="sample-search"><Search size={17} />
-        <input type="search" aria-label="Search packs" placeholder="Search bank or sound" value={query}
-          onChange={e=>{search(e.target.value);show(40)}} />
-      </label>
-      <small>{list.length} sounds · {(count.bytes/1048576).toFixed(2)} MiB cached</small>
-    </div>
-    {!!list.length && <ul className="sample-list">
-      {list.slice(0,limit).map(entry=><li key={entry.name} className="recording">
-        <details>
-          <summary>{entry.name} · {entry.zones.length>1 ? entry.zones.length+' roots' :
-            entry.zones[0].urls.length + (entry.zones[0].urls.length===1?' variant':' variants')}</summary>
-          <small>{entry.attribution} · {entry.license}</small>
-          {entry.zones.map(zone=> <div key={zone.root+'-'+zone.note}>
-            {zone.note && <strong>{zone.note}</strong>}
-            {zone.urls.map((path,index)=><div className="sample-summary" key={index}>
-              <IconButton title={'Preview '+entry.name+' '+(zone.note??'')+':'+index} disabled={!!busy}
-                onClick={()=>run('Previewing '+entry.name,signal=>previewPack(host,song,entry,zone,index,readAsset,prefs.volume,signal))}>
-                <Play/>
-              </IconButton>
-              <small>{index} · {path}</small>
-            </div>)}
-          </div>)}
-        </details>
-      </li>)}
-      {list.length>limit && <li className="recording"><button className="secondary" onClick={()=>show(limit+40)}>Show more</button></li>}
-    </ul>}
+    <Dependencies song={song} host={host} readAsset={readAsset} update={update} run={run} busy={busy}>
+      {pin=><>
+        <div className="sample-toolbar">
+          <label className="sample-search"><Search size={17} />
+            <input type="search" aria-label="Search packs" placeholder="Search bank or sound" value={query}
+              onChange={e=>{search(e.target.value);show(40)}} />
+          </label>
+          <small>{list.length} sounds · {(count.bytes/1048576).toFixed(2)} MiB cached</small>
+        </div>
+        {!!list.length && <ul className="sample-list">
+          {list.slice(0,limit).map(entry=><li key={entry.name} className="recording">
+            <details>
+              <summary>{entry.name} · {entry.zones.length>1 ? entry.zones.length+' roots' :
+                entry.zones[0].urls.length + (entry.zones[0].urls.length===1?' variant':' variants')}</summary>
+              <small>{entry.attribution} · {entry.license}</small>
+              {entry.zones.map(zone=> <div key={zone.root+'-'+zone.note}>
+                {zone.note && <strong>{zone.note}</strong>}
+                {zone.urls.map((path,index)=><div className="sample-summary" key={index}>
+                  <IconButton title={'Preview '+entry.name+' '+(zone.note??'')+':'+index} disabled={!!busy}
+                    onClick={()=>run('Previewing '+entry.name,signal=>previewPack(host,song,entry,zone,index,readAsset,prefs.volume,signal))}>
+                    <Play/>
+                  </IconButton>
+                  <small>{index} · {path}</small>
+                  <button className="secondary" disabled={!!busy} onClick={()=>pin(entry,zone,index)}>Pin</button>
+                </div>)}
+              </div>)}
+            </details>
+          </li>)}
+          {list.length>limit && <li className="recording"><button className="secondary" onClick={()=>show(limit+40)}>Show more</button></li>}
+        </ul>}
+      </>}
+    </Dependencies>
   </div>
 }

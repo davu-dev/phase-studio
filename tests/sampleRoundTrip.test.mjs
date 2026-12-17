@@ -1,0 +1,260 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { unzipSync, zipSync, strToU8 } from 'fflate'
+import { createSampleHost } from '../src/platform/sampleSources.js'
+import { createProject, upgradeStudio, uid, restoreLive, exportProjectV2 } from '../src/project.js'
+import { encodeStereo } from '../src/engine-encoding.js'
+import { sha256, ingestWav } from '../src/platform/media.js'
+import { createStore } from '../src/platform/store.js'
+import { memoryStore } from './helpers/memoryStore.mjs'
+import { autosave } from '../src/platform/autosave.js'
+import * as bundle from '../src/studio/bundle.js'
+import { readPhrase, printPhrase } from '../src/visual/code.js'
+import { capture, performanceTrace } from '../src/visual/capture.js'
+import { exportPlayed, exportScore } from '../src/visual/exportScore.js'
+import { compileScore } from '../src/studio/score.js'
+
+const url = 'https://sounds.test/strudel.json'
+const decode = () => ({length:16, numberOfChannels:2, sampleRate:44100, getChannelData:() => new Float32Array(16)})
+const audio = async n => {
+  const left = Float32Array.from({length:16}, (_,i) => i ? n / 4096 : 1)
+  return new Uint8Array(await encodeStereo({ left,right:left,rate:44100,format:'wav' },()=>{}).arrayBuffer())
+}
+const unzip = async blob => unzipSync(new Uint8Array(await blob.arrayBuffer()))
+async function fixture(size = 2) {
+  const p = createProject('Round trip')
+  const song = upgradeStudio({ current:p.id,projects:[p] },uid).projects[0]
+  const map = { Kit_bd:Array.from({length:size}, (_,i) => i+'.wav'), keys:{ a3:'0.wav',a4:'1.wav' } }
+  const host = createSampleHost({ decode, ask:()=>true, fetch:async path => path === url
+    ? Response.json(map) : new Response(await audio(parseInt(path.split('/').at(-1))+1)) })
+  const run = host.begin(song)
+  await run.registerSamples(url,'https://sounds.test/audio/')
+  const hit = await run.resolveSample('bd','Kit',-1)
+  await run.resolveSample('keys','',0,68)
+  if (size > 2) for (let i=0;i<size-1;i++) await run.resolveSample('bd','Kit',i)
+  run.commit()
+  const { sampleLocks, bytes } = host.snapshot()
+  song.sampleLocks = sampleLocks
+  return { song, hit, bytes, read:id=>bytes.get(id) }
+}
+
+test('offline restore plays the same variant', async () => {
+  const original = await fixture()
+  const { song, read, hit } = original
+  song.sampleLocks.confirmed = [hit.digest]
+  const blob = await bundle.packSong(song,read)
+  const restored = await bundle.unpackSong(blob)
+  const restoreRequests = []
+  const remote = createSampleHost({ decode,ask:()=>true,fetch:async path => {
+    restoreRequests.push(path)
+    return new Response(await audio(17))
+  } })
+  const run = remote.begin(restored.song, { readAsset:async id => {
+    const b = restored.assets.find(({asset}) => asset.id === id)?.bytes
+    return b instanceof Blob ? new Uint8Array(await b.arrayBuffer()) : b
+  } })
+  await run.setup()
+  restored.hit = await run.resolveSample('bd','Kit',3)
+  assert.equal(restored.hit.digest, original.hit.digest)
+  assert.equal(restored.hit.url,'https://sounds.test/audio/1.wav')
+  assert.equal((await run.resolveSample('keys','',0,68)).rootHz,440)
+  const missing = remote.begin(restored.song, { readAsset:()=>undefined })
+  await missing.setup()
+  await assert.rejects(missing.resolveSample('bd','Kit',1), /relink/i)
+  assert.equal(missing.buffers.size,0)
+  assert.deepEqual(restoreRequests, [])
+  assert.throws(() => restoreLive(exportProjectV2(song)),/bundle/i)
+  const entries = await unzip(blob)
+  for (const mutate of [
+    p=>p.sources[0].map.Kit_bd.reverse(), p=>p.hits[0].index=0, p=>p.hits[0].attribution='forged',
+    p=>p.registrations[0].base='https://injected.test/', p=>p.hits[0].rootHz=440,
+  ]) {
+    const changed = structuredClone(entries)
+    const project = JSON.parse(new TextDecoder().decode(changed['project.json']))
+    mutate(project.project.sampleLocks)
+    changed['project.json'] = strToU8(JSON.stringify(project))
+    const manifest = JSON.parse(new TextDecoder().decode(changed['manifest.json']))
+    manifest.project = await sha256(changed['project.json'])
+    changed['manifest.json'] = strToU8(JSON.stringify(manifest))
+    await assert.rejects(bundle.unpackSong(new Blob([zipSync(changed)])))
+  }
+})
+
+test('unknown rights omit even shared WAV bytes, relink accepts only the digest', async () => {
+  const { song, read, hit } = await fixture()
+  const { sampleDependencies, relink } = await import('../src/sampler/dependencies.js')
+  const restrictedPack = {id:url}
+  const restricted = sampleDependencies(song)
+  assert.deepEqual(restricted.external, [restrictedPack.id])
+  song.assets.push((await ingestWav(read(hit.digest),'shared.wav')).asset)
+  const blob = await bundle.packSong(song,read)
+  assert.equal(Object.keys(await unzip(blob)).length,2)
+  const recovery = await bundle.recoverSong(song,read)
+  assert.equal(Object.keys(await unzip(recovery.blob)).length,2)
+  assert.match(recovery.omissions.join(' '),/redistribution/i)
+  const { song:copy } = await bundle.unpackSong(blob)
+  assert.deepEqual(sampleDependencies(copy).missing,[hit.digest])
+  await assert.rejects(relink(copy,hit.digest,await audio(9)),/match|checksum/i)
+  const edit = await relink(copy,hit.digest,read(hit.digest))
+  assert.deepEqual(edit.payload.detached,[])
+  assert.deepEqual(copy.sampleLocks.detached,[hit.digest])
+})
+
+test('multipart restore accepts any order, rejects duplicate, missing or damaged parts', async () => {
+  const {song,bytes,read} = await fixture(1023)
+  song.sampleLocks.confirmed = [...bytes.keys()]
+  const parts = await bundle.planBundle(song)
+  assert.equal(parts.length,2)
+  const [a,b] = await Promise.all(parts.map(part=>part.pack(read)))
+  assert.equal((await bundle.unpackSong([b,a])).assets.length,1023)
+  await assert.rejects(bundle.unpackSong([a]))
+  await assert.rejects(bundle.unpackSong([a,a]))
+  const damaged = await unzip(b)
+  damaged[Object.keys(damaged).find(name=>name.startsWith('samples/'))][44] ^= 1
+  await assert.rejects(bundle.unpackSong([a,new Blob([zipSync(damaged)])]),/checksum/i)
+})
+
+test('failed pin saves retain pending bytes, checkpoint restore verifies the same original', async () => {
+  const {song,hit,read} = await fixture()
+  const db = memoryStore(), store = createStore(db)
+  const other = createProject('New')
+  const initial = await store.start(()=>({current:other.id,projects:[other]}))
+  const studio = {...initial.studio,current:song.id,projects:[...initial.studio.projects,song]}
+  let status
+  const queue = autosave(store,initial, report=>status=report)
+  db.interrupt()
+  queue.stage(studio,[],false,false,[{asset:{id:hit.digest},bytes:new Blob([read(hit.digest)])}])
+  await queue.flush()
+  assert.ok(status.error)
+  assert.deepEqual(await queue.readAsset(hit.digest),read(hit.digest))
+  queue.stage(studio,[],true)
+  await queue.flush()
+  assert.ok(status.saved)
+  assert.deepEqual(await store.readAsset(hit.digest),read(hit.digest))
+  await db.write(tx=>tx.remove('assets',hit.digest))
+  await assert.rejects(store.restore(song.id,song.revision),/relink|missing/i)
+})
+
+test('safe visual code preserves only registered samples, bank, pitch, controls and captured identity', async () => {
+  const {song,hit} = await fixture()
+  for (const [code,n,midi] of [
+    ['s("bd:-1").bank("Kit").begin(0.25).end(0.75).speed(-1).cut(0)',-1],
+    ['n("1 3").s("bd").bank("Kit")',1],
+    ['note("a4").s("keys:rim").loop(1).loopBegin(0.1).release(0)', 'rim',69],
+  ]) {
+    const parsed = readPhrase(code,[],song)
+    assert.ok(parsed.ok,parsed.reason)
+    assert.equal(parsed.phrase.events[0].sample.n,n)
+    assert.equal(parsed.phrase.events[0].midi,midi)
+    assert.deepEqual(readPhrase(printPhrase(parsed.phrase),[],song),parsed)
+  }
+  const value = {s:'bd',bank:'Kit',n:-1,speed:-1,begin:.25,end:.75,cut:0,clip:.5,release:0}
+  const trace = performanceTrace()
+  trace.queue({trackId:'t',tick:0,durationTicks:960,value,sample:hit},0,0)
+  trace.advance(1,{t:1})
+  const phrase = capture(trace.events(),{start:0,end:3840},[],song)
+  assert.equal(phrase.events[0].sample.clip,1)
+  assert.equal(phrase.events[0].velocity,.8)
+  const score = await compileScore({mode:'live',bpm:120,patterns:[{id:'x',kind:'drums',phrase}]})
+  assert.deepEqual(score.events({start:0,end:3840})[0].value,{...value,clip:1,gain:.8})
+  song.patterns[0].source = printPhrase(phrase)
+  for (const report of [await exportScore(song,{start:0,end:3840}),
+    await exportPlayed({events:trace.events(),bpm:120},{pass:0,start:0,end:3840},song)]) {
+    assert.equal(report.count,1)
+    assert.match(report.code,/samples\(/)
+    assert.match(report.code,/1\.wav/)
+    assert.match(report.code,/speed: -1/)
+    assert.match(report.code,/bank: 'Kit'/)
+  }
+  const event = trace.events()[0]
+  event.sample.assetId = 'e'.repeat(64)
+  assert.throws(()=>capture([event],{start:0,end:3840},[],song),/changed|pin/i)
+  assert.throws(()=>printPhrase({...phrase,events:[{...phrase.events[0],sample:{version:1,bank:"x');run()"}}]}))
+})
+
+test('unsupported or unpinned variants and system speech are disclosed before download', async()=>{
+  const {song,hit} = await fixture()
+  const {sampleDependencies} = await import('../src/sampler/dependencies.js')
+  song.sampleLocks.confirmed = [hit.digest]
+  song.patterns[0].source = "s('bd:0').bank('Kit')"
+  assert.match(sampleDependencies(song).external.join(', '),/kit_bd:0/i)
+  song.patterns[0].source = "s('bd:3').bank('Kit')"
+  assert.deepEqual(sampleDependencies(song).external,[])
+  song.patterns[0].source = "speak('word')"
+  assert.match(sampleDependencies(song).external.join(', '),/speech/)
+  const entry = {tick:0,duration:480,sound:'bd',velocity:.7,sample:{version:1,n:0,bank:'Kit'}}
+  song.patterns = [{kind:'drums',phrase:{length:3840,events:[entry]}}]
+  assert.match(sampleDependencies(song).external.join(', '),/kit_bd:0/i)
+})
+
+test('exported setup runs with real Strudel and selects the original indexed URL without evaluating source',async()=>{
+  const {song,hit,read} = await fixture()
+  song.patterns[0].source = "s('bd:-1').bank('Kit').speed(-1)"
+  const report = await exportScore(song,{start:0,end:3840})
+  const run = createSampleHost({decode,ask:()=>true,fetch:path=>{
+    assert.equal(path,'https://sounds.test/audio/1.wav')
+    return new Response(read(hit.digest))
+  }}).begin({id:'clean'})
+  const score = await compileScore({mode:'live',bpm:110,patterns:[{kind:'code',id:'copy',source:report.code}]},undefined,run)
+  const [{value}] = score.events({start:0,end:3840})
+  assert.equal(value.speed,-1)
+  assert.equal((await run.resolveSample(value.s,value.bank,value.n,value)).digest,hit.digest)
+})
+
+test('replaying a saved manifest cannot silently drop a pack registration or change license by overriding its base',async()=>{
+  const {song,read} = await fixture()
+  song.sampleLocks.registrations[0].role='pack'
+  await assert.rejects(bundle.packSong(song,read),/registration/i)
+})
+
+test('a code-defined source, printed bank and timing survive capture of lowered slice and loop controls',async()=>{
+  const {song,hit} = await fixture()
+  const value = {s:'bd',bank:'Kit',n:1,begin:.125,end:.75,loop:1,loopBegin:.25,loopEnd:.5,scut:0,
+    unit:'c',speed:-2,attack:.001,decay:.1,sustain:.7,release:.05}
+  const phrase = capture([{tick:240,durationTicks:960,value,sample:hit}],{start:0,end:3840},[],song)
+  const source = printPhrase(phrase)
+  const parsed = readPhrase(source,[],song)
+  assert.deepEqual(parsed.phrase,phrase)
+  const compiled = await compileScore({mode:'live',bpm:120,patterns:[{kind:'code',source,id:'play'}]})
+  assert.deepEqual(compiled.events({start:0,end:3840})[0].value,{...value,gain:.8})
+})
+
+test('a later play can resolve an earlier cached variant after its first scheduling window',async()=>{
+  const host = createSampleHost({decode,ask:()=>true,fetch:async path=>new Response(await audio(path.endsWith('1') ? 1 : 2))})
+  const song = {id:'song'}
+  const map = {hit:['https://audio.test/1','https://audio.test/2']}
+  const first = host.begin(song)
+  await first.registerSamples(map)
+  const a = await first.resolveSample('hit','',0)
+  first.commit()
+  const next = host.begin(song)
+  await next.registerSamples(map)
+  await next.resolveSample('hit','',1)
+  next.commit()
+  assert.equal((await next.resolveSample('hit','',0)).digest,a.digest)
+  assert.equal(host.snapshot().sampleLocks.hits.length,2)
+})
+
+test('resumed samples cannot be silently converted into new onsets', async()=>{
+  const {song,hit} = await fixture()
+  const trace = performanceTrace()
+  trace.queue({tick:0,durationTicks:180,elapsed:.2,sample:hit,value:{s:'bd',bank:'Kit',n:1}},0,0)
+  trace.advance(1,{})
+  const range = {pass:0,start:0,end:960}
+  assert.throws(()=>capture(trace.events(),range,[],song),/resumed/i)
+  const report = await exportPlayed({events:trace.events(),bpm:120},range,song)
+  assert.equal(report.code,'')
+  assert.match(report.omissions[0].reason,/resumed/i)
+})
+
+test('wrapped n stays available for an explicit review when a newer bank adds variants',async()=>{
+  const {song} = await fixture()
+  const prior = song.sampleLocks.hits.find(h=>h.bank==='kit')
+  assert.equal(prior.variant,-1)
+  assert.equal(prior.index,1)
+  const host = createSampleHost({decode,ask:()=>true,fetch:async path=>path===url ?
+    Response.json({Kit_bd:['0.wav','1.wav','2.wav']}) : new Response(await audio(10))})
+  const stage = host.begin(song,{refresh:true})
+  await stage.setup()
+  assert.equal((await stage.resolveSample(prior.selector,prior.bank,prior.variant)).index,2)
+})

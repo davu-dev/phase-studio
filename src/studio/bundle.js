@@ -1,4 +1,5 @@
 import { Inflate, strToU8, Zip, ZipPassThrough } from 'fflate'
+import { materialize, originals, sampleDependencies, usesPacks, verifyLocks, verifyOriginal } from '../sampler/dependencies.js'
 import { maxWavBytes, sha256, verifyWav } from '../platform/media.js'
 import { checkBackupLimits, exportProjectV2, maxBackupBytes, restoreProjectV2 } from './song.js'
 
@@ -46,7 +47,61 @@ function zipWriter(limit) {
   return { add, finish }
 }
 
+const pathFor = asset => asset.format === 'sample' ? 'samples/'+asset.id+'.bin' : assetPath(asset.id)
+
+async function partition(song, project) {
+  const inventory = [...originals(song).values()]
+  const chunks = [[]]
+  let size = project.length + maxDirectory
+  for (const asset of inventory) {
+    if (size + asset.byteLength > maxBundleBytes || chunks.at(-1).length >= maxBundleEntries - 2) {
+      chunks.push([])
+      size = maxDirectory
+    }
+    size += asset.byteLength
+    chunks.at(-1).push(asset)
+  }
+  const meta = { type:'phase-bundle', version:2, project:await sha256(project),
+    inventory:await sha256(json(inventory.map(pathFor))), count:chunks.length,
+    incomplete:!!sampleDependencies(song).external.length }
+  return chunks.map((assets,index)=>({
+    assets, manifest:{...meta,index,paths:assets.map(pathFor)},
+  }))
+}
+
+// Plan once, then generate each download individually. A restricted digest
+// remains detached in every part, even when imported separately as PCM.
+export async function planBundle(input) {
+  const { project:song } = exportProjectV2(input)
+  await verifyLocks(song)
+  const { included } = sampleDependencies(song)
+  if (song.sampleLocks) song.sampleLocks.detached = [...new Set(song.sampleLocks.hits.map(h=>h.digest))]
+    .filter(id=>!included.includes(id))
+  const project = checkBackupLimits(song)
+  const parts = await partition(song,project)
+  return parts.map(({assets,manifest})=>({
+    manifest, async pack(readAsset,signal) {
+      const {add,finish} = zipWriter(maxBundleBytes)
+      add('manifest.json',json(manifest))
+      if (!manifest.index) add('project.json',project)
+      for (const asset of assets) {
+        signal?.throwIfAborted()
+        const bytes = await materialize(await readAsset(asset.id))
+        await verifyOriginal(asset,bytes)
+        add(pathFor(asset),bytes)
+      }
+      signal?.throwIfAborted()
+      return finish()
+    },
+  }))
+}
+
 export async function packSong(input, readAsset, signal) {
+  if (usesPacks(input)) {
+    const parts = await planBundle(input)
+    if (parts.length !== 1) throw Error('Download all '+parts.length+' project parts.')
+    return parts[0].pack(readAsset,signal)
+  }
   const { project: song } = exportProjectV2(input)
   const project = checkBundleLimits(song)
   const { add, finish } = zipWriter(maxBundleBytes)
@@ -68,32 +123,39 @@ export async function recoverSong(input, readAsset, signal) {
   const data = exportProjectV2(input)
   const project = json(data)
   const { add, finish } = zipWriter(maxBundleBytes + project.length + maxDirectory)
-  const omissions = [], originals = []
+  const omissions = [], recovered = []
   try {
     checkBundleLimits(data.project)
   } catch (error) {
     omissions.push('Whole-project import unavailable. ' + error.message)
   }
   add('project.json', project)
-  for (const asset of data.project.assets) {
+  const dependencies = sampleDependencies(data.project)
+  for (const source of dependencies.external) omissions.push('External or redistribution unverified · '+source)
+  let available = maxBundleBytes
+  for (const asset of originals(data.project).values()) {
     signal?.throwIfAborted()
     let bytes
     try {
-      bytes = await readAsset(asset.id)
-      await verifyWav(asset, bytes)
+      if (data.project.sampleLocks?.hits.some(h=>h.digest===asset.id) && !dependencies.included.includes(asset.id))
+        continue
+      if (asset.byteLength > available || recovered.length >= maxBundleEntries-2) throw Error('Recovery limit. Download project parts.')
+      bytes = await materialize(await readAsset(asset.id))
+      await verifyOriginal(asset,bytes)
     } catch (error) {
       omissions.push('Omitted ' + asset.name + ' (' + asset.id + '). ' + error.message)
       continue
     }
-    add(assetPath(asset.id), bytes)
-    originals.push(asset.name + ' — ' + assetPath(asset.id))
+    available -= bytes.length
+    add(pathFor(asset), bytes)
+    recovered.push(asset.name + ' — ' + pathFor(asset))
   }
   signal?.throwIfAborted()
   add('README.txt', strToU8([
     'Phase recovery files for ' + data.project.name,
     'Extract this ZIP manually. Phase cannot restore it as a project.',
     'project.json contains your edits. Find each code pattern under project.patterns and copy its source.',
-    ...omissions, ...originals,
+    ...omissions, ...recovered,
   ].join('\n')))
   return { blob: finish(), omissions }
 }
@@ -128,7 +190,7 @@ async function directory(blob) {
     const pathLength = word(i + 28)
     const path = decoder.decode(bytes.subarray(i + 46, i + 46 + pathLength))
     if (entries.has(path)) throw Error('Duplicate ZIP entry.')
-    if (!/^(manifest\.json|project\.json|assets\/[a-f0-9]{64}\.wav)$/.test(path))
+    if (!/^(manifest\.json|project\.json|assets\/[a-f0-9]{64}\.wav|samples\/[a-f0-9]{64}\.bin)$/.test(path))
       throw Error('Unexpected bundle path.')
     const flags = word(i + 8), method = word(i + 10)
     if (flags & ~0x80e || ![0, 8].includes(method)) throw Error('Unsupported ZIP entry.')
@@ -198,8 +260,7 @@ async function expand(blob, signal) {
   return files
 }
 
-export async function unpackSong(blob, signal) {
-  const files = await expand(blob, signal)
+async function legacyBundle(files, signal) {
   const raw = files.get('manifest.json'), project = files.get('project.json')
   if (!raw || !project) throw Error('Incomplete bundle. Missing manifest or project.')
   const meta = JSON.parse(decoder.decode(raw))
@@ -207,6 +268,7 @@ export async function unpackSong(blob, signal) {
     throw Error('Unsupported Phase bundle manifest.')
   if (meta.project !== await sha256(project)) throw Error('Project checksum mismatch.')
   const song = restoreProjectV2(JSON.parse(decoder.decode(project)), () => crypto.randomUUID())
+  if (song.sampleLocks) throw Error('Sample locks require a v2 bundle.')
   if (files.size !== song.assets.length + 2 || meta.assets.length !== song.assets.length)
     throw Error('Incomplete bundle. Missing or extra media.')
   const assets = []
@@ -218,4 +280,53 @@ export async function unpackSong(blob, signal) {
     assets.push({ asset, bytes })
   }
   return { song, assets }
+}
+
+export async function unpackSong(input, signal) {
+  const blobs = Array.isArray(input) ? input : [input]
+  if (!blobs.length || blobs.length > 2048) throw Error('Invalid number of project parts.')
+  const parts = new Map()
+  let project, digest
+  for (const blob of blobs) {
+    const files = await expand(blob,signal)
+    const raw = files.get('manifest.json')
+    if (!raw) throw Error('Incomplete bundle. Missing manifest.')
+    const meta = JSON.parse(decoder.decode(raw))
+    if (meta?.version === 1 && blobs.length === 1) return legacyBundle(files,signal)
+    if (meta?.version !== 2 || meta.type !== 'phase-bundle' || meta.count !== blobs.length ||
+        !Number.isSafeInteger(meta.index) || meta.index < 0 || meta.index >= blobs.length ||
+        parts.has(meta.index) || (digest && digest !== meta.project) ||
+        files.has('project.json') !== (meta.index === 0))
+      throw Error('Incomplete or mixed backup. Select each numbered part exactly once.')
+    digest = meta.project
+    if (!meta.index) project = files.get('project.json')
+    files.delete('manifest.json')
+    files.delete('project.json')
+    const media = new Map()
+    for (const [path,bytes] of files) media.set(path,new Blob([bytes]))
+    parts.set(meta.index,{meta,media})
+  }
+  if (!project || await sha256(project) !== digest) throw Error('Project checksum mismatch.')
+  const song = restoreProjectV2(JSON.parse(decoder.decode(project)), () => crypto.randomUUID())
+  await verifyLocks(song)
+  const deps = sampleDependencies(song)
+  if (song.sampleLocks?.hits.some(h=>!deps.included.includes(h.digest) && !deps.missing.includes(h.digest)))
+    throw Error('Restricted original in bundle.')
+  const expected = await partition(song,project)
+  if (expected.length !== parts.size) throw Error('Invalid part count.')
+  const assets = []
+  for (const [index,part] of parts) {
+    const chunk = expected[index]
+    if (JSON.stringify(part.meta) !== JSON.stringify(chunk.manifest) || part.media.size !== chunk.assets.length)
+      throw Error('Mismatched sample inventory.')
+    for (const asset of chunk.assets) {
+      signal?.throwIfAborted()
+      const file = part.media.get(pathFor(asset))
+      if (!file) throw Error('Missing '+asset.name+' in bundle.')
+      const bytes = await materialize(file)
+      await verifyOriginal(asset,bytes)
+      assets.push({asset,bytes:asset.format==='sample' ? file : bytes})
+    }
+  }
+  return {song,assets}
 }

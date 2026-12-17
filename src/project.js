@@ -104,7 +104,7 @@ export function checkLive(song) {
 
 export function restoreLive(data, others = []) {
   if (data?.version === 2) {
-    if (data.project?.assets?.length) throw Error('Open the .phase.zip bundle to verify the original media.')
+    if (data.project?.assets?.length || data.project?.sampleLocks) throw Error('Open the .phase.zip bundle to verify the original media.')
     const song = checkLive(restoreProjectV2(data, uid))
     return { ...song, name: unique(song.name, others) }
   }

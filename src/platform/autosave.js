@@ -1,3 +1,5 @@
+import { materialize, originals } from '../sampler/dependencies.js'
+
 // Compare immutable snapshots from this tab only. Another tab's additions
 // never appear as deletes, and selection changes don't create checkpoints.
 function changesSince(before, after) {
@@ -27,7 +29,7 @@ export function autosave(store, initial, report) {
   // conflict fork, retry or redo can still reach an uncommitted recording.
   const pending = new Map()
   async function readAsset(id) {
-    return pending.get(id)?.bytes.slice() ?? store?.readAsset(id)
+    return pending.has(id) ? materialize(pending.get(id).bytes.slice()) : store?.readAsset(id)
   }
   async function drain() {
     try {
@@ -37,7 +39,7 @@ export function autosave(store, initial, report) {
         const changes = changesSince(written, next)
         const batch = new Set()
         for (const { song, selection } of changes) {
-          for (const { id } of (song || selection)?.assets || [])
+          for (const id of originals(song || selection).keys())
             if (pending.has(id)) batch.add(pending.get(id))
         }
         await store.write(changes, written.studio.current === current ? undefined : current, [...batch])
@@ -64,7 +66,7 @@ export function autosave(store, initial, report) {
     pendingSongs() {
       return new Set(changesSince(written, latest)
         .filter(change => change.song || change.draft !== undefined ||
-          change.selection?.assets.some(a => pending.has(a.id)))
+          [...originals(change.selection).keys()].some(id => pending.has(id)))
         .map(change => change.id))
     },
     stage(studio, drafts, manual, dragging, media = []) {

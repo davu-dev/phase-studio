@@ -1,3 +1,4 @@
+import { sampleContext, sampleControls } from './sample.js'
 import { resolveVoice, soundKey, eventGain, eventSpeed } from '../synthVoices.js'
 import { checkPhrase, phraseKind, pitch } from './code.js'
 
@@ -27,9 +28,17 @@ function musicalValue(value, patches, sample) {
 
 // Both played-code export and Capture selection use this projection.
 // Never redraw a pitched or modulated hit as an unrelated plain note.
-export function playedValue(value, patches = []) {
-  const v = musicalValue(value, patches)
+export function playedValue(value, patches = [], identity, context) {
+  if (value.assetId) throw Error('Timeline audio needs the original project.')
+  const v = musicalValue(value, patches, identity)
   const sound = v.s ?? v.sound ?? 'triangle'
+  if (identity) {
+    context?.selected(v,identity)
+    if (Object.values(v).includes(null) || ['freq','penv','vib','tremolo','fmi','dry'].some(k=>v[k]!=null))
+      throw Error('Cannot capture this modulation or pitch control.')
+    const {version,...sample} = sampleControls(v,true)
+    return {s:sound,gain:eventGain(v,identity.revision ? .8 : 1),note:v.note==null?undefined:pitch(v.note),...sample}
+  }
   if (v.n != null) throw Error('Cannot capture an indexed drum sound “' + sound + '”.')
   if (Object.values(v).includes(null)) throw Error('Capture needs literal note or sound values.')
   for (const key of ['freq', 'bank', 'penv', 'vib', 'tremolo', 'fmi', 'dry']) {
@@ -57,7 +66,7 @@ export function performanceTrace(patches = []) {
   const pending = [], played = []
   let truncated = false
   return {
-    queue({ trackId, clipId, fileId, tick, durationTicks, gateLimit, value, sample, samplePlan }, time, pass) {
+    queue({ trackId, clipId, fileId, tick, durationTicks, gateLimit, value, sample, samplePlan, elapsed }, time, pass) {
       let identity
       if (sample) {
         const { selector, bank, index, rootHz, targetHz, assetId, revision } = sample
@@ -68,7 +77,7 @@ export function performanceTrace(patches = []) {
       }
       pending.push({ time, event: { trackId, clipId, fileId, tick, durationTicks, pass,
         ...(Number.isFinite(gateLimit) && { gateLimit }), value: musicalValue(value, patches, identity),
-        ...(identity && { sample:identity }) } })
+        ...(identity && { sample:identity }), ...(identity && elapsed && {elapsed}) } })
     },
     advance(now, levels) {
       let count = 0
@@ -87,7 +96,8 @@ export function performanceTrace(patches = []) {
   }
 }
 
-export function capture(events, range, patches = []) {
+export function capture(events, range, patches = [], song) {
+  const context = song && sampleContext(song)
   const { start, end } = range
   if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start)
     throw Error('Choose a positive range in whole ticks.')
@@ -95,10 +105,12 @@ export function capture(events, range, patches = []) {
   for (const e of events) {
     if (e.tick < start || e.tick >= end ||
         ['pass', 'trackId', 'fileId', 'clipId'].some(k => range[k] != null && range[k] !== e[k])) continue
-    const { gain: velocity, s: sound, note } = playedValue(e.value, patches)
+    if (e.sample && e.elapsed) throw Error('Resumed samples need their original onset. Capture from an earlier tick.')
+    const { gain: velocity, s: sound, note, ...controls } = playedValue(e.value, patches, e.sample, context)
     const tick = Math.round(e.tick) - start
     const duration = Math.min(end, Math.round(e.tick + e.durationTicks)) - start - tick
     const event = { tick, duration, sound, velocity }
+    if (e.sample) event.sample = sampleControls(controls)
     if (note != null) event.midi = note
     phrase.events.push(event)
   }

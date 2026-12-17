@@ -1,5 +1,6 @@
+import { sampleContext, packOptions } from './visual/sample'
 import { useSampleHost } from './sampler/Packs'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AudioLines,
   LibraryBig,
@@ -209,6 +210,14 @@ function StudioView({ initial, store }) {
   const file = files.find((f) => f.id === active)
   const labSounds = [...patches, ...project.instruments]
   const sound = labSounds.find((p) => p.id === project.sound) || labSounds[0]
+  const samples = useMemo(()=>{
+    const context = sampleContext(project)
+    return {...context, ...packOptions(context.registry)}
+  },[project.sampleLocks,project.samplePacks,project.instruments])
+  const readMedia = useMemo(()=>{
+    const detached = new Set(project.sampleLocks?.detached)
+    return id => detached.has(id) ? Promise.resolve(undefined) : state.readAsset(id)
+  },[project.sampleLocks,state.readAsset])
   const [mediaRevision, refreshMedia] = useState(0)
   const [view, setView] = useState(project.mode === 'arrange' ? 'timeline' : 'editor'),
     [explorer, showExplorer] = useState(innerWidth > 820),
@@ -264,7 +273,7 @@ function StudioView({ initial, store }) {
   }
   const assets = new Map(project.assets.map(a => [a.id, a]))
   const voices = [...patches, ...sampleSounds(project.instruments).map(p =>
-    ({ ...p, asset: assets.get(p.assetId), readAsset: state.readAsset, notify }))]
+    ({ ...p, asset: assets.get(p.assetId), readAsset: readMedia, notify }))]
   const log = (message, type = 'info', details = {}) =>
     setLogs((prev) => [
       ...prev.slice(-99),
@@ -439,7 +448,7 @@ function StudioView({ initial, store }) {
     try {
       const result = await playSong(p, {
         sampleHost,
-        readAsset: state.readAsset,
+        readAsset: readMedia,
         from: playing ? undefined : position,
         resume: paused,
         onEnd: resetPlayback,
@@ -693,7 +702,7 @@ function StudioView({ initial, store }) {
     else if (arrange) notify(name + ' placed at the playhead')
   }
   function visualCopy() {
-    const parsed = readPhrase(file.code, voices)
+    const parsed = readPhrase(file.code, voices, project)
     if (!parsed.ok) {
       setDialog({ kind: 'unsupported', reason: parsed.reason })
       return
@@ -913,7 +922,7 @@ function StudioView({ initial, store }) {
         const prior = await state.readAsset(item.asset.id)
         if (!prior || await sha256(prior) !== item.asset.id) missing.push(item)
       }
-      await checkSpace(missing.reduce((size, entry) => size + entry.bytes.length, 0))
+      await checkSpace(missing.reduce((size, entry) => size + (entry.bytes.size ?? entry.bytes.length), 0))
       checkTarget()
       return missing
     }
@@ -933,6 +942,11 @@ function StudioView({ initial, store }) {
       }
       const edits = [...incoming.values()].filter(({ asset }) => !project.assets.some(a => a.id === asset.id))
         .map(({ asset }) => ({ type: 'add', targetId: project.id, payload: { asset } }))
+      const detached = project.sampleLocks?.detached
+      if (detached?.some(id=>incoming.has(id))) edits.push({
+        type:'sampleLocks', targetId:project.id,
+        payload:{...project.sampleLocks,detached:detached.filter(id=>!incoming.has(id))},
+      })
       if (edits.length)
         checkBundleLimits(applyBatch(state.documentSong, { projectId: project.id, revision, edits }))
       const media = await preflight(incoming.values())
@@ -940,13 +954,12 @@ function StudioView({ initial, store }) {
       if (edits.length) update(undefined, edits, media)
       else if (media.length) update({ active }, [], media)
       if (media.length) refreshMedia(r => r + 1)
-      notify(edits.length ? 'Added to Sample library' : media.length ? 'Audio relinked' : 'Already in Sample library')
+      notify(edits.some(e=>e.type==='add') ? 'Added to Sample library' : edits.length || media.length ? 'Audio relinked' : 'Already in Sample library')
       return
     }
     if (relinkId) throw Error('Choose the original WAV to relink.')
     if (list.some(f => /\.phase(?:\s*\(\d+\)|[ -]\d+)?\.zip$/i.test(f.name))) {
-      if (list.length !== 1) throw Error('Import one project backup at a time.')
-      const { song, assets } = await unpackSong(list[0], signal)
+      const { song, assets } = await unpackSong(list, signal)
       checkLive(song)
       const media = await preflight(assets)
       const restored = { ...song, name: unique(song.name, studio.projects) }
@@ -1141,7 +1154,7 @@ function StudioView({ initial, store }) {
           align="right"
           className="secondary export"
           title="Export"
-          menu={<ExportMenu readAsset={state.readAsset} notify={notify} song={state.documentSong} project={project} active={file} sound={sound} setDialog={setDialog} />}
+          menu={<ExportMenu readAsset={readMedia} notify={notify} song={state.documentSong} project={project} active={file} sound={sound} setDialog={setDialog} />}
         >
           <Download />
           <span>Export</span>
@@ -1272,7 +1285,7 @@ function StudioView({ initial, store }) {
             {arrange && (
               <Timeline key={project.id} song={state.documentSong} visible={view === 'timeline' && !expanded}
                 playing={playing} bpm={bpm} position={position} locate={locate}
-                readAsset={state.readAsset} mediaRevision={mediaRevision} placeRecording={placeRecording}
+                readAsset={readMedia} mediaRevision={mediaRevision} placeRecording={placeRecording}
                 selected={selectedItem} select={selectItem}
                 selection={selection} setSelection={setSelection}
                 history={history} travel={travel} update={update} notify={notify}
@@ -1342,6 +1355,7 @@ function StudioView({ initial, store }) {
                 )}
               </div>
               {file?.kind && <VisualEditor key={project.id + active + file.kind} file={file} project={project} voices={voices}
+                audio={{...samples,project,sampleHost,readAsset:readMedia,patches:voices,notify}}
                 editor={file.kind === 'notes' ? PianoRoll : DrumGrid} history={history} travel={travel}
                 playing={playing} position={position} visible={view === 'editor' && !expanded}
                 back={arrange ? () => switchMode('arrange') : null} update={changePhrase} notify={notify}
@@ -1366,6 +1380,7 @@ function StudioView({ initial, store }) {
                   onSave={() => state.commit(true)}
                   patches={patches}
                   instruments={sampleSounds(project.instruments)}
+                  packOptions={()=>sampleHost.list().length ? packOptions(new Map(sampleHost.list().map(e=>[e.name,e]))) : samples}
                   fontSize={prefs.font}
                   wrap={prefs.wrap}
                   error={err?.fileId === file?.id ? err : null}
@@ -1410,7 +1425,7 @@ function StudioView({ initial, store }) {
               key={sound.id}
               patch={sound}
               patches={labSounds}
-              sampler={{ voices, asset: assets.get(sound.assetId), readAsset: state.readAsset, mediaRevision }}
+              sampler={{ voices, asset: assets.get(sound.assetId), readAsset: readMedia, mediaRevision }}
               selectSound={selectSound}
               createSound={createSound}
               useSound={useSound}
@@ -1471,7 +1486,7 @@ function StudioView({ initial, store }) {
       </footer>
       {permission}
       {dialog?.kind === 'make-instrument' ?
-        <MakeInstrument asset={dialog.asset} trimFrames={dialog.trimFrames} voices={voices} readAsset={state.readAsset} close={() => setDialog(null)}
+        <MakeInstrument asset={dialog.asset} trimFrames={dialog.trimFrames} voices={voices} readAsset={readMedia} close={() => setDialog(null)}
           save={instrument => {
             const edits = [{ type: 'add', targetId: project.id, payload: { instrument } }]
             const song = state.documentSong
@@ -1488,11 +1503,11 @@ function StudioView({ initial, store }) {
       dialog?.kind === 'capture' ? <CaptureDialog song={project} trace={dialog.trace} clipId={dialog.clipId}
         selection={arrange ? selection : null} close={() => setDialog(null)}
         save={(name, phrase, start) => copyLayer(name, { kind: phraseKind(phrase), phrase }, 'capture', start)} /> :
-      <Dialogs sampleHost={sampleHost} sampleStatus={sampleStatus}
+      <Dialogs setDialog={setDialog} sampleHost={sampleHost} sampleStatus={sampleStatus}
         createTake={createTake} discardTake={() => { setReviewTake(null); setDialog(null) }}
         dialog={dialog}
         store={store}
-        readAsset={state.readAsset}
+        readAsset={readMedia}
         update={update}
         recovery={state.status.error}
         conflictSong={state.conflictSong}

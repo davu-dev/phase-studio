@@ -3,7 +3,7 @@ import { Eraser, Plus, Trash2, Volume2 } from 'lucide-react'
 import { drumNames } from '../synthDrums'
 import { ticksPerCycle as bar } from '../studio/time'
 import { drumLanes } from './phraseEdits'
-import { audition, Audition, Choice, Grid, NumberBox } from './EditorTools'
+import { audition, Audition, Choice, Grid, NumberBox, SampleSettings, voiceChoice } from './EditorTools'
 
 const drums = {
   bd: 'Kick', sd: 'Snare', hh: 'Hi-hat', oh: 'Open hat', cp: 'Clap', rim: 'Rim',
@@ -11,13 +11,13 @@ const drums = {
   perc: 'Perc', shaker: 'Shaker', click: 'Click',
 }
 
-export default function DrumGrid({ phrase, clock, save, voices: patches, selection: selected = -1, select }) {
+export default function DrumGrid({ audio, phrase, clock, save, voices: patches, selection: selected = -1, select }) {
   const { steps = 16, swing = 0, events, length } = phrase
   const { start } = clock
   const [erase, setErase] = useState(false)
   const lanes = drumLanes(phrase)
   const labels = new Map([...Object.entries(drums), ...patches.map(p => [p.slug, p.name])])
-  const sounds = new Set([...Object.keys(drumNames), ...patches.map(p => p.slug).filter(s => /^[a-z]/.test(s))])
+  const sounds = new Set([...Object.keys(drumNames), ...audio.names, ...patches.map(p => p.slug).filter(s => /^[a-z]/.test(s))])
   const unused = [...sounds].filter(sound => !lanes.includes(sound))
   const step = bar / steps
   const cells = new Map()
@@ -36,23 +36,32 @@ export default function DrumGrid({ phrase, clock, save, voices: patches, selecti
   function edit(change) {
     save({ ...phrase, events: events.map((e, i) => i === selected ? { ...e, ...change } : e) })
   }
+  function lane(sound) {
+    return hit?.sound===sound ? hit : events.find(e=>e.sound===sound) ?? voiceChoice(audio,sound)
+  }
   function replace(before, sound) {
+    const choice = voiceChoice(audio,sound)
     if (save({ ...phrase, kit: lanes.map(s => s === before ? sound : s),
-      events: events.map(e => e.sound === before ? { ...e, sound } : e) })) audition({ sound }, patches)
+      events: events.map(e => {
+        if (e.sound !== before) return e
+        const { sample, ...rest } = e
+        return { ...rest, ...choice }
+      }) })) audition(choice, audio)
   }
   function tap(sound, tick, indexes, index) {
     if (index == null) {
       if (erase) return
-      const event = { tick, duration: Math.min(step, length - tick), sound, velocity: 0.8 }
+      const {sample} = lane(sound)
+      const event = { ...(sample && {sample}), tick, duration: Math.min(step, length - tick), sound, velocity: 0.8 }
       if (save({ ...phrase, events: [...events, event] })) {
         select(events.length)
-        audition(event, patches)
+        audition(event, audio)
       }
     } else if (erase || (selected === index && indexes.length === 1)) remove(index)
     else {
       const next = indexes[(indexes.indexOf(selected) + 1) % indexes.length]
       select(next)
-      audition(events[next], patches)
+      audition(events[next], audio)
     }
   }
   function navigate(e, lane, step, index) {
@@ -79,7 +88,7 @@ export default function DrumGrid({ phrase, clock, save, voices: patches, selecti
       {lanes.map((sound, row) =>
         <div key={row} className="kit-row">
           <div className="kit-name">
-            <Audition label={sound} event={{ sound }} patches={patches}><Volume2 /></Audition>
+            <Audition label={sound} event={lane(sound)} audio={audio}><Volume2 /></Audition>
             <Choice name={'Lane ' + (row + 1) + ' sound'} value={sound} change={s => replace(sound, s)}
               options={[sound, ...unused].map(s => [s, labels.get(s) ?? s])} />
           </div>
@@ -109,6 +118,12 @@ export default function DrumGrid({ phrase, clock, save, voices: patches, selecti
     <div className="grid-tools grid-inspector">
       {hit ? <>
         <strong>{hit.sound} · {active + 1}</strong>
+        <SampleSettings key={selected} event={hit} audio={audio} change={sample=>save({...phrase,
+          events:events.map((event,i)=>{
+            if (i!==selected) return event
+            const {sample:prior,...rest} = event
+            return sample ? {...rest,sample} : rest
+          })})}/>
         <NumberBox label="Velocity %" max={100} value={+(hit.velocity * 100).toFixed(2)} change={v => edit({ velocity: v / 100 })} />
         <NumberBox label="Chance %" max={100} value={+((hit.chance ?? 1) * 100).toFixed(2)} change={v => edit({ chance: v / 100 })} />
         <Choice label="Rolls" value={hit.rolls ?? 1} options={[1, 2, 3, 4, 5, 6, 7, 8]} change={v => edit({ rolls: +v })} />

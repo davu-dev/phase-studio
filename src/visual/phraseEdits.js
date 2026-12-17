@@ -36,6 +36,10 @@ export function editNotes(phrase, selection, operation) {
     switch (type) {
       case 'move': return { ...e, tick: e.tick + shift, midi: e.midi + transpose }
       case 'resize': return { ...e, duration: e.duration + shift }
+      case 'voice': {
+        const {sample,...rest} = e
+        return {...rest,...operation.values}
+      }
       case 'set': return { ...e, ...operation.values }
       default: throw Error('Unknown note operation.')
     }
@@ -72,10 +76,10 @@ export function appendBar(phrase, page, vary = false) {
       e.velocity = i % 2 ? e.velocity * 0.7 : e.velocity > 0.9 ? 0.8 : 1
     })
     const duration = bar / (phrase.steps ?? 16)
-    const sound = events.at(-1).sound
+    const {sound,sample} = events.at(-1)
     for (let tick = next + bar - duration; tick >= next; tick -= duration) {
       if (!events.some(e => e.sound === sound && e.tick === tick)) {
-        events.push({ tick, sound, duration, velocity: 0.45 })
+        events.push({ tick, sound, duration, velocity: 0.45, ...(sample && {sample}) })
         break
       }
     }

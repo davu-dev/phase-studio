@@ -111,6 +111,11 @@ function apply(song, { type, targetId, payload }) {
     case 'add':
       if (project) return add(song, structuredClone(payload))
       break
+    case 'sampleLocks':
+      if (!project) break
+      if (payload === null) delete song.sampleLocks
+      else song.sampleLocks = structuredClone(payload)
+      return
     case 'samplePacks':
       if (!project) break
       song.samplePacks = structuredClone(payload)

@@ -1,3 +1,5 @@
+import { BundleDownloads, DependencyReport } from './sampler/Dependencies.jsx'
+import { sampleDependencies, usesPacks } from './sampler/dependencies'
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import {
   Download,
@@ -131,8 +133,8 @@ function Reference({ close, insert, patches }) {
       ) : tab === 'Sounds' ? (
         <>
           <p>
-            Click a sound to insert its <code>.s()</code> selector. The studio synthesizes these sounds
-            locally. Open Samples → Packs to use Strudel defaults or connect a sample source.
+            Click a sound to insert its <code>.s()</code> selector. Open Samples → Packs for Strudel defaults
+            or your own libraries. Play and pin the variants you want in Drums and Piano Roll.
           </p>
           <div className="sounds-list">
             {[...patches.map((s) => s.slug), ...builtInSounds].map((key) => (
@@ -168,7 +170,9 @@ function Reference({ close, insert, patches }) {
           <h3>Saving and sharing</h3>
           <p>
             Phase autosaves in this browser at this address. Export a project backup to keep a portable copy
-            including sounds and mix settings. Code files alone require matching sounds on the receiving end.
+            including permitted originals and mix settings. Select all numbered parts together to restore.
+            Incomplete backups list external files. Relink them by checksum in Samples → Packs.
+            Exported code may load sample URLs whose contents can change.
           </p>
           <a href="https://github.com/davu-dev/phase-studio" target="_blank" rel="noopener noreferrer">
             Phase source code and licenses <SquareArrowOutUpRight size={13} />
@@ -307,6 +311,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
             calculatedTempo(song, resolved?.tempoFileId) ? ' Calculated in code.' : ' Code can override tempo.'}
           {' '}Up to 10 minutes. Stereo buffer alone uses {(seconds * sampleRate * 8 / 1e6).toFixed(1)} MB.
         </small>
+        {usesPacks(song) && <DependencyReport song={song}/>}
         {!!song.patterns.length && <p>Runs {live ? 'all project' : 'placed pattern'} code with current mix levels. Only export code you trust.</p>}
         {error && <p className="failure">{error}</p>}
         {busy && sampleStatus && <p role="status">{sampleStatus}</p>}
@@ -397,7 +402,7 @@ function ImportDialog({ close, load }) {
         <Music2 /> Add WAVs to Sample library, up to 64 MiB each.
       </p>
       <p className="info-row">
-        <FolderOpen /> Open a .phase.zip or .phase.json backup as a new project.
+        <FolderOpen /> Open a .phase.zip or .phase.json backup as a new project. Select all numbered parts together.
       </p>
       <small>Strudel code runs JavaScript on playback and audio export. Only run code you trust.</small>
       {error && <p className="failure">{error}</p>}
@@ -480,7 +485,7 @@ function RecoveryFiles({ song, readAsset }) {
     }
   }
   return <>
-    <p>Recovery files include your current source and available WAVs. Extract them manually.
+    <p>Recovery files include your current source and available, permitted originals. Extract them manually.
       Phase cannot open this ZIP as a project.</p>
     {error && <p role="alert" className="failure">{error}</p>}
     {result ? <>
@@ -507,10 +512,11 @@ function Recovery({ song, conflictSong, pendingSongs, store, recovery, retry, re
         <div key={target.id}>
           <div className="dialog-line recovery-song">
             <strong>{target.name}</strong>
-            <button className="secondary" onClick={() => exportBackup(target, readAsset, fail)}>Export backup</button>
+            {!usesPacks(target) && <button className="secondary" onClick={() => exportBackup(target, readAsset, fail)}>Export backup</button>}
           </div>
+          {usesPacks(target) && <BundleDownloads song={target} readAsset={readAsset}/>}
           <BackupWarning song={target} />
-          {!!target.assets.length && <RecoveryFiles song={target} readAsset={readAsset} />}
+          {(!!target.assets.length || usesPacks(target)) && <RecoveryFiles song={target} readAsset={readAsset} />}
         </div>
       ))}
       <footer>
@@ -559,7 +565,7 @@ function exportFiles(project) {
     zipSync(Object.fromEntries(project.files.map(f => [f.name, strToU8(f.code)]))), 'application/zip')
 }
 
-function Composition({ song, project, selection, close, dialog, readAsset }) {
+function Composition({ song, project, selection, close, dialog, readAsset, setDialog }) {
   const [trace] = useState(() => dialog.trace ?? getPerformanceTrace(song.id))
   const passes = [...new Set(trace?.events.map(e => e.pass))].reverse()
   const [pass, setPass] = useState(passes[0])
@@ -578,7 +584,7 @@ function Composition({ song, project, selection, close, dialog, readAsset }) {
     const { signal } = controller
     setReport(null)
     fail('')
-    compositionReport(played ? { trace, range } : { song, range }, signal)
+    compositionReport(played ? { trace, range, song } : { song, range }, signal)
       .then(data => { if (!signal.aborted) setReport(data) }, e => { if (!signal.aborted) fail(e.message) })
     return () => controller.abort()
   }, [played, trace, song, range.start, range.end, pass])
@@ -615,17 +621,24 @@ function Composition({ song, project, selection, close, dialog, readAsset }) {
           </div>)}
         </div>}
       </>}
+      {usesPacks(song) && <>
+        <DependencyReport song={song} range={range}/>
+        <small>Setup code links to remote files that can change. Use a project backup for verified originals.</small>
+        <button className="secondary" onClick={()=>download(song.name+'.samples.json',JSON.stringify({
+          version:1,...sampleDependencies(song,range),sampleLocks:song.sampleLocks,samplePacks:song.samplePacks,omissions:report?.omissions,
+        },null,2))}>Sample manifest</button>
+      </>}
       {available ? <>
         <p>{dialog.trace ? 'Whole Live take' : 'Last playback · revision ' + trace.revision} ·
           Convert audible onsets only, rounded to ticks. This freezes procedural music without rerunning it.</p>
         {trace.truncated && <p className="failure">Only the last 8,192 onsets remain.</p>}
-        {!dialog.trace && <button className="secondary" onClick={() => convert(!played)}>
+        {!dialog.trace && <button className="secondary" disabled={!report && !error} onClick={() => convert(!played)}>
           {played ? 'Use current score' : 'Convert played events'}
         </button>}
       </> : <p>Play a procedural part first to convert the events you heard.</p>}
       <footer className="score-actions">
         <button className="secondary" disabled={!project.files.length} onClick={() => exportFiles(project)}>Original files</button>
-        <button className="secondary" onClick={() => exportBackup(song, readAsset, fail)}>Project backup</button>
+        <button className="secondary" onClick={() => usesPacks(song) ? setDialog({kind:'bundle',song}) : exportBackup(song, readAsset, fail)}>Project backup</button>
         <button disabled={!report?.code} className="primary"
           onClick={() => download(song.name.slice(0, 48) + ' - Composition.strudel', report.code, 'text/plain')}>
           <Download />Download composition
@@ -659,9 +672,9 @@ export function ExportMenu({ project, song, active, sound, setDialog, readAsset,
         </button>
       )}
       <hr />
-      <button onClick={() => exportBackup(song, readAsset, message => song.assets.length
+      <button onClick={() => usesPacks(song) ? setDialog({kind:'bundle',song}) : exportBackup(song, readAsset, message => song.assets.length
         ? setDialog({ kind: 'recovery-files', attempt: uid(), message, song }) : notify(message))}>
-        <FolderOpen /> Project backup <small>{song.assets.length ? '.phase.zip' : '.phase.json'}</small>
+        <FolderOpen /> Project backup <small>{song.assets.length || usesPacks(song) ? '.phase.zip' : '.phase.json'}</small>
       </button>
       <BackupWarning song={song} />
     </>
@@ -680,6 +693,14 @@ export default function Dialogs(props) {
   )
   if (d.kind === 'versions') return <Versions {...props} />
   if (d.kind === 'recovery') return <Recovery {...props} />
+  if (d.kind === 'bundle') return (
+    <Modal title="Project backup" onClose={close}>
+      <p>{d.song.name} · .phase.zip</p>
+      <BundleDownloads song={d.song} readAsset={props.readAsset}/>
+      <details><summary>Recovery files</summary><RecoveryFiles song={d.song} readAsset={props.readAsset}/></details>
+      <footer><button className="secondary" onClick={()=>props.setDialog({kind:'audio'})}>Export audio</button></footer>
+    </Modal>
+  )
   if (d.kind === 'recovery-files') return (
     <Modal title="Project backup unavailable" onClose={close}>
       <p className="failure">{d.message}</p>

@@ -41,7 +41,7 @@ export default function CaptureDialog({ song, trace, clipId, selection, close, s
     try {
       if (start === '' || end === '' || +start < group.start || +end > group.end)
         throw Error('Choose a range inside this played pass.')
-      const phrase = capture(trace.events, { ...group, start: +start, end: +end }, trace.patches)
+      const phrase = capture(trace.events, { ...group, start: +start, end: +end }, trace.patches, song)
       if (!phrase.events.length) throw Error('No played onsets here. Choose a different range.')
       save(group.name, phrase, +start)
       close()

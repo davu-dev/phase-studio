@@ -52,7 +52,17 @@ const patterns = {
   distort: 'drive',
   vib: 'vibrato',
   wt: 'wavetable position',
-  speed: 'playback rate',
+  speed: 'signed playback rate',
+  begin: 'sample start',
+  end: 'sample end',
+  loop: 'loop sample',
+  loopBegin: 'loop start',
+  loopEnd: 'loop end',
+  cut: 'sample choke group',
+  chop: 'sample slices',
+  slice: 'sample slices',
+  splice: 'time-fit slices',
+  unit: 'sample time unit',
   fast: 'speed up',
   slow: 'slow down',
   late: 'delay · cycles',
@@ -82,6 +92,7 @@ const patterns = {
   choose: 'random choice',
 }
 const globals = {
+  samples: 'register sample map',
   setcpm: 'cycles per minute',
   setcps: 'cycles per second',
   arrange: '[cycles, pattern], …',
@@ -110,9 +121,8 @@ const topLevel = [
   })),
 ]
 const sounds = builtInSounds.map((label) => ({ label, type: 'constant', detail: 'built-in' }))
-const banks = ['tr808', 'tr909'].map((label) => ({ label, type: 'constant', detail: 'drum kit' }))
 
-function completions(context, patches) {
+function completions(context, patches, packOptions) {
   const { state, pos, explicit } = context
   const node = syntaxTree(state).resolveInner(pos, -1)
   const word = context.matchBefore(/[\w$]*/)
@@ -120,10 +130,13 @@ function completions(context, patches) {
   if (/^(String|TemplateString)$/.test(node.name)) {
     const before = state.sliceDoc(Math.max(0, node.from - 32), node.from)
     if (/["'`]/.test(state.sliceDoc(node.from + 1, pos))) return null
+    const options = packOptions?.()
+    const banks = [...new Set(['tr808','tr909',...(options?.banks ?? [])])].map(label=>({label,type:'constant',detail:'drum kit'}))
     if (/\bbank\s*\(\s*$/.test(before)) return { from: word.from, options: banks, validFor: /^\w*$/ }
     if (!/\b(?:s|sound)\s*\(\s*$/.test(before)) return null
     const project = patches.map((p) => ({ label: p.slug, detail: p.name, type: 'variable', boost: 10 }))
-    return { from: word.from, options: [...project, ...sounds], validFor: /^\w*$/ }
+    const packs = options?.names.map(label=>({label,detail:'sample',type:'constant'})) ?? []
+    return { from: word.from, options: [...project, ...packs, ...sounds], validFor: /^\w*$/ }
   }
   const chained = word.from > 0 && state.sliceDoc(word.from - 1, word.from) === '.'
   if ((!explicit && !chained && !word.text) || /^\d/.test(word.text)) return null
@@ -254,7 +267,7 @@ function documentState(latest, selection) {
         autocorrect: 'off',
         autocapitalize: 'off',
       }),
-      javascriptLanguage.data.of({ autocomplete: (ctx) => completions(ctx, [...(latest.current.patches ?? []), ...(latest.current.instruments ?? [])]) }),
+      javascriptLanguage.data.of({ autocomplete: (ctx) => completions(ctx, [...(latest.current.patches ?? []), ...(latest.current.instruments ?? [])],latest.current.packOptions) }),
       wrapMode.of(latest.current.wrap ? EditorView.lineWrapping : []),
       Prec.highest(keymap.of(commands)),
       keymap.of([indentWithTab]),

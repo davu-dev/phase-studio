@@ -37,7 +37,7 @@ export function sampleEntries(map, resolve, meta) {
       for (const [note, value] of Object.entries(spec)) if (!note.startsWith('_')) add(value, note)
     } else add(spec)
     if (!zones.length) throw Error('Missing sample zones for ' + name)
-    entries.push({ ...meta, name: sampleKey(name), zones })
+    entries.push({ ...meta, name: sampleKey(name), original:name, zones })
   }
   if (!entries.length) throw Error('Sample map contains no sounds.')
   return entries
@@ -52,7 +52,7 @@ export function aliasBanks(registry, map) {
     if (!sound) continue
     for (const alias of lookup.get(bank) ?? []) {
       if (!string(alias) || aliases.length >= 16384) throw Error('Invalid bank aliases.')
-      aliases.push({ ...entry, name: sampleKey(sound, alias) })
+      aliases.push({ ...entry, name: sampleKey(sound, alias), original:alias+'_'+sound })
     }
   }
   for (const entry of aliases) registry.set(entry.name, entry)
@@ -89,19 +89,22 @@ export function checkPacks(packs) {
 
 export function checkLocks(locks) {
   const fail = () => { throw Error('Invalid sample locks.') }
-  if (!shape(locks, ['version','sources','hits']) || locks.version !== 1 ||
+  const v2 = locks?.version === 2
+  if (!shape(locks, ['version','sources','hits', ...(v2 ? ['registrations','confirmed','detached'] : [])]) ||
+      (!v2 && locks.version !== 1) ||
       !Array.isArray(locks.sources) || !Array.isArray(locks.hits) ||
       locks.hits.length > 4096 || locks.sources.length > 256) fail()
   const ids = new Map()
   for (const source of locks.sources) {
-    if (!shape(source,['sourceId','revision','map','mapDigest']) || !string(source.sourceId) ||
-        !hash(source.revision) || !hash(source.mapDigest) || ids.has(source.sourceId) || !(object(source.map) || Array.isArray(source.map))) fail()
+    if (!shape(source,['sourceId','revision','map','mapDigest',...(v2 ? ['raw'] : [])]) || !string(source.sourceId) ||
+        (v2 && source.raw !== null && typeof source.raw !== 'string') || !hash(source.revision) || !hash(source.mapDigest) || ids.has(source.sourceId) || !(object(source.map) || Array.isArray(source.map))) fail()
     ids.set(source.sourceId,source.revision)
   }
   const digests = new Map()
   for (const hit of locks.hits) {
     if (!shape(hit,['selector','bank','index','rootHz','targetHz','url','sourceId','revision','license','attribution',
-        'digest','assetId','byteLength','sampleRate','frames','channels']) ||
+        'digest','assetId','byteLength','sampleRate','frames','channels',...(v2 && hit?.variant!=null ? ['variant'] : [])]) ||
+        (hit.variant!=null && !Number.isFinite(hit.variant) && !(string(hit.variant) && hit.variant.length<=128)) ||
         ids.get(hit.sourceId) !== hit.revision || !hash(hit.revision) || !hash(hit.digest) || hit.digest !== hit.assetId ||
         (digests.has(hit.url) && digests.get(hit.url) !== hit.digest) ||
         ![hit.url,hit.selector,hit.attribution,hit.license].every(string) || !(hit.bank === '' || string(hit.bank)) ||
@@ -111,4 +114,14 @@ export function checkLocks(locks) {
         hit.byteLength > 64*1024*1024 || hit.frames*hit.channels > 32*1024*1024) fail()
     digests.set(hit.url,hit.digest)
   }
+  if (!v2) return
+  if (!Array.isArray(locks.registrations) || locks.registrations.length > 128) fail()
+  for (const reg of locks.registrations) {
+    if (!shape(reg,['sourceId','base','role']) || !ids.has(reg.sourceId) ||
+        !(reg.base === '' || string(reg.base)) || !['pack','code','aliases'].includes(reg.role)) fail()
+  }
+  const hashes = new Set(digests.values())
+  for (const list of [locks.confirmed, locks.detached])
+    if (!Array.isArray(list) || list.length > hashes.size || new Set(list).size !== list.length ||
+        !list.every(id => hashes.has(id))) fail()
 }

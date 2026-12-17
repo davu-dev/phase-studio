@@ -1,7 +1,8 @@
+import { materialize, originals, verifyOriginal, verifyLocks } from '../sampler/dependencies.js'
 import { checkLive, copySong, loadStudio, uid, upgradeStudio } from '../project.js'
 import { validateSong } from '../studio/references.js'
 import { indexedDb } from './indexedDb.js'
-import { checkWavInfo, sha256, verifyWav } from './media.js'
+import { checkWavInfo, sha256 } from './media.js'
 
 function conflict(id) {
   throw Object.assign(Error('Save conflict. Another tab changed this project or its draft.'), { conflict: id })
@@ -16,20 +17,22 @@ function checkDraft(song, draft) {
 async function checkAssets(assets, changes) {
   const refs = new Map()
   for (const { song, selection } of changes) {
-    for (const asset of (song || selection)?.assets || []) refs.set(asset.id, asset)
+    for (const [id,asset] of originals(song || selection)) if (refs.get(id)?.format !== 'wav') refs.set(id,asset)
   }
-  for (const { id, bytes } of assets) {
+  for (const { id, bytes:raw } of assets) {
+    const bytes = await materialize(raw)
     if (await sha256(bytes) !== id) throw Error('Asset hash mismatch.')
     const asset = refs.get(id)
     if (!asset) throw Error('Unreferenced asset bytes.')
     if (asset.format === 'wav') checkWavInfo(asset, bytes)
+    if (asset.format === 'sample') await verifyOriginal(asset,bytes)
   }
 }
 
 async function checkpoint(tx, song, previous) {
   validateSong(song)
-  const known = new Map(previous?.assets.map(a => [a.id, a]))
-  for (const asset of song.assets) {
+  const known = originals(previous)
+  for (const asset of originals(song).values()) {
     // A missing recording remains relinkable. Do not block unrelated
     // edits when its reference was already present at the last checkpoint.
     const prior = known.get(asset.id)
@@ -147,7 +150,7 @@ export function createStore(db) {
   let tail = Promise.resolve()
   async function write(changes, current, assets = []) {
     const copies = assets.map(({ id, asset, bytes }) => ({
-      id: id ?? asset?.id, bytes: bytes instanceof ArrayBuffer ? new Uint8Array(bytes.slice(0)) : new Uint8Array(bytes),
+      id: id ?? asset?.id, bytes: bytes instanceof Blob ? bytes : bytes instanceof ArrayBuffer ? new Uint8Array(bytes.slice(0)) : new Uint8Array(bytes),
     }))
     const result = tail.then(() => persist(changes, current, copies))
     tail = result.catch(() => {})
@@ -155,6 +158,7 @@ export function createStore(db) {
   }
 
   async function persist(changes, current, assets) {
+    for (const {song} of changes) if (song?.sampleLocks) await verifyLocks(song)
     if (assets.length) await checkAssets(assets, changes)
     return db.write(async tx => {
       const meta = checkMetadata(await tx.get('metadata', 'studio'))
@@ -170,14 +174,16 @@ export function createStore(db) {
     })
   }
 
-  const readAsset = db.readAsset ?? (hash => db.read(tx => tx.get('assets', hash)))
+  const stored = db.readAsset ?? (hash => db.read(tx => tx.get('assets', hash)))
+  const readAsset = async id => materialize(await stored(id))
   async function restore(id, revision, signal) {
     const { song } = await db.read(tx => readVersion(tx, id, revision))
     // Hash outside the transaction, one original at a time. Only restore
     // verifies all media eagerly so the working project can still relink it.
-    for (const asset of song.assets) {
+    await verifyLocks(song)
+    for (const asset of originals(song).values()) {
       signal?.throwIfAborted()
-      await verifyWav(asset, await readAsset(asset.id))
+      await verifyOriginal(asset, await readAsset(asset.id))
     }
     signal?.throwIfAborted()
     return copySong(song, uid)

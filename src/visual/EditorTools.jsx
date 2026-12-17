@@ -1,3 +1,5 @@
+import { sampleKey } from '../strudel/sampleRegistry'
+import { controls } from './sample'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, CodeXml, Copy, Dices, Plus, Redo2, Undo2 } from 'lucide-react'
 import { IconButton } from '../ui'
@@ -40,13 +42,13 @@ export function Choice({ label, name = label, value, options, change, disabled }
 
 // Trigger through the Lab output without affecting playback or recording a
 // performance event. Release each held note even if a pointer is cancelled.
-export function audition(event, patches, hold = false) {
-  const release = previewEvent(event, patches)
+export function audition(event, audio, hold = false) {
+  const release = previewEvent(event, audio)
   if (!hold) setTimeout(release, 235)
   return release
 }
 
-export function Audition({ label, event, patches, children, ...props }) {
+export function Audition({ label, event, audio, children, ...props }) {
   const release = useRef()
   function end() {
     release.current?.()
@@ -57,10 +59,10 @@ export function Audition({ label, event, patches, children, ...props }) {
       if (e.button !== 0) return
       end()
       e.currentTarget.setPointerCapture(e.pointerId)
-      release.current = audition(event, patches, true)
+      release.current = audition(event, audio, true)
     }}
     onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
-    onClick={e => { if (!e.detail) audition(event, patches) }}>{children}</button>
+    onClick={e => { if (!e.detail) audition(event, audio) }}>{children}</button>
 }
 
 function Needle({ playing, position, length, clips, arrange, start }) {
@@ -101,7 +103,7 @@ export function Grid({ clock, steps, children, scroll, title, width = 36, classN
   </div>
 }
 
-export function VisualEditor({ file, project, voices, history, travel, preview, unmute, back, playing, position,
+export function VisualEditor({ file, project, voices, audio, history, travel, preview, unmute, back, playing, position,
   update, notify, visible, editor: Editor }) {
   const pattern = project.patterns.find(p => p.id === file.id)
   const { phrase } = pattern
@@ -168,7 +170,52 @@ export function VisualEditor({ file, project, voices, history, travel, preview, 
       <IconButton title="Redo project edit" disabled={!history.canRedo} onClick={() => travel('redo')}><Redo2 /></IconButton>
       <button className="secondary" onClick={preview}><CodeXml />View Code</button>
     </div>
-    <Editor phrase={phrase} voices={voices} clock={clock} save={save} project={project} notify={notify}
+    <Editor audio={audio} phrase={phrase} voices={voices} clock={clock} save={save} project={project} notify={notify}
       selection={selection} select={select} />
   </section>
+}
+
+export function voiceChoice(audio,sound) {
+  const direct = audio.registry.has(sound) || audio.local.has(sound)
+  const bank = !direct && audio.banks.find(bank=>audio.registry.has(sampleKey(sound,bank)))
+  if (bank && !audio.patches.some(p=>p.slug===sound)) return {sound,sample:{version:1,bank}}
+  return direct ? {sound,sample:{version:1}} : {sound}
+}
+
+function Control({label,value,change}) {
+  return <label>{label}<input key={String(value)} aria-label={label} defaultValue={value ?? ''}
+    onKeyDown={e=>{if (e.key==='Enter') e.currentTarget.blur()}}
+    onBlur={e=>{
+      const text = e.target.value.trim()
+      const next = !text ? undefined : Number.isFinite(+text) ? +text : text
+      e.target.value = value ?? ''
+      if (value!==next) change(next)
+    }}/></label>
+}
+
+export function SampleSettings({event,audio,change}) {
+  const {sound,sample,midi} = event
+  const banks = audio.banks.filter(b=>audio.registry.has(sampleKey(sound,b)))
+  const hit = audio.selected({...sample,s:sound,note:midi})
+  if (!banks.length && !hit) return null
+  function edit(key,value) {
+    let next = {...sample,version:1}
+    if (value==null || value==='') delete next[key]
+    else next[key] = value
+    if (key==='bank' && !value && !audio.registry.has(sound) && !audio.local.has(sound)) next = null
+    if (change(next)) audition({...event,sample:next},audio)
+  }
+  return <>
+    {!!banks.length && <Choice label="Bank" value={sample?.bank ?? ''} change={v=>edit('bank',v)}
+      options={[['','Default'],...new Set([...(sample?.bank?[sample.bank]:[]),...banks])]} />}
+    {hit && <>
+      <Control label="Variant" value={sample?.n ?? 0} change={n=>edit('n',n)}/>
+      {!hit.local && <span>{hit.index} · {hit.rootHz.toFixed(1)} Hz {hit.assetId ? '' : '· unpinned'}</span>}
+      <details className="control-list">
+        <summary>Sample controls</summary>
+        <div className="grid-tools">{controls.slice(2).map(key=>
+          <Control label={key} key={key} value={sample?.[key]} change={v=>edit(key,v)}/>)}</div>
+      </details>
+    </>}
+  </>
 }

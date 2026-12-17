@@ -24,12 +24,26 @@ export async function indexedDb() {
       tx.onabort = () => reject(tx.error || Error('Storage transaction interrupted.'))
     })
     const table = name => tx.objectStore(name)
+    async function put(name,key,value) {
+      const store = table(name)
+      if (value instanceof Blob) {
+        // WebKit can reject Blob storage outright. Materialize only this
+        // immutable original, keeping a native request pending until ready.
+        // Continue in a request's success task, where IDB permits writes.
+        let bytes, error
+        value.arrayBuffer().then(buffer=>{bytes = new Uint8Array(buffer)},cause=>{error = cause})
+        while (!bytes && !error) await request(store.getKey(key))
+        if (error) throw error
+        value = bytes
+      }
+      return request(store.put(value,key))
+    }
     try {
       const result = await run({
         get: (name, key) => request(table(name).get(key)),
         all: name => request(table(name).getAll()),
         keys: name => request(table(name).getAllKeys()),
-        put: (name, key, value) => request(table(name).put(value, key)),
+        put,
         remove: (name, key) => request(table(name).delete(key)),
         revisions: id => request(table('revisions').getAllKeys(IDBKeyRange.bound([id, 0], [id, Infinity]))),
       })

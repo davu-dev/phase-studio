@@ -1,3 +1,6 @@
+import { sampleKey } from '../strudel/sampleRegistry.js'
+import { sampleURL } from '../strudel/sampleMaps.js'
+import { checkControls, controls, controlText, sampleContext, sampleControls } from './sample.js'
 import { resolveVoice } from '../synthVoices.js'
 import { parser } from '@lezer/javascript'
 import { ticksPerCycle } from '../studio/time.js'
@@ -24,7 +27,8 @@ export function checkPhrase(phrase, kind) {
   if ('swing' in phrase && (!Number.isFinite(phrase.swing) || phrase.swing < 0 || phrase.swing > 0.75))
     throw Error('Use swing from 0 to 75%.')
   for (const e of phrase.events) {
-    if (!plain(e, ['tick', 'duration', 'midi', 'sound', 'velocity', 'chance', 'rolls'])) throw Error('Invalid visual event fields.')
+    if (!plain(e, ['tick', 'duration', 'midi', 'sound', 'velocity', 'chance', 'rolls', 'sample'])) throw Error('Invalid visual event fields.')
+    if ('sample' in e) checkControls(e.sample)
     if ('chance' in e && (notes || !Number.isFinite(e.chance) || e.chance < 0 || e.chance > 1))
       throw Error('Use a drum chance from 0 to 1.')
     if ('rolls' in e && (notes || !Number.isInteger(e.rolls) || e.rolls < 1 || e.rolls > 8))
@@ -71,7 +75,7 @@ export function printPhrase(phrase) {
   phraseKind(phrase)
   const { length, events } = phrase
   const step = ticksPerCycle / (phrase.steps ?? 16)
-  const lines = events.map(({ tick, duration, midi, velocity, sound, chance = 1, rolls = 1 }) => {
+  const lines = events.map(({ tick, duration, midi, velocity, sound, sample, chance = 1, rolls = 1 }) => {
     // Keep unswung edit positions intact. Shorten the swung gate so rolls
     // finish before the next regular step, including at a phrase boundary.
     if (phrase.swing && tick % (2 * step) === step) {
@@ -82,7 +86,7 @@ export function printPhrase(phrase) {
     const tail = length - tick - duration
     const token = (tick ? '~@' + tick + ' ' : '') + (midi ?? sound) + '@' + duration + (tail ? ' ~@' + tail : '')
     const layer = midi == null ? 's("' + token + '")' : 'note("' + token + '").s("' + sound + '")'
-    return layer + '.gain(' + velocity + ')' +
+    return layer + controlText(sample) + '.gain(' + velocity + ')' +
       (chance < 1 ? '.degradeBy(' + (1 - chance) + ')' : '') +
       (rolls > 1 ? '.ply(' + rolls + ')' : '')
   })
@@ -112,7 +116,8 @@ function sequence(text, length, emit) {
   if (separated) unsupported(separated[0])
   const gluedRest = text.match(/[a-zA-Z0-9_#~-]~|~[a-zA-Z0-9_#~-]/)
   if (gluedRest) unsupported(gluedRest[0])
-  const tokens = text.match(/[a-zA-Z0-9_#-]+|[^\s]/g) ?? []
+  if (/\s:|:\s/.test(text)) unsupported('separated colon')
+  const tokens = text.match(/[a-zA-Z0-9_#-]+(?::[a-zA-Z0-9_.-]+){0,2}|[^\s]/g) ?? []
   let i = 0, budget = 16384
   function group(depth) {
     if (depth > 12) unsupported('deeply nested subdivisions')
@@ -127,7 +132,7 @@ function sequence(text, length, emit) {
       if (token === '[') {
         value = group(depth + 1)
         if (tokens[i++] !== ']') unsupported('unclosed [')
-      } else if (token !== '~' && !/^[a-zA-Z0-9_#-]+$/.test(token)) unsupported(token)
+      } else if (token !== '~' && !/^[a-zA-Z0-9_#-]+(?::[a-zA-Z0-9_.-]+){0,2}$/.test(token)) unsupported(token)
       const item = { value, weight: 1, count: 1 }
       if (tokens[i] === '*' || tokens[i] === '@') {
         const op = tokens[i++], n = tokens[i++]
@@ -161,9 +166,14 @@ function sequence(text, length, emit) {
   visit(layers, 0, length)
 }
 
-export function readPhrase(text, patches = []) {
+export function readPhrase(text, patches = [], song, context) {
   try {
     if (typeof text !== 'string' || text.length > maxCharacters) throw Error('Use up to 262144 characters.')
+    const {registry,local} = context ?? sampleContext(song)
+    // Only skip a literal setup already present in the verified song.
+    // The original file, including registration code, stays untouched.
+    if (registry.size) text = text.replace(/^\s*samples\(\s*'([^'\\]+)'\s*\)\s*(?:;|\n)/, (line,spec) =>
+      song.sampleLocks.registrations.some(r=>r.sourceId === sampleURL(spec) && !r.base) ? '' : line)
     const tree = parser.parse(text)
     const raw = node => text.slice(node.from, node.to)
     tree.iterate({ enter(node) {
@@ -183,12 +193,18 @@ export function readPhrase(text, patches = []) {
       unsupported(raw(node))
     }
     function number(node) {
+      if (node.name === 'UnaryExpression' && /^-(?:\d*\.)?\d+(?:e[+-]?\d+)?$/i.test(raw(node))) return +raw(node)
       if (node.name === 'Number' && /^(?:0|[1-9]\d*)?(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(raw(node))) return +raw(node)
       unsupported(raw(node))
     }
+    function variant(value) {
+      if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) return +value
+      if (/^[A-Za-z][\w-]*$/.test(value)) return value
+      unsupported(value)
+    }
     const phrase = { length: ticksPerCycle, events: [] }
     function parse(node, settings = {}, depth = 0) {
-      if (depth > 16 || node.name !== 'CallExpression') unsupported(raw(node))
+      if (depth > 32 || node.name !== 'CallExpression') unsupported(raw(node))
       const [callee, list] = children(node)
       const args = children(list).slice(1, -1).filter(n => n.name !== ',')
       const name = raw(callee)
@@ -211,9 +227,13 @@ export function readPhrase(text, patches = []) {
           } else phrase.length *= number(arg)
         } else if (['s', 'sound'].includes(op) && !settings.sound) {
           options.sound = literal(arg)
-          if (!selector.test(options.sound)) unsupported(raw(arg))
+          if (!selector.test(options.sound.split(':')[0].toLowerCase())) unsupported(raw(arg))
+        } else if (controls.includes(op) && op!=='clip' && settings[op]==null) {
+          const v = ['String','TemplateString'].includes(arg.name) ? literal(arg) : number(arg)
+          options[op] = op==='n' ? variant(v) : v
         } else if (['gain', 'velocity'].includes(op) && settings.velocity == null) {
           options.velocity = number(arg)
+          options.gainControl = op
           if (options.velocity > 1) unsupported(raw(arg) + ' ' + op)
         } else if (['dur', 'duration', 'clip'].includes(op) && settings.gate == null) {
           if (phrase.length !== ticksPerCycle && op !== 'clip') unsupported(op + ' with slow')
@@ -225,10 +245,31 @@ export function readPhrase(text, patches = []) {
       }
       const pitched = name === 'note' || name === 'n'
       if (!pitched && (!['s', 'sound'].includes(name) || settings.sound)) unsupported(name)
-      const mini = pitched && arg.name === 'Number' ? String(number(arg)) : literal(arg)
+      const mini = pitched && ['Number','UnaryExpression'].includes(arg.name) ? String(number(arg)) : literal(arg)
       sequence(mini, phrase.length, (token, tick, duration) => {
         if (phrase.events.length >= maxPhraseEvents) unsupported('more than 1024 events')
-        const sound = settings.sound ?? (pitched ? 'triangle' : token)
+        const [rawSound,n,gain,...extra] = (settings.sound ?? (pitched ? 'triangle' : token)).split(':')
+        const key = sampleKey(rawSound,settings.bank)
+        const sound = registry.has(key) ? sampleKey(rawSound) : rawSound
+        const remote = registry.has(key)
+        if (remote || local.has(key)) {
+          const sample = sampleControls(settings)
+          if (extra.length || (name==='n' && n!=null) || (sample.n!=null && (name==='n' || n!=null)))
+            unsupported('conflicting variants')
+          if (name==='n' || n!=null) sample.n = variant(n ?? token)
+          if (gain!=null && (!/^(?:0|1|0?\.\d+)$/.test(gain) || settings.gainControl==='gain')) unsupported('gain')
+          if (settings.gate!=null) {
+            if (!settings.relative) unsupported('absolute sample gate')
+            sample.clip = settings.gate
+          }
+          const base = gain!=null ? +gain : remote ? .8 : 1
+          const velocity = settings.gainControl==='velocity' ? base*settings.velocity : settings.velocity ?? base
+          const event = {tick,duration,velocity,sound,sample}
+          if (name==='note') event.midi = pitch(token)
+          phrase.events.push(event)
+          return
+        }
+        if (n!=null || controls.some(k=>settings[k]!=null)) unsupported('unregistered sample '+sound)
         if (settings.gate != null || name === 'n') {
           const voice = resolveVoice(pitched && name === 'note' ? { note: token } : {}, sound,
             patches.some(p => p.slug === sound))

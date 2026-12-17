@@ -329,3 +329,5 @@
   .tabs .new-pattern { padding: 0 8px }
   .tabs .new-pattern::after { content: 'New' }
 }
+.control-list summary { cursor: pointer; color: var(--gold) }
+.control-list[open] { width: 100% }

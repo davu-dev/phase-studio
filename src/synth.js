@@ -334,7 +334,7 @@ export function createSynth(ctx, destination, patches = [], media) {
       const buffer = preview?.buffer ?? buffers?.get(sample.assetId)
       if (!buffer) return
       sampled = sampleVoice(ctx, buffer, sample, { value:e, plan, start, gateLimit, elapsed, groups,
-        duration: preview ? Infinity : duration })
+        duration: preview ? preview.seconds ?? Infinity : duration })
       if (!sampled) return
       signal = sampled.output
       length = sampled.length
@@ -622,9 +622,40 @@ export function previewNote(rawPatch, note, velocity = 0.8) {
   return audition({ note, velocity }, validatePatch(rawPatch))
 }
 
-export function previewEvent({ midi: note, velocity = 0.8, sound }, patches) {
+export function previewEvent({ midi: note, velocity = 0.8, sound, sample:controls, duration }, audio) {
+  const {patches,project,sampleHost,readAsset,notify} = audio
+  const value = {...controls,note,s:sound,gain:velocity}
+  const choice = audio.selected(value)
+  if (choice?.entry) {
+    preparePreview()
+    const control = new AbortController()
+    const {signal} = control
+    let release, released = false
+    pendingSamples.set(control,{control})
+    async function preview() {
+      const stage = sampleHost.begin(project,{readAsset,signal})
+      stage.registry.set(choice.entry.name,choice.entry)
+      stage.attach(previewContext)
+      const hit = await stage.resolveSample(sound,value.bank,value.n,value)
+      signal.throwIfAborted()
+      const buffer = stage.buffers.get(hit.digest)
+      const seconds = duration ? duration * 60 / (960*project.bpm) * (value.clip ?? 1) : .25
+      release = audition(value, {sample:hit,buffer,seconds})
+      if (released) release()
+    }
+    preview().catch(error=>{
+      if (!signal.aborted) {
+        notify(error.message)
+        if (!heldKeys.size) releaseAudio('preview')
+      }
+    }).finally(()=>pendingSamples.delete(control))
+    return ()=>{
+      released = true
+      release?.()
+    }
+  }
   const custom = patches.find(p => p.slug === sound)
-  if (custom?.assetId) return previewSample(custom, note, velocity)
+  if (custom?.assetId) return previewSample(custom, note, velocity, controls)
   const voice = resolveVoice({ note }, sound, custom)
   if (!voice) return () => {}
   return audition({ note, velocity, s: sound }, custom ?? sounds[voice.instrument])
@@ -651,9 +682,9 @@ function preparePreview() {
 
 let lastSample
 const pendingSamples = new Map()
-function previewSample(sample, note, velocity) {
+function previewSample(sample, note, velocity, controls) {
   preparePreview()
-  const event = { note, velocity, s: sample.slug }
+  const event = { ...controls, note, velocity, s: sample.slug }
   const cached = sample.buffer ?? (lastSample?.asset === sample.asset && lastSample?.buffer)
   if (cached) return audition(event, { sample, buffer: cached })
   if (!pendingSamples.has(sample.asset)) {
@@ -697,7 +728,7 @@ function audition(event, patch) {
   heldKeys.add(voice)
   return () => {
     if (heldKeys.delete(voice)) voice.release()
-    const tail = patch.sample?.mode === 'one-shot' ? voice.length : patch.sample?.adsr.release ?? patch.release
+    const tail = patch.sample?.mode === 'one-shot' ? voice.length : patch.sample?.adsr?.release ?? patch.release ?? voice.length ?? 0
     if (!heldKeys.size) releaseAudio('preview', 1500 + tail * 1000)
   }
 }

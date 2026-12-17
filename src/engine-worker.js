@@ -52,7 +52,7 @@ self.onmessage = ({ ports: [port] }) => {
     try {
       if (data.composition) {
         const { song, trace, range } = data.composition
-        const result = trace ? await exportPlayed(trace, range) : await exportScore(song, range)
+        const result = trace ? await exportPlayed(trace, range, song) : await exportScore(song, range)
         port.postMessage({ result })
       } else if (data.song) {
         samples = samplePort(data.run)

@@ -3,7 +3,7 @@ import { Eraser, ListChecks, MousePointer2, Pencil, Plus, Trash2 } from 'lucide-
 import { ticksPerCycle as bar } from '../studio/time'
 import { instruments } from '../synthVoices'
 import { editNotes } from './phraseEdits'
-import { audition, Audition, Choice, Grid, NumberBox } from './EditorTools'
+import { audition, Audition, Choice, Grid, NumberBox, SampleSettings, voiceChoice } from './EditorTools'
 
 const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
 const label = n => names[n % 12] + (Math.floor(n / 12) - 1)
@@ -18,7 +18,7 @@ const hints = {
 }
 const percent = ticks => ticks / bar * 100 + '%'
 
-export default function PianoRoll({ project, voices: patches, phrase, clock, save, notify, selection = [], select }) {
+export default function PianoRoll({ audio, project, voices: patches, phrase, clock, save, notify, selection = [], select }) {
   const { start } = clock
   const { patterns, active } = project
   const { events, length } = phrase
@@ -38,9 +38,11 @@ export default function PianoRoll({ project, voices: patches, phrase, clock, sav
   const selected = selection.filter(i => events[i] && visible(events[i]))
   const first = events[selected[0]]
   const sound = first?.sound ?? voice
+  const sample = first ? first.sample : events.find(e=>e.sound===sound)?.sample ?? voiceChoice(audio,sound).sample
+  const choice = {sound,...(sample && {sample})}
   const others = patterns.filter(p => p.kind === 'notes' && p.id !== active)
   const ghosts = others.find(p => p.id === ghost)?.phrase.events ?? []
-  const voices = [...new Set([...instruments, ...patches.map(p => p.slug).filter(s => /^[a-z_]/.test(s) && s !== '_'),
+  const voices = [...new Set([...instruments, ...audio.names, ...patches.map(p => p.slug).filter(s => /^[a-z_]/.test(s) && s !== '_'),
     ...events.map(e => e.sound), voice])]
   const shown = draft?.events ?? events
   const at = shown[selected[0]]
@@ -87,7 +89,7 @@ export default function PianoRoll({ project, voices: patches, phrase, clock, sav
   }
   function draw(midi, tick) {
     if (tick >= length) return
-    const note = { tick, midi, duration: Math.min(step, length - tick), sound, velocity: 0.8 }
+    const note = { tick, midi, duration: Math.min(step, length - tick), ...choice, velocity: 0.8 }
     const next = apply({ type: 'draw', note, intervals: chords[chord] })
     if (next) {
       const added = next.events.slice(events.length)
@@ -96,7 +98,7 @@ export default function PianoRoll({ project, voices: patches, phrase, clock, sav
         // The inspector opens in the same frame and reduces usable height.
         requestAnimationFrame(() => center(Math.round((midi + added.at(-1).midi) / 2)))
       }
-      for (const event of added) audition(event, patches)
+      for (const event of added) audition(event, audio)
       scroll.current.focus({ preventScroll: true })
     }
   }
@@ -118,7 +120,7 @@ export default function PianoRoll({ project, voices: patches, phrase, clock, sav
     target.setPointerCapture(e.pointerId)
     drag.current = {
       id: e.pointerId, indexes, i, x: e.clientX, y: e.clientY, box, resize, phrase,
-      deselect: multi && selected.includes(i), release: audition(events[i], patches, true),
+      deselect: multi && selected.includes(i), release: audition(events[i], audio, true),
     }
   }
   function move(e) {
@@ -132,7 +134,7 @@ export default function PianoRoll({ project, voices: patches, phrase, clock, sav
     const next = editNotes(d.phrase, d.indexes, { type: d.resize ? 'resize' : 'move', ticks, semitones })
     if (next.events[d.i].midi !== (d.next ?? d.phrase).events[d.i].midi) {
       d.release()
-      d.release = audition(next.events[d.i], patches, true)
+      d.release = audition(next.events[d.i], audio, true)
     }
     d.next = next
     preview(next)
@@ -162,7 +164,7 @@ export default function PianoRoll({ project, voices: patches, phrase, clock, sav
       const next = apply({ type: ticks && e.shiftKey ? 'resize' : 'move', ticks, semitones })
       if (next) {
         const event = next.events[selected[0]]
-        audition(event, patches)
+        audition(event, audio)
         row(event.midi).scrollIntoView({ block: 'nearest', inline: 'nearest' })
       }
     } else return
@@ -202,7 +204,7 @@ export default function PianoRoll({ project, voices: patches, phrase, clock, sav
         if (tool === 'Erase') return apply({ type: 'erase' }, [i])
         if (tool === 'Select' || event.shiftKey) toggle(i)
         else select([i])
-        audition(e, patches)
+        audition(e, audio)
       }}>
       <span>{label(e.midi)}</span><i className="note-grip" title="Resize" />
     </button>)
@@ -218,8 +220,9 @@ export default function PianoRoll({ project, voices: patches, phrase, clock, sav
         return sample ? [slug, sample.name + ' · ' + slug] : slug
       })} change={s => {
         setVoice(s)
-        if (first) apply({ type: 'set', values: { sound: s } })
-        audition({ midi: first?.midi ?? 60, sound: s }, patches)
+        const next = voiceChoice(audio,s)
+        if (first) apply({type:'voice',values:next})
+        audition({ midi: first?.midi ?? 60, ...next }, audio)
       }} />
       <Choice label="Chord" value={chord} options={Object.keys(chords)} change={setChord} />
       <Choice label="Snap" value={steps} options={[4, 8, 16, 32, 64].map(n => [n, '1/' + n])} change={v => setSteps(+v)} />
@@ -235,7 +238,7 @@ export default function PianoRoll({ project, voices: patches, phrase, clock, sav
         const guide = scales[scale]?.includes((midi + 12 - root) % 12)
         return <div className={'key-row' + (black ? ' black' : '') + (guide ? ' guide' : '')} key={midi}>
           <Audition className={'pitch-key' + (midi % 12 ? '' : ' octave')} label={label(midi)}
-            patches={patches} event={{ midi, sound }}>{label(midi)}</Audition>
+            audio={audio} event={{ midi, ...choice }}>{label(midi)}</Audition>
           <div data-pitch={midi} className="pitch-lane" onClick={e => {
             if (tool !== 'Draw') return select([])
             const box = e.currentTarget.getBoundingClientRect()
@@ -249,6 +252,8 @@ export default function PianoRoll({ project, voices: patches, phrase, clock, sav
       <button title="Select this bar" onClick={selectBar}><ListChecks />All</button>
       {at ? <>
         <strong>{selected.length > 1 ? selected.length + ' notes' : label(at.midi)}</strong>
+        <SampleSettings key={selected[0]} event={at} audio={audio} change={sample=>
+          apply({type:'voice', values:{sound,...(sample && {sample})}})}/>
         <NumberBox label="MIDI" max={127} value={at.midi} change={v => {
           const next = apply({ type: 'move', semitones: v - first.midi })
           if (next) center(next.events[selected[0]].midi)

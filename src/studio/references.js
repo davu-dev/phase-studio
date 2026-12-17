@@ -1,3 +1,4 @@
+import { sampleContext } from '../visual/sample.js'
 import { checkLocks, checkPacks } from '../strudel/sampleRegistry.js'
 import { checkRegion } from '../sampler/regions.js'
 import { supportsSound } from '../synthVoices.js'
@@ -269,6 +270,13 @@ function inspectSong(song, newId) {
   }
   for (const sampler of song.instruments)
     checkSampler(sampler, recording(sampler), samplerSelector, recording)
+  if (song.sampleLocks || song.patterns.some(p=>p.phrase?.events.some(e=>e.sample))) {
+    const context = sampleContext(song)
+    for (const pattern of song.patterns) for (const e of pattern.phrase?.events ?? []) {
+      if (e.sample && !context.selected({...e.sample,s:e.sound,note:e.midi}))
+        throw Error('A visual pattern uses this sample. Keep the pins or change its voice first.')
+    }
+  }
   for (const asset of song.assets) {
     if (!/^[a-f0-9]{64}$/.test(asset.id)) throw Error('Invalid asset hash.')
     position(asset.frames, 'asset frames')
