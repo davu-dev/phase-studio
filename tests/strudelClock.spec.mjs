@@ -28,16 +28,24 @@ test('dynamic tempo and partial events share one clock', async ({ page, browser 
   expect(sends).toEqual([])
   await page.evaluate(() => engine.playSong(song))
   await expect.poll(() => sends).toEqual(['hit bd', 'hit bd'])
-  await page.evaluate(() => engine.seek(4320))
-  const [held] = await page.evaluate(async () => {
-    await new Promise((r) => setTimeout(r, 170))
-    const active = engine.getActiveEvents()
-    engine.stop()
-    return active
+  // Keep the seek and stop in the page. A slow round trip to the test
+  // runner can let the next legitimate snare pair enter the lookahead.
+  const held = await page.evaluate(async () => {
+    try {
+      await engine.seek(4320)
+      const deadline = performance.now() + 1000
+      while (performance.now() < deadline) {
+        const note = engine.getActiveEvents().find((e) => e.value.note === 'c4')
+        if (note) return note
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      throw Error('The held C4 did not become active after seeking.')
+    } finally {
+      engine.stop()
+    }
   })
   expect(held.elapsed).toEqual(2.125)
   expect(held.duration).toEqual(1.875)
-  await page.evaluate(() => engine.stop())
   await page.waitForTimeout(350)
   expect(sends).toEqual(['hit bd', 'hit bd'])
 })

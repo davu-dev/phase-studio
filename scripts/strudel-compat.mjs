@@ -61,7 +61,7 @@ async function run() {
   const titles = Object.values(regressions).flat()
   const grep = [...files.filter(file=>!file.endsWith('/samplePlayback.spec.mjs')).map(file=>file.split('/').pop()),...titles]
   const args = ['node_modules/@playwright/test/cli.js','test',...stems.map(s=>'tests/'+s+'.spec.mjs'),
-    '--workers=3','--reporter=json','--forbid-only','--grep',grep.map(literal).join('|')]
+    '--workers=2','--reporter=json','--forbid-only','--grep',grep.map(literal).join('|')]
   const result = spawnSync(process.execPath,args,{encoding:'utf8',maxBuffer:64*1024*1024})
   if (result.status!==0) {
     console.error(result.stderr)
