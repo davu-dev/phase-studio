@@ -52,6 +52,7 @@ export default function CaptureDialog({ song, trace, clipId, selection, close, s
       {!group ? <p>Play an audible pattern in this mode first, then open Capture selection again.</p> : <>
         <p>Copy played onsets from one pass into a muted {song.mode === 'live' ? 'pattern' : 'clip'}.
           Keeps pitch, sound, gain and timing rounded to ticks. Effects and mix stay with the original.</p>
+        {trace.converted && <p>Played seconds are mapped to {trace.bpm} BPM. Use Capture performance to keep the tempo history.</p>}
         <label>Played source
           <select className="capture-source" value={index} onChange={e => change(+e.target.value)}>
             {groups.map((g, i) => <option key={i} value={i}>{g.label}</option>)}

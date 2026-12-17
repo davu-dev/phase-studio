@@ -44,7 +44,7 @@ function add(song, payload) {
     if (payload.clip.assetId != null) {
       const required = ['id', 'trackId', 'assetId', 'start', 'length', 'offset']
       fields(payload.clip, [...required, 'clock', 'muted', 'region'], required)
-    } else fields(payload.clip, keys, keys)
+    } else fields(payload.clip, [...keys,'performance'], keys)
     song.clips = [...song.clips, payload.clip]
     return
   }

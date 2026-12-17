@@ -1,3 +1,7 @@
+import { joinClock } from './platform/tabClock.js'
+import { performancePlan, planRange, enterPerformance, collectPerformance } from './strudel/performance.js'
+import { timeAt, cpsAt } from './strudel/clock.js'
+import { commitWindow } from './strudel/hooks.js'
 import { localSelectors } from './strudel/profile.js'
 import { connect, startLanguage } from './strudel/evaluate.js'
 import { createSampleHost } from './platform/sampleSources.js'
@@ -24,6 +28,9 @@ function openProgram(signal, samples, profile) {
   }
   function request(data) { return session.request(data) }
   return {
+    generation:samples?.generation,
+    timing:timing=>request({timing}),
+    dispatch:commit=>session.port.postMessage({commit}),
     composition(input) {
       return request({ composition: input })
     },
@@ -114,6 +121,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
   const clips = new Map(song.clips?.map(clip => [clip.id, clip]))
   const assets = new Map(song.assets?.map(asset => [asset.id, asset]))
   const regions = new Map()
+  const captured = new Map()
   for (const track of channels) {
     const channel = context.createGain()
     channel.gain.value = levels[track.id] ?? mixLevel(track, channels) ?? 1
@@ -132,8 +140,26 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
       const cps = bpm / 240
       if (events.some(e => e.elapsed && 'samplePlan' in e)) pruneResumedSamples(events)
       for (const event of events) {
-        const { synth, channel } = tracks.get(event.trackId)
+        if (event.silent) continue
+        const { synth:instrument, channel } = tracks.get(event.trackId)
+        let synth = instrument
         const time = origin + event.start
+        if (event.captured) {
+          if (!captured.has(event.clipId)) {
+            const gain = context.createGain()
+            gain.connect(channel)
+            captured.set(event.clipId,{gain,synth:createSynth(context,gain,patches,media)})
+          }
+          const replay = captured.get(event.clipId)
+          if (event.volume != null) {
+            if (event.initial) replay.gain.gain.setValueAtTime(event.volume,time)
+            else replay.gain.gain.setTargetAtTime(event.volume,time,.008)
+            continue
+          }
+          if (event.sampleId && event.sample?.assetId !== event.sampleId)
+            throw Error('Captured sample unavailable. Restore the original pinned pack before replay.')
+          synth = replay.synth
+        }
         if (event.sourceFrame != null) {
           // If a tab wakes up mid-window, recover only missed entries.
           // A long region may already be sounding across many refills.
@@ -181,9 +207,12 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
             event.duration = event.samplePlan.length || event.samplePlan.remaining
             event.durationTicks = ticksAt(event.duration, bpm)
           }
-          const triggered = synth.trigger(event.value, onset, event.duration, cps, undefined,
+          const triggered = synth.trigger(event.value, onset, event.duration, event.cps ?? cps, undefined,
             event.gateLimit, event.elapsed, event.sample, event.samplePlan)
-          if (triggered && trace) trace.queue(event, onset, event.pass)
+          if (triggered && trace) {
+            event.played = true
+            trace.queue(event, onset, event.pass)
+          }
         } catch (cause) {
           throw Object.assign(new Error(`${file.name}: ${cause.message}`), { fileId: file.id })
         }
@@ -194,6 +223,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
       regions.clear()
       media.groups.clear()
       for (const { synth } of tracks.values()) synth.stop(synthRelease)
+      for (const { synth } of captured.values()) synth.stop(synthRelease)
       setTimeout(() => bus.disconnect(), Math.max(0, time - context.currentTime) * 1000 + 80)
     },
   }
@@ -209,15 +239,17 @@ let sounding, recording, stoppedTake
 const transitions = []
 
 function clockTick(session, now) {
-  return session.plan.tickAt(Math.floor(ticksAt(Math.max(0, now - session.origin), session.plan.bpm)))
+  const seconds = Math.max(0, now - session.origin)
+  return session.plan.tickAt(session.plan.dynamic ? seconds : Math.floor(ticksAt(seconds, session.plan.bpm)))
 }
 
-function enterSession(session, tick) {
+function enterSession(session, tick, now = session.origin) {
   const { song, plan, tracks } = session
   recording.start ??= tick
-  recording.bpm ??= plan.bpm
+  recording.bpm ??= plan.dynamic ? song.bpm : plan.bpm
+  if (plan.dynamic) enterPerformance(recording,session,now)
   recording.sampleMap ??= session.sampleMap
-  recording.changes.push({ tick, song, tracks })
+  recording.changes.push({ tick, song, tracks, ...(plan.dynamic && {seconds:now-recording.origin}) })
 }
 
 function collectPlayed(session, end) {
@@ -239,13 +271,14 @@ function advanceTrace() {
   while (transitions.length && transitions[0].origin <= now) {
     const next = transitions.shift()
     if (sounding) {
-      sounding.trace.advance(next.origin - 0.01, sounding.levels)
+      if (recording?.played) collectPerformance(recording,sounding,next.origin)
+      sounding.trace.advance(next.origin - (sounding.plan.dynamic ? 0 : .01), sounding.levels)
       if (recording?.changes.length) collectPlayed(sounding, next.plan.tickAt(0))
     }
     sounding = next
     const { song, plan, trace, options } = next
     lastTrace = {
-      trace, bpm: plan.bpm, patches: [...(song.patches ?? []), ...next.media.instruments.values()].map(({ slug }) => ({ slug })),
+      trace, ...(plan.dynamic && {tempoHistory:plan.tempoHistory,arrangeBpm:song.bpm}), bpm: plan.bpm, patches: [...(song.patches ?? []), ...next.media.instruments.values()].map(({ slug }) => ({ slug })),
       projectId: song.id, mode: song.mode, revision: song.revision,
       from: plan.tickAt(0), loop: song.mode === 'arrange' ? options.loop ?? song.loop : null,
     }
@@ -256,8 +289,9 @@ function advanceTrace() {
   }
   if (!sounding || !lastTrace) return
   const { trace, plan, levels } = sounding
+  if (recording?.played) collectPerformance(recording,sounding,now)
   trace.advance(Math.min(now, (transitions[0]?.origin ?? Infinity) - 0.01), levels)
-  const output = Math.min(plan.length, Math.floor(ticksAt(elapsed(sounding), plan.bpm)))
+  const output = plan.dynamic ? elapsed(sounding) : Math.min(plan.length, Math.floor(ticksAt(elapsed(sounding), plan.bpm)))
   lastTrace.pass = plan.passAt(output)
   lastTrace.end = plan.tickAt(output)
 }
@@ -268,7 +302,7 @@ export function beginPerformance() {
   // A queued handoff was scheduled before capture rules applied. Its
   // tracks or tempo may differ, so begin with the final incoming session.
   recording = { changes: [], trace: { events: [], pass: 0 }, waitFor: transitions.at(-1) }
-  if (sounding && !recording.waitFor) enterSession(sounding, clockTick(sounding, context.currentTime))
+  if (sounding && !recording.waitFor) enterSession(sounding, clockTick(sounding, context.currentTime), context.currentTime)
 }
 
 export function finishPerformance() {
@@ -278,13 +312,13 @@ export function finishPerformance() {
     return take
   }
   advanceTrace()
-  const { start, bpm, changes, trace } = recording
+  const { start, bpm, changes, trace, played } = recording
   const end = sounding && clockTick(sounding, context.currentTime)
   if (sounding && changes.length) collectPlayed(sounding, end)
   recording = undefined
   if (!(end > start)) return
   Object.assign(trace, { bpm, from: start, end, patches: lastTrace.patches })
-  return { start, end, bpm, changes, trace }
+  return { start, end, bpm, changes, trace, ...(played && {played}) }
 }
 
 function checkSession(song, bpm, sampleMap) {
@@ -297,7 +331,7 @@ function checkSession(song, bpm, sampleMap) {
   // no automation lane and must stay fixed throughout the performance.
   const instruments = s => (s.instruments ?? []).map(({name,...settings})=>settings)
   const changed = key => first && song[key] !== first[key] && JSON.stringify(song[key]) !== JSON.stringify(first[key])
-  if (song.mode !== 'live' || bpm < 30 || bpm > 320 || (tempo && bpm != null && tempo !== bpm) ||
+  if (song.mode !== 'live' || (song.profile !== 'strudel' && (bpm < 30 || bpm > 320 || (tempo && bpm != null && tempo !== bpm))) ||
       different('tracks') || different('patches') || different('patterns') ||
       (first && song.instruments !== first.instruments && JSON.stringify(instruments(song)) !== JSON.stringify(instruments(first))) ||
       changed('samplePacks') || changed('sampleLocks') ||
@@ -314,8 +348,24 @@ export function clearPerformanceTrace() {
 export function getPerformanceTrace(projectId) {
   advanceTrace()
   if (!lastTrace || lastTrace.projectId !== projectId) return
-  const { trace, ...meta } = lastTrace
-  return { ...meta, truncated: trace.truncated, events: trace.events() }
+  const { trace, tempoHistory, arrangeBpm, ...meta } = lastTrace
+  const events = trace.events()
+  if (tempoHistory) {
+    // The optional visual/code conversion has a fixed clock. Project both
+    // ends through elapsed seconds before those editors round to ticks.
+    const seconds = tick => timeAt(tick/ticksPerCycle,tempoHistory)
+    for (let i=0;i<events.length;i++) {
+      const e = events[i]
+      const start = seconds(e.tick)
+      const gate = e.durationTicks/ticksPerCycle/cpsAt(start,tempoHistory)
+      events[i] = {...e,tick:ticksAt(start,arrangeBpm),durationTicks:ticksAt(gate,arrangeBpm)}
+    }
+    meta.from = Math.floor(ticksAt(seconds(meta.from),arrangeBpm))
+    meta.end = Math.ceil(ticksAt(seconds(meta.end),arrangeBpm))
+    meta.bpm = arrangeBpm
+    meta.converted = true
+  }
+  return { ...meta, truncated: trace.truncated, events }
 }
 
 function enableAudio(signal) {
@@ -347,14 +397,38 @@ export function isPlaying() {
   return current !== null
 }
 
+// Phase exposes the replacement grid as soon as scheduling succeeds.
+// The Strudel readout follows the graph currently reaching the speakers.
+function displaySession() {
+  if (!current?.plan.dynamic) return current
+  advanceTrace()
+  return sounding ?? current
+}
+
 export function getTick() {
   // A seek retires the old graph before its replacement worker is ready.
   if (!current) return pending?.options.from ?? 0
-  return current.plan.tickAt(Math.floor(ticksAt(elapsed(current), current.plan.bpm)))
+  return clockTick(displaySession(), context.currentTime)
+}
+
+export function getLiveBpm() {
+  const session = displaySession()
+  if (session?.plan.dynamic) return session.plan.rateAt(elapsed(session))*240
+}
+
+export function pauseCheckpoint() {
+  const session = displaySession()
+  if (!session?.plan.dynamic) return
+  const {plan,inputs,until} = session
+  const seconds = plan.offset+elapsed(session)
+  return {seconds,bpm:plan.rateAt(elapsed(session))*240,inputs:{...inputs},committed:plan.offset+until}
 }
 
 export function getPosition() {
-  return current ? secondsAt(getTick(), current.plan.bpm) : 0
+  if (!current) return 0
+  const session = displaySession()
+  const tick = clockTick(session,context.currentTime)
+  return session.plan.dynamic ? session.plan.offset + elapsed(session) : secondsAt(tick,session.plan.bpm)
 }
 
 function activeDuration(event) {
@@ -364,8 +438,23 @@ function activeDuration(event) {
 
 export function getActiveEvents() {
   if (!current) return []
-  const now = context.currentTime - current.origin
-  return current.events.filter(e => e.start <= now && e.start + activeDuration(e) > now)
+  const session = displaySession()
+  const now = context.currentTime - session.origin
+  return session.events.filter(e => !e.silent && e.volume == null && e.start <= now && e.start + activeDuration(e) > now)
+}
+
+export function setLiveControls(values) {
+  if (!current?.plan.dynamic) throw Error('Start Strudel Live first.')
+  for (const [key,value] of Object.entries(values)) {
+    if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) || !Number.isFinite(value))
+      throw Error('Expected named numeric Live controls.')
+  }
+  const {inputs,inputHistory,plan} = current
+  if (inputHistory.length >= 65536) throw Error('More than 65,536 Live control changes.')
+  Object.assign(inputs,values)
+  const last = inputHistory.at(-1)
+  if (last?.start === plan.until) last.values = {...inputs}
+  else inputHistory.push({start:plan.until,values:{...inputs}})
 }
 
 export function setVolume(value) {
@@ -376,7 +465,7 @@ export function setVolume(value) {
 
 export function setMix(levels, tracks) {
   advanceTrace()
-  for (const session of [sounding, ...transitions]) {
+  for (const session of new Set([sounding, ...transitions, ...tails])) {
     if (!session) continue
     session.graph.mix(levels)
     const changed = session.song.tracks.some(t => session.levels[t.id] !== levels[t.id])
@@ -385,7 +474,8 @@ export function setMix(levels, tracks) {
     else session.tracks = session.tracks.map(t => Object.hasOwn(levels, t.id)
       ? { ...t, muted: false, solo: false, volume: levels[t.id] } : t)
     if (recording?.changes.length && session === sounding && (changed || tracks))
-      recording.changes.push({ tick: clockTick(session, context.currentTime), tracks: session.tracks })
+      recording.changes.push({ tick: clockTick(session, context.currentTime), tracks: session.tracks,
+        ...(recording.played && {seconds:context.currentTime-recording.origin}) })
   }
   if (pending) {
     Object.assign(pending.levels, levels)
@@ -435,6 +525,8 @@ export function stop() {
   pending?.control.abort()
   pending = null
   retire(current)
+  for (const old of tails) retire(old)
+  tails.clear()
   sounding = undefined
   transitions.length = 0
   current = null
@@ -448,11 +540,64 @@ export function stop() {
   }
 }
 
+const tails = new Set()
+
+function commitHooks(session, events) {
+  const { program, origin, control, until } = session
+  const now = context.currentTime
+  const ids = []
+  const run = session.hooks ??= { generation:program.generation, signal:control.signal }
+  run.send = e => {
+    const repeated = e.seconds < (session.options.checkpoint?.committed ?? 0) - 1e-9
+    ids.push([e.id, !repeated && e.start+origin >= now-.06 ? e.start : null])
+  }
+  commitWindow(run,{events:events.filter(e=>e.hook),start:0,end:until})
+  if (ids.length) program.dispatch({ids,now,origin})
+}
+
+function drainTails() {
+  for (const old of tails) {
+    if (context.currentTime >= old.cut+.025) old.control.abort()
+    if (context.currentTime > old.endTime) {
+      retire(old)
+      tails.delete(old)
+    }
+  }
+}
+
+async function refillClock(session) {
+  drainTails()
+  if (context.state === 'closed') throw Error('Audio clock disconnected. Press Play to restart.')
+  if (session.handoffUntil > context.currentTime) return
+  if (context.state !== 'running' || session.until > context.currentTime - session.origin + .21) return
+  session.sync?.check()
+  const lag = elapsed(session)-session.until
+  const seconds = Math.min(4, Math.max(.1, Math.ceil(lag*10)/10))
+  const events = await session.plan.next(seconds,session.sync?.state?.cps)
+  await session.media.preload(events)
+  if (session !== current) return
+  session.graph.schedule(events, session.origin, session.plan.bpm, session.trace)
+  session.events = session.events.filter(e=>e.start+activeDuration(e)>elapsed(session)).concat(events)
+  session.until = session.plan.until
+  commitHooks(session,events)
+}
+
 async function pump(session) {
   if (session.busy || current !== session) return
   advanceTrace()
   const { plan, program, origin, graph, media } = session
   const now = elapsed(session)
+  if (plan.dynamic) {
+    session.busy = true
+    try {
+      await refillClock(session)
+    } catch (error) {
+      if (session !== current) return
+      stop()
+      session.options.onError?.(error)
+    } finally { session.busy = false }
+    return
+  }
   const cursor = Math.floor(ticksAt(now, plan.bpm))
   if (cursor >= plan.length) {
     stop()
@@ -501,7 +646,7 @@ export async function seek(tick) {
   if (!source) throw Error('Start playback before seeking.')
   const { song, options, levels } = source
   stop()
-  return start(song, { ...options, from: tick, resume: true }, levels)
+  return start(song, { ...options, checkpoint:undefined, from: tick, resume: true }, levels)
 }
 
 // A slow pack load can move the handoff. Trim elapsed output from the
@@ -572,12 +717,13 @@ async function start(song, options, levels) {
     const program = openProgram(control.signal, samples, song.profile)
     const [, metadata] = await Promise.all([enableAudio(control.signal), program.compile(song)])
     control.signal.throwIfAborted()
+    const dynamic = song.profile === 'strudel' && song.mode === 'live'
     const { bpm } = metadata
     const sampleMap = samples.mapSignature()
     checkSession(song, bpm, sampleMap)
     const step = Math.ceil(ticksAt(1, bpm))
     const media = sampleLibrary(context, song, { ...options, signal: control.signal, samples })
-    const previous = options.from === undefined && current
+    const previous = options.from === undefined ? current : null
     const assets = new Map(song.assets?.map(asset => [asset.id, asset]))
     // A seek can start before the loop or in its middle. Preflight the
     // initial pass plus every later wrap, ignoring one-shot silence.
@@ -637,11 +783,45 @@ async function start(song, options, levels) {
     }
     // A late query must not move a stale tick forward in audio time. Retry
     // once with a wider lead, keeping the previous performance on failure.
-    const started = context.currentTime
-    let batch = entryPoint(0.06)
-    await prepare(batch)
+    const sync = dynamic && options.sync ? await joinClock(control.signal) : null
     control.signal.throwIfAborted()
-    if (previous && batch.time < context.currentTime + 0.035) {
+    const inputs = {...(previous?.inputs ?? options.checkpoint?.inputs)}
+    async function prepareClock() {
+      let replacement, time, rate=bpm
+      if (previous?.plan.dynamic) {
+        // Wait for pending message delivery before reading lastEnd. Reserve
+        // a short slice of the existing lead, never the full worker timeout.
+        while (previous.busy) {
+          await new Promise(resolve=>setTimeout(resolve,5))
+          control.signal.throwIfAborted()
+        }
+        previous.handoffUntil = Math.min(context.currentTime+.08,previous.origin+previous.until-.07)
+        const {plan,until,origin} = previous
+        const seconds = plan.offset + until
+        replacement = {history:plan.tempoHistory,seconds,cycle:plan.cycle}
+        time = origin + until
+        if (!metadata.tempoFileId && song.bpm === previous.song.bpm) rate=plan.rateAt(until)*240
+      } else if (sync?.state) {
+        const {cycle,cps,wall,seconds} = sync.state
+        const lead = Math.max(.15,(wall-Date.now())/1000)
+        const delta = (Date.now()-wall)/1000 + lead
+        time = context.currentTime+lead
+        replacement = {cycle:cycle+delta*cps,seconds:seconds+delta,history:[]}
+        rate = cps*240
+      }
+      const plan = await performancePlan(program,rate,{
+        from:replacement ? 0 : options.from, replacement, inputs, synced:!!sync,
+      })
+      const events = await plan.next(.2)
+      await media.preload(events)
+      prepared.push({events,until:plan.until})
+      return {plan,time}
+    }
+    const started = context.currentTime
+    let batch = dynamic ? await prepareClock() : entryPoint(0.06)
+    if (!dynamic) await prepare(batch)
+    control.signal.throwIfAborted()
+    if (!dynamic && previous && batch.time < context.currentTime + 0.035) {
       const retry = entryPoint(Math.min(0.35, context.currentTime - started + 0.06))
       if (preflight) {
         rebasePrepared(prepared, batch.plan, retry.plan, media, song.patches)
@@ -659,24 +839,48 @@ async function start(song, options, levels) {
     const channels = mixTracks(song)
     for (const track of channels) levels[track.id] ??= mixLevel(track, channels)
     graph = mixer(context, monitor, song, media, onWarning, levels)
-    if (previous && time < context.currentTime + 0.015)
+    if (time != null && time < context.currentTime + 0.015)
       throw Error('Update took too long. The previous performance is still playing.')
-    const origin = time ?? context.currentTime + 0.035
+    if (dynamic && previous && (previous !== current || previous.plan.dynamic && previous.origin + previous.until !== time))
+      throw Error('Update crossed the next scheduling window. The previous performance is still playing.')
+    const origin = time ?? context.currentTime + (dynamic ? .11 : .035)
     graph.schedule(events, origin, bpm, trace)
     control.signal.throwIfAborted()
-    if (previous && origin <= context.currentTime)
+    if (time != null && origin <= context.currentTime)
       throw Error('Update took too long. The previous performance is still playing.')
     advanceTrace()
     samples.commit()
-    retire(current, origin)
+    if (dynamic && previous?.plan.dynamic) {
+      // The old graph owns every onset up to lastEnd. Let held voices finish
+      // there, while only the new graph can issue a subsequent onset.
+      clearInterval(previous.timer)
+      previous.detach()
+      previous.cut = origin
+      previous.endTime = origin + 2
+      for (const e of previous.events) {
+        if (!e.played) continue
+        const start = e.start+previous.origin-origin
+        previous.endTime = Math.max(previous.endTime, origin+start+activeDuration(e)+2)
+        if (start+activeDuration(e)>0) events.push({...e,start,hook:false,carried:true})
+      }
+      tails.add(previous)
+    } else retire(current, origin)
     const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
     const session = {
       control, detach, program, graph, media, origin, plan, until, step, events, prepared, hasPacks, sampleMap,
-      song, options, levels, trace, tracks,
+      song, options, levels, trace, tracks, inputs, inputHistory:[],sync,
     }
     transitions.push(session)
     current = session
-    session.timer = setInterval(() => pump(session), 50)
+    if (sync && (previous || !sync.state)) {
+      sync.commit({wall:Date.now()+1000*(origin-context.currentTime),cycle:plan.tickAt(0)/ticksPerCycle,
+        seconds:plan.offset,cps:plan.rateAt(0)})
+    }
+    if (dynamic) {
+      metadata.bpm = plan.rateAt(0)*240
+      commitHooks(session,events)
+    }
+    session.timer = setInterval(() => pump(session), dynamic ? 20 : 50)
     return metadata
   } catch (error) {
     detach()
@@ -717,19 +921,19 @@ function encode(buffer, format, signal, progress) {
 // suspend/resume can render the same graph in a single pass.
 async function bounce(context, program, graph, media, plan, signal, progress) {
   const { bpm, length } = plan
-  const chunk = Math.ceil(bpm / 240 * 3) * ticksPerCycle
+  const chunk = plan.dynamic ? 3 : Math.ceil(bpm / 240 * 3) * ticksPerCycle
   const canPause = typeof context.suspend === 'function' && typeof context.resume === 'function'
   let rendering
   try {
-    for (let from = 0; from < length; from += chunk) {
+    for (let from = 0; plan.dynamic ? plan.batches.length : from < length; from += chunk) {
       signal.throwIfAborted()
-      const to = Math.min(from + chunk, length)
-      const events = await program.query(plan, from, to)
+      const to = plan.dynamic && plan.batches.length===1 ? length : Math.min(from + chunk, length)
+      const events = plan.dynamic ? plan.batches.shift() : await program.query(plan, from, to)
       await media.preload(events)
       signal.throwIfAborted()
       graph.schedule(events, 0, bpm)
       if (canPause || to === length) {
-        const pause = to < length ? context.suspend(secondsAt(to, bpm) - 0.1) : null
+        const pause = to < length ? context.suspend((plan.dynamic ? to : secondsAt(to, bpm)) - 0.1) : null
         if (rendering) await context.resume()
         else rendering = context.startRendering()
         if (pause) await Promise.race([pause, rendering])
@@ -762,9 +966,10 @@ export async function renderSong(song, {
   try {
     onProgress?.(0)
     const metadata = await program.compile(song)
-    const plan = renderPlan(song, metadata.bpm, range)
+    const plan = song.profile === 'strudel' && song.mode === 'live'
+      ? await planRange(program,song,metadata.bpm,range) : renderPlan(song, metadata.bpm, range)
     const { frames, seconds } = plan
-    onPlan?.({ ...metadata, frames, seconds })
+    onPlan?.({ ...metadata, frames, seconds, ...(plan.dynamic && {tempoHistory:plan.tempoHistory}) })
     signal.throwIfAborted()
     const offline = new OfflineAudioContext(2, frames, sampleRate)
     // Fade the last few samples to avoid clicks without adding a tail.

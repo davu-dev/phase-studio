@@ -215,7 +215,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
   const live = song.mode === 'live'
   const range = selected ? selection : renderRange(song, +cycles)
   const tempo = resolved?.bpm ?? bpm
-  const seconds = secondsAt(range.end - range.start, tempo)
+  const seconds = live && song.profile === 'strudel' && resolved ? resolved.seconds : secondsAt(range.end - range.start, tempo)
   const audible = audibleLayers(song, range, tempo)
   const size = seconds * (format === 'wav' ? sampleRate * 4 : 24000) / 1e6
   useEffect(() => () => controller.current?.abort(), [])
@@ -297,7 +297,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
             value={cycles}
             min="1"
             step="1"
-            onChange={(e) => setCycles(e.target.value)}
+            onChange={(e) => {setResolved(null);setCycles(e.target.value)}}
           />
         </div> : (
           <label className="dialog-line">
@@ -309,12 +309,14 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
             </select>
           </label>
         )}
-        <small>
+        {live && song.profile === 'strudel' ? <small>
+          {resolved ? seconds.toFixed(2)+' s · '+size.toFixed(2)+' MB' : 'Duration follows the tempo changes in your code and is calculated during export.'} Up to 10 minutes.
+        </small> : <small>
           About {seconds.toFixed(2)} s · {size.toFixed(2)} MB at {+tempo.toFixed(2)} BPM.
           {song.tempoSource === 'transport' ? ' Take tempo follows the transport.' :
             calculatedTempo(song, resolved?.tempoFileId) ? ' Calculated in code.' : ' Code can override tempo.'}
           {' '}Up to 10 minutes. Stereo buffer alone uses {(seconds * sampleRate * 8 / 1e6).toFixed(1)} MB.
-        </small>
+        </small>}
         {usesPacks(song) && <DependencyReport song={song}/>}
         {song.profile === 'strudel' ? <SetWarning song={song}/> : !!song.patterns.length && <p>Runs {live ? 'all project' : 'placed pattern'} code with current mix levels. Only export code you trust.</p>}
         {error && <p className="failure">{error}</p>}
@@ -546,20 +548,32 @@ function Recovery({ song, conflictSong, pendingSongs, store, recovery, retry, re
 function PerformanceReview({ dialog, close, createTake, discardTake, ...props }) {
   const { take } = dialog
   const versions = take.changes.filter(c => c.song).length
+  const fixed = take.played?.tempoHistory[0]?.cps * 240
+  const linkable = versions===1 && fixed>=30 && fixed<=320 && !take.played.requiresCapture &&
+    take.played.tempoHistory.length===1 && take.played.inputs.length===1
   const [converting, setConverting] = useState(false)
   const [error, fail] = useState('')
   if (converting) return <Composition {...props} dialog={{ trace: take.trace }} close={() => setConverting(false)} />
   return (
     <Modal title="Review performance" width={510} onClose={close}>
+      {take.played ? <>
+        <strong>{take.played.seconds.toFixed(2)} s · {versions} played {versions===1?'version':'versions'}</strong>
+        <p>Create a separate arrangement from the played events. It keeps performed timing, mix changes and resolved values. The original scripts stay available. Editing code won’t change these clips.</p>
+        <p>Replay uses Phase sounds and the initial patches. Pin samples before capture. External callbacks are excluded.</p>
+      </> : <>
       <strong>{((take.end - take.start) / 3840).toFixed(2)} bars · {+take.bpm.toFixed(2)} BPM ·
         {' '}{versions} played {versions === 1 ? 'version' : 'versions'}</strong>
       <p>Create a separate take project with editable clips. Mutes and solos snap to sixteenths.
         The original song and arrangement stay in place. Undo once in the take to clear the capture.</p>
       <p>Fader moves and applied numeric Sound Lab knobs are saved as points for future automation.
-        Playback uses the captured tempo, static levels and initial patches. Procedural patterns may play differently.</p>
+        Playback uses the captured tempo, static levels and initial patches. Procedural patterns may play differently.</p></>}
       {!take.trace.events.length && <p className="failure">No played onsets. Unmute a track and play a longer section.</p>}
       <small>This review stays in this tab until reload. Choose Review take to reopen it.</small>
-      {!!take.trace.events.length && <button className="secondary" onClick={() => setConverting(true)}>
+      {linkable && <button className="secondary" title="Rerun the original code. Random values may change."
+        onClick={()=>{try { createTake({...take,played:undefined,bpm:fixed}) } catch (e) { fail(e.message) }}}>
+        Link original patterns
+      </button>}
+      {!take.played && !!take.trace.events.length && <button className="secondary" onClick={() => setConverting(true)}>
         Convert played events
       </button>}
       {error && <p className="failure" role="alert">{error}</p>}
@@ -567,7 +581,7 @@ function PerformanceReview({ dialog, close, createTake, discardTake, ...props })
         <button className="secondary" onClick={discardTake}>Discard</button>
         <button disabled={!take.trace.events.length} className="primary" onClick={() => {
           try { createTake(take) } catch (e) { fail(e.message) }
-        }}>Create take project</button>
+        }}>{take.played ? 'Create captured phrase' : 'Create take project'}</button>
       </footer>
     </Modal>
   )
@@ -644,6 +658,7 @@ function Composition({ song, project, selection, close, dialog, readAsset, setDi
       {available ? <>
         <p>{dialog.trace ? 'Whole Live take' : 'Last playback · revision ' + trace.revision} ·
           Convert audible onsets only, rounded to ticks. This freezes procedural music without rerunning it.</p>
+        {trace.converted && <p>Played seconds are mapped to {trace.bpm} BPM. Use Capture performance to keep the tempo history.</p>}
         {trace.truncated && <p className="failure">Only the last 8,192 onsets remain.</p>}
         {!dialog.trace && <button className="secondary" disabled={!report && !error} onClick={() => convert(!played)}>
           {played ? 'Use current score' : 'Convert played events'}

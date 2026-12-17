@@ -1,5 +1,5 @@
 import { baseName, mixLevel, mixTracks, unique } from '../project.js'
-import { ticksPerBeat } from '../studio/time.js'
+import { ticksPerBeat, ticksAt } from '../studio/time.js'
 import { knobValues } from '../studio/references.js'
 
 const grid = ticksPerBeat / 4
@@ -8,10 +8,11 @@ const point = (tick, value) => ({ tick, value, curve: 'hold' })
 // The host supplies a detached copy of the first accepted song with fresh
 // IDs and empty arrangement. Sessions keep the same ordered tracks/patches.
 // Changes are audio-clock snapshots, never editor drafts or pending updates.
-export function recordPerformance({ start, end, base, bpm = base.bpm, newId }, changes) {
+export function recordPerformance({ start, end, base, bpm = base.bpm, newId, played }, changes) {
   const first = changes[0]?.song
   if (!first || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start)
     throw Error('Start a performance and let it play first.')
+  if (first.profile === 'strudel' && played) return playedClips({base,bpm,newId,played},changes)
   const edits = [], names = [...base.patterns], lanes = new Map(), playing = new Map()
   // Copied revisions can reorder competing tempo declarations. Keep the
   // resolved Live tempo in the transport without rewriting any source.
@@ -81,5 +82,37 @@ export function recordPerformance({ start, end, base, bpm = base.bpm, newId }, c
   }
   for (const lane of lanes.values())
     if (lane.points.length > 1) add({ lane: { ...lane, id: newId() } })
+  return edits
+}
+
+function playedClips({base,bpm,newId,played},changes) {
+  if (played.overflow) throw Error('Capture exceeded 65,536 played events. Record a shorter take.')
+  const edits = [{type:'tempo',targetId:base.id,payload:{bpm,tempoSource:'transport'}}]
+  const first = changes[0].song
+  for (const [index,pattern] of first.patterns.entries()) {
+    const events = played.events.filter(e=>e.fileId===pattern.id).map(({fileId,...e})=>e)
+    const mix = [], revisions = []
+    let previous = pattern.source
+    for (const {seconds,song,tracks} of changes) {
+      if (seconds >= played.seconds) break
+      const track = tracks.find(t=>t.id===pattern.homeTrackId)
+      const volume = mixLevel(track,mixTracks({...first,tracks}))
+      if (volume !== mix.at(-1)?.volume) mix.push({seconds,volume})
+      if (song) {
+        const source = song.patterns[index].source
+        revisions.push({seconds,revision:song.revision,...(source!=null && source!==previous && {source})})
+        previous = source
+      }
+    }
+    if (!events.length && revisions.every(row=>row.source==null)) continue
+    const {tempoHistory,inputs,seconds} = played
+    const performance = {version:1,seconds,tempoHistory,inputs,mix,events,revisions}
+    const target = base.patterns[index]
+    edits.push({type:'mix',targetId:target.homeTrackId,payload:{volume:1,muted:false,solo:false}})
+    edits.push({type:'add',targetId:base.id,payload:{clip:{
+      id:newId(),trackId:target.homeTrackId,patternId:target.id,clock:'local',
+      start:0,length:Math.ceil(ticksAt(seconds,bpm)),offset:0,muted:false,performance,
+    }}})
+  }
   return edits
 }

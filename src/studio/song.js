@@ -19,7 +19,8 @@ export function checkCodeLimits(sources) {
 }
 
 export function checkBackupLimits(song) {
-  checkCodeLimits(song.patterns.map(patternCode))
+  checkCodeLimits([...song.patterns.map(patternCode), ...song.clips.flatMap(c =>
+    c.performance?.revisions.flatMap(r=>r.source == null ? [] : [r.source]) ?? [])])
   const json = JSON.stringify({ type: 'phase-project', version: 2, project: song })
   const bytes = new TextEncoder().encode(json)
   if (bytes.byteLength > maxBackupBytes)
@@ -93,8 +94,9 @@ export function scoreInput({ profile, runtimePin, mode, bpm, tempoSource, patter
     patterns: patterns.map(({ id, name, kind, source, phrase, homeTrackId }) => ({
       id, name, kind, homeTrackId, ...(kind === 'code' ? { source } : { phrase }),
     })),
-    clips: mode === 'live' ? [] : clips.map(({ id, trackId, patternId, assetId, start, length, offset, clock, muted, region }) => ({
+    clips: mode === 'live' ? [] : clips.map(({ id, trackId, patternId, assetId, start, length, offset, clock, muted, region, performance }) => ({
       id, trackId, patternId, assetId, start, length, offset,
+      ...(performance && {performance}),
       ...(assetId && region && { region: {
         version: region.version, loop: region.loop,
         trimFrames: { start: region.trimFrames.start, end: region.trimFrames.end },

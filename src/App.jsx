@@ -92,7 +92,7 @@ import { applyBatch } from './studio/edits'
 import { checkBackupLimits, maxBackupBytes, maxCodeBytes, maxCodeFiles } from './studio/song'
 import { useStudio } from './studio/useStudio'
 import {
-  playSong, seek, getTick, isPlaying, stop, setMix, setVolume, getActiveEvents,
+  playSong, seek, getTick, pauseCheckpoint, isPlaying, stop, setMix, setVolume, getActiveEvents,
   clearPerformanceTrace, getPerformanceTrace, beginPerformance, finishPerformance,
 } from './engine'
 import { recoverAudio } from './liveAudio'
@@ -235,6 +235,7 @@ function StudioView({ initial, store }) {
     [expanded, setExpanded] = useState(false),
     [height, setHeight] = useState(Math.round(Math.min(295, innerHeight * 0.292)))
   const arrange = project.mode === 'arrange'
+  const [sync,setSync] = useState(false)
   const [recording, setRecording] = useState(false)
   const [reviewTake, setReviewTake] = useState(null)
   const [selectedItem, selectItem] = useState(null)
@@ -380,7 +381,7 @@ function StudioView({ initial, store }) {
   function toggleCapture() {
     if (reviewTake) return setDialog({ kind: 'performance', take: reviewTake })
     if (recording) return halt()
-    if (bpm < 30 || bpm > 320) return notify('Capture requires 30–320 BPM.')
+    if (project.profile !== 'strudel' && (bpm < 30 || bpm > 320)) return notify('Capture requires 30–320 BPM.')
     if (!playing && requestTrust(toggleCapture)) return
     beginPerformance()
     setRecording(true)
@@ -410,10 +411,11 @@ function StudioView({ initial, store }) {
   }
   function pause() {
     const tick = getTick()
+    const clock = pauseCheckpoint()
     halt()
     setPosition(tick)
     // Only edits made after Pause should invalidate the displayed tempo.
-    setPausedPerformance({ bpm, calculated: performance.calculated, key: signature(project, mediaRevision) })
+    setPausedPerformance({ bpm, ...clock, calculated: performance.calculated, key: signature(project, mediaRevision) })
   }
   async function locate(tick) {
     setPosition(tick)
@@ -468,7 +470,8 @@ function StudioView({ initial, store }) {
         sampleHost,
         readAsset: readMedia,
         from: playing ? undefined : position,
-        resume: paused,
+        resume: paused, sync,
+        checkpoint: paused && !sync && !arrange ? resolved : undefined,
         onEnd: resetPlayback,
         onError: (e) => {
           endCapture()
@@ -1302,6 +1305,8 @@ function StudioView({ initial, store }) {
               <PanelLeft />
             </IconButton>
             <Transport
+              strudel={!arrange && project.profile === 'strudel'}
+              pausedSeconds={resolved?.seconds}
               recording={recording} review={!!reviewTake} toggleCapture={toggleCapture}
               playing={playing}
               dirty={dirty}
@@ -1508,6 +1513,9 @@ function StudioView({ initial, store }) {
           </span>
         )}
         {project.profile === 'strudel' && <span className="runtime-label">Strudel</span>}
+        {project.profile === 'strudel' && !arrange && <label title="Share tempo and phase with other synced Phase tabs. Uses a shared tempo and ignores per-event tempo changes.">
+          <input type="checkbox" disabled={playing || pending} checked={sync} onChange={e=>setSync(e.target.checked)}/> Sync tabs
+        </label>}
         <div className="spacer" />
         {view === 'timeline' ? <span>{project.tracks.length} {project.tracks.length === 1 ? 'track' : 'tracks'} · {project.clips.length} {project.clips.length === 1 ? 'clip' : 'clips'}</span>
         : view === 'editor' && file?.kind ? <span>Visual · {file.kind}</span>

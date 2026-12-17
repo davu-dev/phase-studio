@@ -47,6 +47,9 @@ async function install(host) {
     mondo,
     dough,
   )
+  core.Pattern.prototype.speak = globalThis.speak = () => {
+    throw Error('System speech is unavailable. Use a Shabda speech sample for audio export.')
+  }
   // Normal dynamic imports resolve only against the bundled graph. Arbitrary
   // JavaScript still requires trust and can use browser networking.
   globalThis.__phaseImport = async (name) => {
@@ -199,9 +202,15 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
   const layers = [...owners.keys()]
   const solo = layers.filter((id) => id.length > 1 && id.startsWith('S'))
   const fallback = files.at(-1).id
-  function raw(begin, end) {
-    cursor = begin
-    const haps = pattern.queryArc(begin, end, { _cps: cps, cyclist: 'cyclist', propagateExceptions: true })
+  function setClock(cycle, speed, now) {
+    cursor = cycle
+    repl.scheduler.cps = speed
+    core.setClockTime(() => now)
+    core.setIsStarted(true)
+  }
+  function raw(begin, end, speed = cps, controls = {}, seconds = begin/speed, synced = false) {
+    setClock(begin, speed, seconds)
+    const haps = pattern.queryArc(begin, end, { ...controls, _cps: speed, cyclist: synced ? 'neocyclist' : 'cyclist', propagateExceptions: true })
     if (files.length === 1) return haps
     return haps.map((hap) => {
       const locations = sourceLocations(files, hap)
@@ -212,7 +221,7 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
     })
   }
   const language = {
-    raw,
+    raw, setClock,
     repl,
     layers: solo.length ? solo : layers,
     query({ start, end }) {

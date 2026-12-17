@@ -710,6 +710,20 @@
       "task": 17,
       "fixture": "language.json",
       "expected": "broken"
+    },
+    {
+      "id": "E3:clock-edit",
+      "family": "E3",
+      "task": 18,
+      "fixture": "clock.json",
+      "expected": "fiveMinutes"
+    },
+    {
+      "id": "E13:clock-range",
+      "family": "E13",
+      "task": 18,
+      "fixture": "clock.json",
+      "expected": "range"
     }
   ],
   "environments": {

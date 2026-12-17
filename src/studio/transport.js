@@ -12,7 +12,7 @@ export function songEnd(song) {
   return end
 }
 
-function checkRange(range) {
+export function checkRange(range) {
   if (!validTick(range.start) || !validTick(range.end) || range.end <= range.start)
     throw Error('Choose a positive range in whole ticks.')
 }
@@ -94,10 +94,14 @@ export function renderPlan(song, bpm, range = renderRange(song)) {
   checkRange(range)
   const plan = clock(song, bpm, range.start, range.end, null, range.start !== 0)
   const seconds = secondsAt(plan.length, bpm)
+  return { ...plan, ...renderLength(seconds) }
+}
+
+export function renderLength(seconds) {
   if (seconds > 600) throw Error('Reduce the range to render up to 10 minutes at a time.')
   const frames = Math.round(seconds * sampleRate)
   if (!frames) throw Error('Choose a longer range to render at least one sample.')
-  return { ...plan, frames, seconds }
+  return { frames, seconds }
 }
 
 export function scheduleWindow(plan, window, events) {

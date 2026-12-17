@@ -206,7 +206,8 @@ export async function exportScore(song, range) {
   for (const c of candidates) {
     if (c.start >= range.end || c.start + c.length <= range.start) continue
     const track = tracks.get(c.trackId)
-    const reason = c.assetId ? 'Recorded audio needs the project and media.' :
+    const reason = c.performance ? 'Timed performance requires audio export or the project backup.' :
+      c.assetId ? 'Recorded audio needs the project and media.' :
       c.muted || (track && mixLevel(track,channels) === 0) ? 'Muted or silent destination.' :
       reasons.get(c.patternId)
     if (reason) omissions.push({ clipId: c.id, fileId: c.patternId, reason })

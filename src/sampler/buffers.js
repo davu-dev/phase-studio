@@ -75,6 +75,7 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
   }
   async function preload(events) {
     for (const event of events) {
+      if (event.silent) continue
       const { value } = event
       if (event.sourceFrame != null) {
         await load(value.assetId)

@@ -18,9 +18,22 @@ Existing projects use **Phase**. To start a shared set, open **Import**, select 
 
 **Strudel** uses the [pinned language](https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224), including Mondo, xen, EDO, stepwise and Tidal with `await initTidal()`. Double quotes and backticks enter mini-notation. Single quotes are literal. Files share definitions, labels and transforms in order. Use `$:` for an anonymous layer or `lead:` for a named layer. An underscore at either end mutes a label. A name such as `Slead` solos it. Each update starts with a clean scope.
 
-Opening a set runs no code. **Play** and audio export run JavaScript in all files, including muted and unplaced files. The Strudel worker has a separate browser origin and can still use the network. Run only trusted code. Dynamic module imports support the bundled Strudel language libraries. This profile still uses Phase audio, sample packs and a single project tempo. Upstream sound engines, scheduled callbacks and interactive visuals are pending. Use **Project backup** to keep the source and runtime pin.
+Opening a set runs no code. **Play** and audio export run JavaScript in all files, including muted and unplaced files. The Strudel worker has a separate browser origin and can still use the network. Run only trusted code. Dynamic module imports support the bundled Strudel language libraries. This profile uses Phase audio and sample packs. Upstream sound engines and interactive visuals are pending. Use **Project backup** to keep the source and runtime pin.
 
 ### Mix files
+
+In **Strudel Live**, try this two-cycle phrase.
+
+```js
+setcpm(30)
+clock: cps("<0.5 1>")
+lead: note("c4").slow(2)
+beat: s("bd sd").onSchedule((hap, time, cps) => console.log(hap.value.s, time, cps), false)
+```
+
+The first cycle takes two seconds and the second takes one. The held note keeps its four-second gate. A two-cycle WAV ends at three seconds. **Update** replaces the next unscheduled window, keeping held voices. **Pause** keeps your position. **Stop** cancels queued audio and pending callbacks. The scheduler runs callbacks in the set worker when it commits live windows. With the default dominant callback, the corresponding Phase voice is suppressed. Audio export evaluates your set afresh without dispatching scheduler callbacks. Generic JavaScript in evaluation or pattern queries can still have side effects.
+
+Enable **Sync tabs** in the status bar before playing in each tab on the same site. Synced tabs use a shared tempo and phase, ignore event-level tempo changes and process onsets only. The browser must support SharedWorker. Stop all synced tabs to reset phase. A stopped clock or lost connection requires restarting playback.
 
 In **Phase Live**, each nonempty file runs as an independent part. All parts play together. Closing a tab leaves its part in the mix. **Mixer** controls level, mute and solo in playback and exports. The top volume control affects monitoring only. Muting a file still evaluates its code, so comment out unfinished expressions.
 
@@ -67,9 +80,11 @@ For a 16-bar variation, arrange the starter, select the lead and press R three t
 
 ## Capture a Live performance
 
-Choose **Capture** in Live to start playback and capture together, or press it during playback to start at the current position. If an update is already scheduled, capture starts when the new version sounds. This records changes without using a microphone. Use **Update** to apply pattern or synth knob edits. Only revisions that reach the audio clock enter the take. Mixer changes apply immediately. Keep the same tempo (30–320 BPM), tracks and sound list during a take. Finish capture before changing WAV instruments, pad settings, pins or sample maps.
+Choose **Capture** in Live to start playback and capture together, or press it during playback to start at the current position. If an update is already scheduled, capture starts when the new version sounds. This records changes without using a microphone. Use **Update** to apply pattern or synth knob edits. Only revisions that reach the audio clock enter the take. Mixer changes apply immediately. Keep the same tracks and sound list during a take. Phase also requires a fixed tempo of 30–320 BPM. Finish capture before changing WAV instruments, pad settings, pins or sample maps.
 
-**Finish** or **Stop** opens a review. Closing it leaves **Review take** available until reload. Create or discard the take before changing projects. **Create take project** opens a separate arrangement with copies of the played sources. Undo once to clear its placements and gestures. The take uses the tempo heard during capture. Its BPM field controls playback and export without rewriting copied code. The original project keeps its edits and existing arrangement. Pattern updates keep their scheduled ticks. Mutes, solos and silent levels snap to the Live sixteenth-note grid, even when you start capture between beats. Revised patterns use muted home channels and play through their original destinations. Offsets keep the Live phase. For Strudel takes with pattern edits, choose **Convert played events**. A take project cannot yet replay multiple revisions of a shared set. The take stores fader and applied numeric Sound Lab knob changes as points. Playback currently uses static track levels and initial patch settings.
+**Finish** or **Stop** opens a review. Closing it leaves **Review take** available until reload. Create or discard the take before changing projects. In **Strudel**, choose **Create captured phrase** for a separate arrangement. It preserves resolved notes, random outcomes, tempo and control history, revision boundaries and mixer changes in seconds. The clip boundary rounds up to a whole Arrange tick. The copied original files stay editable. Captured clips play from stored data even after reopening. For a fixed, single-version set, **Link original patterns** instead runs the source on the Arrange clock, so generated values may change. Use a project backup to keep the timing data. Pin external samples before capture. Replay uses initial patches and excludes callbacks, external device audio and later synth knob edits. Capture supports up to 65,536 played events within the normal project limits.
+
+In **Phase**, **Create take project** opens a separate arrangement with copies of the played sources. Undo once to clear its placements and gestures. The take uses the tempo heard during capture. Its BPM field controls playback and export without rewriting copied code. The original project keeps its edits and existing arrangement. Pattern updates keep their scheduled ticks. Mutes, solos and silent levels snap to the Live sixteenth-note grid, even when you start capture between beats. Revised patterns use muted home channels and play through their original destinations. Offsets keep the Live phase. The take stores fader and applied numeric Sound Lab knob changes as points. Playback currently uses static track levels and initial patch settings.
 
 Procedural source can vary on replay. In the review, **Convert played events** makes code from the audible onsets across all accepted versions of the take. The ordinary export dialog offers the most recent playback generation, one pass at a time. These explicit conversions keep the latest 8,192 onsets, round timing to ticks and skip unsupported pitches or selectors. They carry musical events, without effects or waveforms.
 

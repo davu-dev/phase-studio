@@ -1,3 +1,4 @@
+import { checkPlayed } from '../arrange/played.js'
 import { checkProfile } from '../strudel/profile.js'
 import { sampleContext } from '../visual/sample.js'
 import { checkLocks, checkPacks } from '../strudel/sampleRegistry.js'
@@ -241,6 +242,10 @@ function inspectSong(song, newId) {
     if ((clip.patternId != null) === (clip.assetId != null)) throw Error('Expected one clip source.')
     if (clip.patternId != null) link(clip, 'patternId', 'patterns')
     else link(clip, 'assetId', 'assets')
+    if ('performance' in clip) {
+      if (clip.patternId == null) throw Error('A captured performance needs a pattern.')
+      checkPlayed(clip.performance)
+    }
     position(clip.start, 'clip start')
     position(clip.length, 'clip length', 1)
     position(clip.offset, 'clip offset')

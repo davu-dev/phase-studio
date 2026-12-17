@@ -1,0 +1,10 @@
+{
+  "reference": "Pinned Cyclist 507c85a, 3,000 virtual 100 ms pulses. Edit at 120.37, lastEnd 80.25, replace sd with cp. SHA-256 over JSON of [whole.begin fraction, part.end fraction, target minus 0.11 rounded to eight places, cps, gate seconds, note or sound or tempo] and callback [sound, normalized target, cps]. Export via getExportCheckpoints at 44100 Hz.",
+  "fiveMinutes": {
+    "onsets": 1100,
+    "schedule": "7dd522bcc65458a319a4f5e850cf5b84e1b71e9a088c4e5f9ebc2e12ceb12d91",
+    "callbacks": 800,
+    "sends": "661ca65d915fa8c81c52d62f5fa34fc74d898496a2472eae8edad96cc7fbfd7d"
+  },
+  "range": {"frames":132300}
+}

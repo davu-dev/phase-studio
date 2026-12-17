@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { timeAt, cycleAt } from '../src/strudel/clock.js'
+import { commitWindow } from '../src/strudel/hooks.js'
+
+test('dynamic tempo and partial events share one clock', () => {
+  const tempoHistory = [
+    { cycle: 0, seconds: 0, cps: 0.5 },
+    { cycle: 1, seconds: 2, cps: 1 },
+  ]
+  assert.equal(timeAt(2, tempoHistory), 3)
+  assert.equal(cycleAt(2.5, tempoHistory), 1.5)
+  const speculative = { sends: [] }
+  const run = { generation: 1, send: (event) => speculative.sends.push(event.start) }
+  const events = [0, 0, 1, 2].map((start, i) => ({ generation: 1, id: String(i), start }))
+  const reference = { onsets: [0, 0, 1, 2] }
+  const committed = { onsets: speculative.sends }
+  commitWindow(run, { events, start: 0, end: 2, speculative: true })
+  assert.deepEqual(speculative.sends, [])
+  commitWindow(run, { events, start: 0, end: 2 })
+  commitWindow(run, { events, start: 1, end: 3 })
+  assert.deepEqual(committed.onsets, reference.onsets)
+})
+
+import { performanceProbe } from './compat/clock.mjs'
+import reference from './compat/clock.json' with { type: 'json' }
+
+test('the five-minute edit matches reference onsets, gates and callbacks', async () => {
+  assert.deepEqual(await performanceProbe(), reference.fiveMinutes)
+  const replay = await performanceProbe(true)
+  assert.equal(replay.callbacks, 0)
+  assert.equal(replay.schedule, reference.fiveMinutes.schedule)
+})
+
+import { startLanguage } from '../src/strudel/evaluate.js'
+import { runtimePin } from '../src/strudel/profile.js'
+
+async function open(t, source) {
+  const session = await startLanguage(new AbortController().signal)
+  t.after(() => session.close())
+  await session.request({
+    run: 23,
+    song: { profile: 'strudel', runtimePin, bpm: 120, mode: 'live', patterns: [{ id: 'file', kind: 'code', source }] },
+  })
+  return session
+}
+const reset = { cycle: 0, seconds: 0, cps: 0.5 }
+test('partial signals, dominant hooks and legacy clock arguments use the committed worker', async (t) => {
+  const session = await open(
+    t,
+    `const sends=[]
+const observe=(...args)=>sends.push([args[0].part.begin.toFraction(),...args.slice(1)])
+$: note("c4").onTrigger(observe)
+$: s("bd").onSchedule(observe,false).onSchedule(observe)
+$: s("sd").onSchedule(observe,false)
+$: sine._processParts().onSchedule(observe)
+$: sine.onSchedule(observe)
+$: s("hh").cpm(60)
+log: s("hh").filter(()=>getTime()===999).fmap(()=>({sends}))`,
+  )
+  const { events } = await session.request({ timing: { reset, seconds: 0.2, live: true } })
+  assert.deepEqual(
+    events.filter((e) => !e.silent).map((e) => e.value.s),
+    ['sd', 'hh'],
+  )
+  const commit = { ids: events.filter((e) => e.hook).map((e) => [e.id, e.seconds]), now: 0, origin: 0.11 }
+  const observe = async () =>
+    (await session.request({ arc: { start: 999, end: 1000 } })).events.find((e) => e[2].sends)[2].sends
+  assert.deepEqual(await observe(), [])
+  session.port.postMessage({ commit })
+  session.port.postMessage({ commit })
+  const sends = await observe()
+  assert.deepEqual(sends[0], ['0', 0, 0.5, 0.11])
+  assert.deepEqual(
+    sends.slice(4).map((s) => s[0]),
+    ['0', '1/40', '1/20', '3/40'],
+  )
+})
+
+test('dense arcs retain distinct rational onsets and reject true simultaneous overflow', async (t) => {
+  const session = await open(t, 's("bd").fast(3072)')
+  const { events } = await session.request({ timing: { reset, seconds: 2 } })
+  assert.equal(events.length, 3072)
+  assert.equal(new Set(events.map((e) => e.part[0])).size, 3072)
+  const crowded = await open(t, 'stack(...Array(2049).fill(s("bd")))')
+  await assert.rejects(crowded.request({ timing: { reset, seconds: 0.05 } }), /simultaneous/)
+})
+
+import { planRange } from '../src/strudel/performance.js'
+import { checkPlayed } from '../src/arrange/played.js'
+
+test('range scans inherit earlier tempo and trim only the output gate', async (t) => {
+  const session = await open(t, 'setCps(.5)\nclock: cps("<.5 1>")\nlead: note("c4").slow(2)')
+  const query = (timing) => session.request({ timing })
+  for (const [start, end, seconds] of [
+    [0.25, 1, 1.5],
+    [1, 2, 1],
+    [1.5, 2.5, 1.5],
+  ]) {
+    const plan = await planRange({ timing: query }, { mode: 'live' }, 120, { start: start * 3840, end: end * 3840 })
+    assert.equal(plan.frames, seconds * 44100)
+    const held = plan.batches.flat().find((e) => e.value.note === 'c4')
+    assert.equal(held.start, 0)
+    assert.equal(held.gate, 4)
+    assert.equal(held.duration, seconds)
+  }
+})
+
+test('import rejects invalid captured clocks and event data', () => {
+  const record = {
+    version: 1,
+    seconds: 2,
+    mix: [{ seconds: 0, volume: 0.5 }],
+    tempoHistory: [{ seconds: 0, cps: 0.5, cycle: 0 }],
+    events: [],
+    inputs: [],
+    revisions: [],
+  }
+  checkPlayed(record)
+  assert.throws(() => checkPlayed({ ...record, version: 2 }), /captured/)
+  assert.throws(() => checkPlayed({ ...record, events: [{ seconds: 3 }] }), /captured/)
+  assert.throws(() => checkPlayed({ ...record, tempoHistory: [{ seconds: 0, cps: 0, cycle: 0 }] }), /captured/)
+})

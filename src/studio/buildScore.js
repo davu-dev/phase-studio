@@ -1,3 +1,4 @@
+import { playedEvents } from '../arrange/played.js'
 import { addWindowEvent } from '../query-program.js'
 import { regionAt } from '../sampler/regions.js'
 import { sampleKey } from '../strudel/sampleRegistry.js'
@@ -17,8 +18,8 @@ function audioEvent(clip, asset, tick, bpm) {
 
 export async function buildScore(song, logTarget, samples, compileSources) {
   const live = song.mode === 'live'
-  const placed = live ? null : new Set(song.clips.map(c => c.patternId))
-  const patterns = song.patterns.filter(p => live || song.profile === 'strudel' || placed.has(p.id))
+  const placed = live ? null : new Set(song.clips.filter(c=>c.patternId && !c.performance).map(c => c.patternId))
+  const patterns = song.patterns.filter(p => live || (song.profile === 'strudel' && placed.size) || placed.has(p.id))
   const assets = new Map(song.assets?.map(a => [a.id, a]))
   const samplers = new Map()
   const slugs = [...(song.patchSlugs ?? song.patches?.map(p => p.slug) ?? [])]
@@ -56,7 +57,7 @@ export async function buildScore(song, logTarget, samples, compileSources) {
     if (!groups.size) return
     for (const clip of placements) {
       const end = clip.start + clip.length
-      if (clip.muted || clip.assetId != null || end > tick || end <= earliest) continue
+      if (clip.muted || clip.performance || clip.assetId != null || end > tick || end <= earliest) continue
       const origin = (clip.clock === 'song' ? 0 : clip.start) - clip.offset
       // Query each traversal independently. Computed group values can
       // change on a wrap, even with the same start tick and placement.
@@ -97,6 +98,10 @@ export async function buildScore(song, logTarget, samples, compileSources) {
         if (!entering && !range.resumeAudio) continue
         const event = audioEvent(clip, assets.get(clip.assetId), start, bpm)
         if (event) addWindowEvent(result, event)
+        continue
+      }
+      if (clip.performance) {
+        for (const e of playedEvents(clip,start,end,entering,bpm,samplers)) addWindowEvent(result,e)
         continue
       }
       if (!program) continue

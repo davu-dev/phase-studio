@@ -1,11 +1,11 @@
 import { addWindowEvent } from './query-program.js'
 import { buildScore } from './studio/buildScore.js'
 
-export function serve(port, { compileSources, compilePatterns, exportScore, exportPlayed }) {
+export function serve(port, { createClock, compileSources, compilePatterns, exportScore, exportPlayed }) {
   // Strudel publishes diagnostics by dispatching events on "document".
   // Supply just an event sink, with no browser DOM or main thread references.
   const logTarget = (globalThis.document = new EventTarget())
-  let program, samples, requestId = 0
+  let program, clock, samples, requestId = 0
   const waiting = new Map()
   function samplePort(run) {
     let closed = false
@@ -35,6 +35,10 @@ export function serve(port, { compileSources, compilePatterns, exportScore, expo
     return { registerSamples: request, resetLoadedSounds: () => request(null,null,true), finish }
   }
   port.onmessage = async ({ data }) => {
+    if (data.commit) {
+      clock?.dispatch(data.commit)
+      return
+    }
     if (data.sampleResponse) {
       const { id, run, error } = data.sampleResponse
       const slot = waiting.get(id)
@@ -53,7 +57,11 @@ export function serve(port, { compileSources, compilePatterns, exportScore, expo
         samples = samplePort(data.run)
         program = await buildScore(data.song, logTarget, samples, compileSources)
         await samples.finish()
+        if (program.language && data.song.mode === 'live')
+          clock = createClock(program.language, data.song, samples, data.run)
         port.postMessage({ result: { bpm: program.bpm, tempoFileId: program.tempoFileId, ...(program.language && { layers:program.language.layers }) } })
+      } else if (data.timing) {
+        port.postMessage({ result: clock.query(data.timing) })
       } else if (data.arc) {
         port.postMessage({ result:program.language.query(data.arc) })
       } else if (data.sampleNames) {

@@ -20,7 +20,7 @@ import {
   ListMusic,
   Infinity as Live,
 } from 'lucide-react'
-import { getAnalyser, getTick, getActiveEvents } from './engine'
+import { getAnalyser, getTick, getPosition, getLiveBpm, getActiveEvents } from './engine'
 import { secondsAt, ticksPerCycle, ticksPerBeat } from './studio/time'
 import { clamp, mixLevel } from './project'
 import { IconButton, Range, Select } from './ui'
@@ -142,7 +142,7 @@ function Visualizer({ playing, mode }) {
     </div>
   )
 }
-function Time({ playing, bpm, arrange, position, locate }) {
+function Time({ playing, bpm, arrange, position, locate, pausedSeconds }) {
   const [tick, set] = useState(position)
   useEffect(() => {
     if (!playing) return
@@ -150,7 +150,7 @@ function Time({ playing, bpm, arrange, position, locate }) {
     return () => clearInterval(timer)
   }, [playing])
   const cursor = playing ? tick : position
-  const pos = secondsAt(cursor, bpm)
+  const pos = playing ? getPosition() : pausedSeconds ?? secondsAt(cursor, bpm)
   const bar = Math.floor(cursor / ticksPerCycle) + 1
   const beat = Math.floor(cursor % ticksPerCycle / ticksPerBeat) + 1
   const two = t => String(Math.floor(t)).padStart(2, '0')
@@ -176,9 +176,15 @@ function Time({ playing, bpm, arrange, position, locate }) {
   )
 }
 export function Transport({
-  playing, pending, run, halt, bpm, setTempo, volume, setVolume, dirty,
-  pause, paused, arrange, position, locate, calculated, fixedTempo, switchMode, recording, review, toggleCapture,
+  playing, pending, run, halt, strudel, bpm, setTempo, volume, setVolume, dirty,
+  pause, paused, pausedSeconds, arrange, position, locate, calculated, fixedTempo, switchMode, recording, review, toggleCapture,
 }) {
+  const [liveBpm, setLiveBpm] = useState()
+  useEffect(() => {
+    if (!playing || !strudel) return
+    const timer = setInterval(()=>setLiveBpm(getLiveBpm()),50)
+    return () => clearInterval(timer)
+  },[playing,strudel])
   const previous = useRef(0.8)
   const [draft, setDraft] = useState(null)
   const commit = () => {
@@ -199,8 +205,8 @@ export function Transport({
         <kbd>⌘ ↵</kbd>
         {playing && dirty && <i className="dirty" />}
       </button>
-      {arrange && playing && (
-        <IconButton title="Pause" className="stop" onClick={pause}>
+      {(arrange || strudel && !recording) && playing && (
+        <IconButton title="Pause" className={arrange ? "stop" : "pause"} onClick={pause}>
           <Pause size={13} fill="currentColor" />
         </IconButton>
       )}
@@ -218,7 +224,7 @@ export function Transport({
           aria-label="Tempo"
           disabled={recording}
           onFocus={(e) => e.target.select()}
-          value={draft ?? +bpm.toFixed(2)}
+          value={draft ?? +(playing && strudel && liveBpm ? liveBpm : bpm).toFixed(2)}
           onBlur={commit}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -232,7 +238,7 @@ export function Transport({
         <span>BPM{fixedTempo && <small>Take</small>}{calculated && <small title="Calculated in code">Calculated</small>}</span>
       </label>
       <b className="divide" />
-      <Time playing={playing} bpm={bpm} arrange={arrange} position={position} locate={locate} />
+      <Time pausedSeconds={pausedSeconds} playing={playing} bpm={bpm} arrange={arrange} position={position} locate={locate} />
       <div className="spacer" />
       <div className="switcher playback-mode">
         <button className={arrange ? '' : 'active'} aria-pressed={!arrange}

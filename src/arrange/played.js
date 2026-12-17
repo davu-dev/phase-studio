@@ -1,0 +1,85 @@
+import { secondsAt, ticksAt } from '../studio/time.js'
+import { resolveVoice, soundKey } from '../synthVoices.js'
+
+// Captured clips refer to their original file for inspection. Their only
+// playback source is this versioned data, never the shared lexical scope.
+export function checkPlayed(record) {
+  const fail = () => {
+    throw Error('Invalid captured performance.')
+  }
+  if (record?.version !== 1 || !Number.isFinite(record.seconds) || record.seconds <= 0) fail()
+  for (const key of ['tempoHistory', 'inputs', 'events', 'mix', 'revisions']) {
+    const rows = record[key]
+    if (!Array.isArray(rows) || rows.length > 65536) fail()
+    let last = 0
+    for (const row of rows) {
+      if (!Number.isFinite(row?.seconds) || row.seconds < last || row.seconds > record.seconds) fail()
+      last = row.seconds
+      if (['events', 'tempoHistory'].includes(key) && (!Number.isFinite(row.cps) || row.cps <= 0)) fail()
+      if (key === 'tempoHistory' && !Number.isFinite(row.cycle)) fail()
+      if (key === 'inputs' && (!row.values || !Object.values(row.values).every(Number.isFinite))) fail()
+      if (
+        key === 'revisions' &&
+        (!Number.isSafeInteger(row.revision) || ('source' in row && typeof row.source !== 'string'))
+      )
+        fail()
+      if (key === 'mix' && (!Number.isFinite(row.volume) || row.volume < 0 || row.volume > 1)) fail()
+      if (key === 'events') {
+        if (
+          !Number.isFinite(row.duration) ||
+          row.duration < 0 ||
+          !row.value ||
+          Object.getPrototypeOf(row.value) !== Object.prototype
+        )
+          fail()
+        for (const key of ['elapsed', 'sampleGate']) {
+          if (key in row && (!Number.isFinite(row[key]) || row[key] < 0)) fail()
+        }
+        for (const span of [row.whole, row.part])
+          if (!Array.isArray(span) || span.length !== 2 || span.some((v) => typeof v !== 'string')) fail()
+      }
+    }
+  }
+  if (record.mix[0]?.seconds !== 0 || record.tempoHistory[0]?.seconds !== 0) fail()
+}
+
+export function* playedEvents(clip, start, end, entering, bpm, samplers) {
+  const { performance, patternId: fileId, trackId, id: clipId } = clip
+  const origin = (clip.clock === 'song' ? 0 : clip.start) - clip.offset
+  const from = secondsAt(start - origin, bpm)
+  const to = secondsAt(end - origin, bpm)
+  const common = { trackId, clipId, fileId, locations: [], captured: true }
+  if (entering) {
+    const initial = performance.mix.findLast((p) => p.seconds <= from)
+    yield { ...common, tick: start, durationTicks: 0, volume: initial.volume, initial: true, value: {} }
+  }
+  for (const point of performance.mix) {
+    if (point.seconds < from || point.seconds >= to || (entering && point.seconds === from)) continue
+    yield { ...common, tick: origin + ticksAt(point.seconds, bpm), durationTicks: 0, volume: point.volume, value: {} }
+  }
+  for (const row of performance.events) {
+    if (row.seconds >= to) break
+    const age = Math.max(0, from - row.seconds)
+    if (age) {
+      if (!entering) continue
+      const key = soundKey(row.value.s ?? row.value.sound)
+      if (!row.sampleId && !samplers.has(key) && (age >= row.duration || resolveVoice(row.value, key)?.drum)) continue
+    }
+    const tick = origin + ticksAt(row.seconds, bpm)
+    const { value, cps, layer, whole, part, elapsed, sampleGate, sampleId } = row
+    yield {
+      ...common,
+      value,
+      cps,
+      layer,
+      whole,
+      part,
+      elapsed,
+      sampleGate,
+      sampleId,
+      tick: age ? start : tick,
+      durationTicks: ticksAt(Math.max(0, row.duration - age), bpm),
+      ...(age && { elapsed: (row.elapsed ?? 0) + age, sampleGate: row.sampleGate ?? row.duration }),
+    }
+  }
+}
