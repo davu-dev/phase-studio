@@ -56,6 +56,10 @@ export function recordPerformance({ start, end, base, bpm = base.bpm, newId }, c
       let source = sources.get(p.id)
       if (song && (p.kind !== source.p.kind || p.source !== source.p.source ||
           JSON.stringify(p.phrase) !== JSON.stringify(source.p.phrase))) {
+        // Strudel evaluates the entire set in one scope. Appending a revision
+        // could replace labels or redeclare a helper used by earlier clips.
+        if (first.profile === 'strudel')
+          throw Error('Strudel takes with pattern revisions need separate scopes. Choose Convert played events to keep the played notes.')
         const name = unique(baseName(p.name).slice(0, 42) + ' r' + song.revision + '.strudel', names, true)
         const revision = { ...p, name, id: newId(), homeTrackId: newId() }
         names.push(revision)

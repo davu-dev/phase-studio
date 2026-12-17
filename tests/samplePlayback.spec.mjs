@@ -314,3 +314,37 @@ test('seek 6.25 ms after a short retrigger preserves the last 3.75 ms of the cho
   },{song:song(setup+'s("x").cut(0)'),range,setup})
   for (const duration of durations) expect(duration).toBeCloseTo(.00375,4)
 })
+
+test('Strudel local override wins on playback and bounce, Phase keeps pack priority', async ({page})=>{
+  const input=song("samples({gm_trumpet:{a4:'https://markers.test/one.wav'}})\nnote(69).s('gm_trumpet')")
+  const result=await page.evaluate(async input=>{
+    const {runtimePin}=await import('/src/strudel/profile.js')
+    const {newPatch}=await import('/src/synth.js')
+    const {playSong,stop,renderSong,getActiveEvents}=window.engine
+    const patch={...newPatch('My horn'),slug:'gm_trumpet',id:'custom'}
+    const phase={...input,patches:[patch]}
+    const strudel={...phase,profile:'strudel',runtimePin}
+    const opts={sampleHost:window.sampleHost}
+    const traces=[]
+    for (const set of [phase,strudel]) {
+      let packed
+      try {
+        await playSong(set,opts)
+        const deadline=performance.now()+1500
+        while (!getActiveEvents().length && performance.now()<deadline)
+          await new Promise(resolve=>setTimeout(resolve,20))
+        const [active]=getActiveEvents()
+        packed=Boolean(active.sample)
+      } finally {stop()}
+      const blob=await renderSong(set,opts)
+      const {decodeWav}=await import('/src/platform/media.js')
+      const {channelData:[left]}=decodeWav(new Uint8Array(await blob.arrayBuffer()))
+      traces.push({packed,pcm:[...left.slice(0,10000)]})
+    }
+    return traces
+  },input)
+  expect(result.map(t=>t.packed)).toEqual([true,false])
+  expect(frequency(result[0].pcm,44100,.1)).toBe(165)
+  expect(frequency(result[1].pcm,44100,.1)).not.toBe(165)
+  expect(result[1].pcm.some(x=>Math.abs(x)>.1)).toBe(true)
+})

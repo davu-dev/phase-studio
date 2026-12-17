@@ -175,3 +175,19 @@ test('a failed first query leaves the prior set active', async (t) => {
   await assert.rejects(runtime.query(arc), /bad mapping/)
   assert.deepEqual(await runtime.query(arc), last)
 })
+
+test('captured shared revisions cannot overwrite an earlier take layer', async () => {
+  const { createStrudelSet, copySong } = await import('../src/project.js')
+  const { recordPerformance } = await import('../src/arrange/performance.js')
+  const first = createStrudelSet('Take', [newFile('main.strudel', 'lead: note(60)')])
+  const second = applyBatch(first, {
+    projectId: first.id,
+    revision: 0,
+    edits: [{ type: 'code', targetId: first.patterns[0].id, payload: { source: 'lead: note(62)' } }],
+  })
+  const base = { ...copySong(first, uid), mode: 'arrange' }
+  const changes = [first, second].map((song, i) => ({ tick: i * 3840, song, tracks: song.tracks }))
+  const take = { start: 0, end: 7680, base, bpm: 120, newId: uid }
+  assert.throws(() => recordPerformance(take, changes), /Strudel.*revisions.*Convert played events/)
+  assert.ok(recordPerformance(take, changes.slice(0, 1)).some((e) => e.payload.clip))
+})

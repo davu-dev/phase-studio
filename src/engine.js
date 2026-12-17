@@ -1,3 +1,4 @@
+import { localSelectors } from './strudel/profile.js'
 import { connect, startLanguage } from './strudel/evaluate.js'
 import { createSampleHost } from './platform/sampleSources.js'
 import { sampleLibrary } from './sampler/buffers.js'
@@ -33,7 +34,10 @@ function openProgram(signal, samples, profile) {
       samples.verifyRegistry()
       // After the last awaited samples() call, tell the worker which
       // selectors can outlast their step. No URLs, grants or bytes cross.
-      if (samples.registry.size) session.port.postMessage({ sampleNames:[...samples.registry.keys()] })
+      if (samples.registry.size) {
+        const locals = localSelectors(song)
+        session.port.postMessage({ sampleNames:[...samples.registry.keys()].filter(name => !locals.has(name)) })
+      }
       return metadata
     },
     async query(plan, from, until, recover = false) {
@@ -155,11 +159,11 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
             if (loc.fileId && loc.fileId !== file.id) loc.code = files.get(loc.fileId)?.source
           }
         }
-        const sound = event.value.s
+        const sound = event.value.s ?? event.value.sound
         if (song.profile === 'strudel' && !event.sample && sound &&
             (!supportsSound(String(sound),patches,song.instruments) ||
              (soundKey(sound).startsWith('gm_') && !media.instruments.has(soundKey(sound)) &&
-              !patches.some(p=>p.slug===soundKey(sound))))) {
+              !patches?.some(p=>p.slug===soundKey(sound))))) {
           throw Object.assign(Error(file.name+': Unavailable Strudel sound “'+sound+'”. Load its samples first.'),{fileId:file.id})
         }
         if (!event.sample && onWarning && sound && !warned.has(sound) && !supportsSound(String(sound), patches, song.instruments)) {

@@ -157,10 +157,28 @@ const liveNotes = StateField.define({
 
 // Keep transport updates out of React and dispatch only when the sounding tokens change.
 function watchNotes(view, latest) {
+  // The parser measures raw UTF-16 source. CodeMirror stores one character
+  // per line break. Index CRLF pairs once per document, not once per note.
+  let raw
+  const breaks = []
+  function offset(index) {
+    let lo = 0, hi = breaks.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (breaks[mid] < index) lo = mid + 1
+      else hi = mid
+    }
+    return index - lo
+  }
   let frame,
     previous = ''
   const tick = () => {
     const { file, getActiveEvents } = latest.current
+    if (file.code !== raw) {
+      raw = file.code
+      breaks.length = 0
+      for (let i = raw.indexOf('\r\n'); i >= 0; i = raw.indexOf('\r\n', i + 2)) breaks.push(i)
+    }
     const ranges = new Map()
     for (const event of getActiveEvents()) {
       if (!Array.isArray(event.locations)) continue
@@ -172,9 +190,10 @@ function watchNotes(view, latest) {
           Number.isInteger(end) &&
           start >= 0 &&
           start < end &&
-          end <= view.state.doc.length
+          end <= raw.length
         ) {
-          ranges.set(start + '-' + end, [start, end])
+          const from = offset(start), to = offset(end)
+          if (from < to && to <= view.state.doc.length) ranges.set(from + '-' + to, [from, to])
         }
       }
     }

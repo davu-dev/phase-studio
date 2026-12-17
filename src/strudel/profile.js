@@ -9,8 +9,15 @@ export function checkProfile(profile, pin) {
 }
 
 const names = new Set(selectors)
+function projectSelectors(song) {
+  const locals = [...(song.patches ?? []), ...(song.instruments ?? []).flatMap((p) => [p, ...(p.zones ?? [])])]
+  return new Set(locals.map((p) => p.slug))
+}
+
+export function localSelectors(song) {
+  return song.profile === 'strudel' ? projectSelectors(song) : new Set()
+}
+
 export function conflicts(song) {
-  return [...song.patches, ...song.instruments.flatMap((p) => [p, ...(p.zones ?? [])])]
-    .filter((p) => names.has(p.slug))
-    .map((p) => p.slug)
+  return [...projectSelectors(song)].filter((name) => names.has(name))
 }

@@ -1,3 +1,4 @@
+import { localSelectors } from '../strudel/profile.js'
 import { modeledKit } from '../synthDrums.js'
 import { decodeWav, verifyWav } from '../platform/media.js'
 import { eventGain, soundKey, supportsSound } from '../synthVoices.js'
@@ -32,6 +33,7 @@ export async function loadBuffer(ctx, asset, readAsset, signal) {
 // events reached by the scheduler, including dynamically computed selectors.
 export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples }) {
   const assets = new Map(song.assets?.map(a => [a.id, a]))
+  const locals = localSelectors(song)
   const instruments = new Map(sampleSounds(song.instruments).map(p => [p.slug, p]))
   const buffers = new Map()
   const groups = new Map()
@@ -83,7 +85,9 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
       if (sound == null || Number(value.speed) === 0) continue
       const [selector, suffix] = String(sound).split(':')
       try {
-        if (samples && (samples.registry.size || value.bank)) {
+        // The Strudel runtime picker maps plain selectors to project
+        // patches and instruments. An explicit bank still names a pack.
+        if (samples && (value.bank || (samples.registry.size && !locals.has(soundKey(selector))))) {
           const hit = await samples.resolveSample(selector, value.bank, value.n ?? suffix, value)
           if (hit) {
             event.sample = hit

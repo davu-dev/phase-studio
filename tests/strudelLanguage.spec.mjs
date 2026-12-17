@@ -133,3 +133,25 @@ test('runtime switching and reopening preserve source and editor position', asyn
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.locator('.readiness')).toHaveText('Ready')
 })
+
+test('CRLF source highlights the exact note and remains verbatim', async ({ page }) => {
+  const source = '// first\r\n// next\r\nnote("a3")'
+  await openSet(page, source)
+  await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
+  await expect(page.locator('.cm-sounding').first()).toHaveText('a3', { timeout: 7000 })
+  await page.locator('.stop').click()
+  await page.getByTitle('Export', { exact: true }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: /Current file/ }).click()
+  const { readFile } = await import('node:fs/promises')
+  expect(await readFile(await (await download).path(), 'utf8')).toBe(source)
+})
+
+test('sound alias cannot silently substitute triangle for a missing voice', async ({ page }) => {
+  await openSet(page, "pure({note:60, sound:'missing_voice'})")
+  await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
+  await expect(page.locator('.readiness')).toHaveText('Pattern error')
+  await expect(page.getByText(/Unavailable Strudel sound.*missing_voice/).first()).toBeVisible()
+})
