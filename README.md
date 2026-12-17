@@ -4,7 +4,7 @@
 
 The hosted studio runs in the browser. Click **Play** to hear a four-bar instrumental arrangement of the drop from Porter Robinson’s “Language”. The five files separate the lead, piano, chords, bass and drums. At 128 BPM, four cycles export one 7.5-second phrase. Edit the melody, then press **⌘ Enter** to update. **⌘ .** stops the music.
 
-Projects stay in your browser. To move work from another browser or an earlier edition, choose **Export → Project backup** there, then **Import** the `.phase.json` file on GitHub Pages. Phase does not upload projects to GitHub.
+Projects stay in your browser. To move work to another copy of Phase, choose **Export → Project backup** in the original, then **Import** the `.phase.json` or `.phase.zip` in the destination. Phase does not upload projects to GitHub. Use a build with sampler support to open an audio project.
 
 On iPhone and iPad, open the studio in Safari and tap **Play** or a Sound Lab key. Phase requests media playback when the browser supports it. If the timer advances but you hear nothing, check the speaker icon in Phase, raise media volume during playback, and try switching off Silent Mode.
 
@@ -69,7 +69,7 @@ Use **Export → Export composition code** for Live cycles or a full arrangement
 
 Drums ring for their natural length unless a clip or the export range ends sooner. For a cut hit, the generated code sets an explicit gate to that boundary. Its written span can be longer than the original drum step. Phase lists and skips hits that need a gate shorter than 1 ms.
 
-Review omitted clips and required sound selectors before downloading. Open **New project → Import** and select the downloaded `.strudel` to play it. Custom sounds require matching patches. Use **Original files** for a ZIP or **Project backup** for the v2 song with mix, patches and gesture points.
+Review omitted clips and required sound selectors before downloading. Open **New project → Import** and select the downloaded `.strudel` to play it. Custom sounds require matching patches. Use **Original files** to keep the source or **Project backup** to keep the song with its mix, patches, sample edits, audio regions and gesture points.
 
 ## Draw notes and beats
 
@@ -89,13 +89,13 @@ In the local studio, try `note("[c4,e4,g4] ~ [d4 g4] c5").s("keys").gain(.6)` or
 
 - Use one expression, optionally labeled `$:`. Use `note` or pitched `n` with MIDI 0–127 or note names such as `c#4`. The default voice is `triangle`. Use `s` or `sound` for percussion or as a literal voice selector. Use lowercase names and underscores with optional digits after the first character, up to 96 characters. A single underscore is reserved. Drum names must start with a letter because a leading underscore can lengthen the preceding hit or rest.
 - Spaces divide a cycle equally. Use `~` for rests, `[...]` for subdivisions, commas for chords, `*N` for repetition and `@N` for integer weights. Put a positive integer immediately after `*` or `@` with no spaces or leading zeros. Repeat counts are limited to 1,024. Use `stack(...)` for simultaneous parts of the same kind. Use a literal `.gain()` or `.velocity()` from 0 to 1. Pitched gates support `.clip()` as a multiplier or `.dur()` / `.duration()` in cycles. Every gate must end within the phrase. Percussion retains its natural decay.
-- A phrase defaults to 3,840 ticks. A final `.slow(1920/3840)` sets a half-cycle phrase, which repeats every two beats. The generated text uses a separate weighted sequence for each event so chord tones can end independently. Use whole ticks, 1–245,760 ticks per phrase (64 bars), up to 1,024 events and 262,144 characters of input. The parser also bounds nesting and repeat expansion. Fractional ticks, indexed kits, explicit drum gates, mixed note/drum stacks, effects and arbitrary expressions stay in code. Standard playback density limits still apply.
+- A phrase defaults to 3,840 ticks. A final `.slow(1920/3840)` sets a half-cycle phrase, which repeats every two beats. The generated text uses a separate weighted sequence for each event so chord tones can end independently. Use whole ticks, 1–245,760 ticks per phrase (64 bars), up to 1,024 events and 262,144 characters of input. The parser also bounds nesting and repeat expansion. For pinned sample maps, literal bank and variant choices also work in the visual editors. Fractional ticks, explicit gates on modeled drums, mixed note/drum stacks, effects and arbitrary expressions stay in code. Standard playback density limits still apply.
 
 ## Capture what played
 
 Play a pattern, then choose **Capture selection** (scan icon) in the editor or timeline. Choose a played source, placement and loop pass. The dialog freezes the available window when it opens. Enter start and end ticks or use the range selected on the timeline. **Create muted copy** creates a new visual layer and, in Arrange, a clip at the selected start. Stop keeps the last performance available.
 
-Phase remembers the latest 8,192 audible track onsets in memory from the most recent successful Play, Update or seek. A failed compilation leaves the previous performance available. Project switches and reloads clear this history. Capture uses the recorded events without running the pattern again. It excludes muted channels and future scheduled notes. It copies onsets from the start up to but excluding the end, clips gates to the selection and rounds boundaries to whole ticks. Capture keeps pitch, sound and gain within the same visual limits. Instrument speed changes transpose the pitch. Gain includes velocity, amp, postgain and distortvol. Unsupported pitch or level modulation and sample variants are flagged. If a drum has an explicit `.clip`, `.dur` or `.duration` gate, **Capture selection** flags it and **Convert played events** lists and skips that hit. Keep the original code to retain those gates. Effects and mix stay with the source. It does not record audio.
+Phase remembers the latest 8,192 audible track onsets in memory from the most recent successful Play, Update or seek. A failed compilation leaves the previous performance available. Project switches and reloads clear this history. Capture uses the recorded events without running the pattern again. It excludes muted channels and future scheduled notes. It copies onsets from the start up to but excluding the end, clips gates to the selection and rounds boundaries to whole ticks. Capture keeps pitch, sound and gain within the same visual limits. Instrument speed changes transpose synthesized pitches. For samples, the editor keeps the playback speed and window controls. Gain includes velocity, amp, postgain and distortvol. Phase flags unsupported modulation and sample choices it cannot match to a pin. If a drum has an explicit `.clip`, `.dur` or `.duration` gate, **Capture selection** flags it and **Convert played events** lists and skips that hit. Keep the original code to retain those gates. Effects and mix stay with the source. It does not record audio.
 
 ## Design a sound
 
@@ -105,6 +105,44 @@ Phase remembers the latest 8,192 audible track onsets in memory from the most re
 4. **Add pattern** sends the patch into a playable Strudel phrase. You can also use **… → Insert .s() at cursor** or type the selector shown beside the name. Renaming the display name keeps the code name stable.
 5. Edits save directly into this project. Use **Update** to hear them in the running mix. **Export → Current sound** saves a portable Phase patch. Open another project, choose **Import**, and select the patch file. Colliding sound names get a suffix.
 
+## Play a recording
+
+1. Use a recording of one steady note. Open **Samples** and import the WAV. Phase accepts mono or stereo PCM (16 or 24 bit) and 32-bit float WAVs at 8–192 kHz, up to 64 MiB each.
+2. Select **Make instrument**, listen and check the suggested root note. For a hum at 220 Hz, use A3. Set the root manually for a noisy or unpitched source.
+3. Choose **Create instrument**. In Sound Lab, trim silence, set fades and try the keys. For a long note choose **Sustain** and set a loop inside the steady part of the recording. Use the crossfade to smooth the join. Edits preserve the original recording.
+4. Click **Add pattern** or use the displayed selector in Code. For an instrument named `amber_hum`, this plays the recorded pitch and the octave above.
+
+```js
+note("a3 a4").s("amber_hum")
+```
+
+For percussion, slice a recording into pads. To use a recording as a backing track, choose **Place in Arrange** or **Place at playhead** in Samples. Select its waveform to adjust the offset, length, fades and loop. Audio regions play in Arrange and appear in audio exports. Keep a project backup to move the recording with its edits.
+
+## Use Strudel samples
+
+Open **Samples → Packs** to load a folder, a sample manifest or a local sampler server. Enable **Use Strudel samples** to use the Strudel libraries for matching names such as `bd` and `piano`. This choice applies to the current project. With the libraries off, the modeled Phase drum banks `tr808` and `tr909` still work. Try the following with the defaults enabled.
+
+```js
+s("bd hh:0 sd hh:4").bank("RolandTR909")
+```
+
+You can also register a pack in the pattern. Use single quotes around URLs so the parser treats them as text. This example loads a break, splits it into four pieces and fits them to the tempo.
+
+```js
+samples('github:tidalcycles/dirt-samples')
+s("breaks165").chop(4).fit()
+```
+
+Run trusted code only. Check the address before choosing **Allow origin**. A host receives the URL, including any search terms or speech text. Review and revoke access in **Packs**. Opening a project leaves its code and network requests idle. Grants are local to the open project and excluded from backups.
+
+To edit a played part, pin its samples and use **Capture selection → Create muted copy**. Select a hit in Drums or a note in Piano Roll to change **Bank** or **Variant**, audition the result or expand **Sample controls**. **View Code** shows the generated phrase. A portable composition can include `samples()` setup for a reachable pack. Review the omissions and keep the project bundle for local recordings and exact sample versions.
+
+### Take your sounds with you
+
+1. Play the passages you plan to use. In **Samples → Packs**, open **Samples and rights**, review the selected variants and choose **Pin played samples**. Pinning keeps the recordings in this browser. New variants from random patterns or future edits may still need a connection. Choose **Refresh pins** to compare a changed source before replacing it.
+2. For original or unverified files, confirm permission to include them in downloads only when you have it. Choose **Export → Project backup**. Review the credits and external sources. A backup labeled *incomplete* has missing files, external dependencies or sample choices Phase cannot verify. For large packs, download every part and select all the parts together in **Import**.
+3. Restore the backup in a sampler-capable copy of Phase. Open **Samples → Packs** to check readiness or relink missing originals. You can play saved sounds offline once the studio and its audio modules are loaded. The studio currently needs access to its site or a local server to start. Keep the original source code if you want to change how the samples are selected.
+
 ## Save and export
 
 The development version autosaves to IndexedDB in the current browser profile at its local address. The first launch copies earlier local projects and leaves the old data untouched. While you type, **Draft saved** means Phase can reopen that text. Press **⌘ S** or choose **Save project** to commit it. Wait for **Saved in this browser** before closing the tab.
@@ -113,11 +151,13 @@ Open the project menu and choose **Previous versions** to restore one of the las
 
 If **Unsaved changes** appears, select it to export each pending project with its latest draft or retry a failed write. When another tab changed the same project, choose **Save as copy** to keep both versions. If storage could not open, the session is temporary. Export your edits before reloading. Clearing site data removes local projects. Keep backups before changing browsers, ports or computers.
 
-Code and patch imports are limited to 4,000,000 bytes per batch. ZIP archives also have a 4,000,000-byte limit on expanded code. After a code import, the project can contain up to 256 code files (including the blank starter file) and 4,000,000 UTF-8 bytes of code in total. A single project backup can use up to 32,000,000 bytes of JSON to allow for escaping, sounds and other settings. Both backup versions enforce the same code limits. You can still edit and export larger songs. If Phase warns that a backup cannot be imported whole, keep the backup and split the code into smaller projects for import.
+Projects and instruments can share an original WAV. If it goes missing, use **Relink WAV** to supply the exact original file. A renamed copy works. A different recording with the same name fails the checksum. If a complete backup fails, review any listed omissions and extract the files in a `.recovery.zip` manually.
+
+Code and patch imports are limited to 4,000,000 bytes per batch. ZIP archives also have a 4,000,000-byte limit on expanded code. After a code import, the project can contain up to 256 code files (including the blank starter file) and 4,000,000 UTF-8 bytes of code in total. An audio bundle uses up to 256 MiB expanded per part. A project can use up to 32,000,000 bytes of JSON to allow for escaping, sounds and other settings. The same code limits apply inside audio bundles. You can still edit and export larger songs. If Phase warns that a backup cannot be imported whole, keep the backup and split the code into smaller projects for import.
 
 | Export | Contents |
 | --- | --- |
-| Project backup | A .phase.json file with every pattern, patch, level, mute, solo, project tempo, clip, section and loop. Import restores it as a separate project. |
+| Project backup | A `.phase.json` song or a `.phase.zip` bundle with recordings and eligible pinned samples. Import restores a separate project. Check for external dependencies before moving it. |
 | Export composition code | Verified Strudel for one traversal, or an explicit conversion of played events. |
 | Current file / All code | A single code file or a ZIP of source files. Visual patterns export their generated Strudel and count toward the code import limits. Import accepts .strudel, .js, .mjs, .txt and code ZIPs. Code alone does not carry custom sounds. |
 | Current sound | One .patch.json synthesizer preset. |
@@ -127,9 +167,9 @@ A cycle is four beats. At 120 BPM, eight cycles make 16 seconds. In Live choose 
 
 ## Compatibility
 
-Phase uses Strudel's core, mini-notation, tonal and transpiler packages with a local Web Audio engine. The local synth, modeled percussion, built-in voices and Phase patches work without external samples. Some sounds and effects differ from the online REPL. External sample packs, MIDI routing, plug-in hosting and Vital preset files are outside this build. Unknown instruments use a fallback voice and raise a warning.
+Phase uses Strudel's core, mini-notation, tonal and transpiler packages with a local Web Audio engine. The local synth, modeled percussion, built-in voices and Phase patches work without external samples. Some sounds and effects differ from the online REPL. Sample formats available to external packs depend on the browser decoder. MIDI routing, plug-in hosting and Vital preset files are outside this build. An unavailable sample bank gives an error. Unknown Phase instruments can use a fallback voice with a warning.
 
-Only play or render code you trust. Strudel programs execute JavaScript inside a worker. Importing a project does not start playback.
+Only play or render code you trust. Strudel programs execute JavaScript inside a worker. The sample permission dialog controls the pack loader. JavaScript in a pattern can make its own network requests when you run it.
 
 ## Starter references
 
