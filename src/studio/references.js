@@ -1,3 +1,4 @@
+import { checkLocks, checkPacks } from '../strudel/sampleRegistry.js'
 import { checkRegion } from '../sampler/regions.js'
 import { supportsSound } from '../synthVoices.js'
 import { checkPhrase } from '../visual/code.js'
@@ -163,6 +164,8 @@ export function validateSong(song) {
 function inspectSong(song, newId) {
   if (song?.version !== 2) throw Error('Unsupported song version.')
   checkName(song.name)
+  if ('samplePacks' in song) checkPacks(song.samplePacks)
+  if ('sampleLocks' in song) checkLocks(song.sampleLocks)
   if (!['live', 'arrange'].includes(song.mode)) throw Error('Invalid mode.')
   checkTempo(song.bpm)
   if ('tempoSource' in song && song.tempoSource !== 'transport') throw Error('Invalid tempo source.')

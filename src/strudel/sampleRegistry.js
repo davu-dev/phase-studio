@@ -1,0 +1,114 @@
+// A descriptor owns URLs and pitch zones, never host handles or audio.
+const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+const string = value => typeof value === 'string' && value.length > 0 && value.length <= 4096 && !/[\x00-\x1f]/.test(value)
+const object = value => value && Object.getPrototypeOf(value) === Object.prototype
+const shape = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(k => Object.hasOwn(value,k))
+
+export const sampleKey = (name, bank) =>
+  String(bank && name ? bank + '_' + name : name).toLowerCase().replace(/\s+/g, '_')
+
+function midi(note) {
+  if (Number.isFinite(note)) return note
+  const match = /^([a-gA-G])([#bsf]*)(-?\d+)?$/.exec(note)
+  if (!match) throw Error('Invalid sample note ' + note)
+  const offset = [...match[2]].reduce((n, a) => n + ('#s'.includes(a) ? 1 : -1), 0)
+  return (Number(match[3] ?? 3) + 1) * 12 + 'c d ef g a b'.indexOf(match[1].toLowerCase()) + offset
+}
+const hz = n => 440 * 2 ** ((n-69)/12)
+
+export function sampleEntries(map, resolve, meta) {
+  if (!object(map)) throw Error('Expected a Strudel sample map.')
+  let count = 0
+  const entries = []
+  for (const [name, spec] of Object.entries(map)) {
+    if (name.startsWith('_')) continue
+    if (!string(name) || !name.trim() || name.length > 256) throw Error('Invalid sample name.')
+    const zones = []
+    const add = (value, note) => {
+      const paths = Array.isArray(value) ? value : [value]
+      const root = note == null ? 36 : midi(note)
+      count += paths.length
+      if (!paths.length || !paths.every(string) || !Number.isFinite(root) || Math.abs(root) > 256)
+        throw Error('Invalid sample map for ' + name)
+      if (count > 16384) throw Error('Sample map exceeds 16,384 paths.')
+      zones.push({ note, root, urls: paths.map(path => resolve(path, spec._base)) })
+    }
+    if (object(spec)) {
+      for (const [note, value] of Object.entries(spec)) if (!note.startsWith('_')) add(value, note)
+    } else add(spec)
+    if (!zones.length) throw Error('Missing sample zones for ' + name)
+    entries.push({ ...meta, name: sampleKey(name), zones })
+  }
+  if (!entries.length) throw Error('Sample map contains no sounds.')
+  return entries
+}
+
+export function aliasBanks(registry, map) {
+  if (!object(map)) throw Error('Invalid bank aliases.')
+  const lookup = new Map(Object.entries(map).map(([name,value]) => [sampleKey(name), [value].flat()]))
+  const aliases = []
+  for (const [name, entry] of registry) {
+    const [bank, sound] = name.split('_')
+    if (!sound) continue
+    for (const alias of lookup.get(bank) ?? []) {
+      if (!string(alias) || aliases.length >= 16384) throw Error('Invalid bank aliases.')
+      aliases.push({ ...entry, name: sampleKey(sound, alias) })
+    }
+  }
+  for (const entry of aliases) registry.set(entry.name, entry)
+}
+
+export function selectSample(entry, selector, bank, n, pitch = {}) {
+  const { freq, note } = typeof pitch === 'object' ? pitch : { note: pitch }
+  const target = typeof freq === 'number' ? 69 + 12*Math.log2(freq/440) : midi(note ?? 36)
+  if (!Number.isFinite(target) || Math.abs(target) > 256) throw Error('Invalid sample pitch.')
+  const nearest = entry.zones.reduce((a,b) => Math.abs(a.root-target) <= Math.abs(b.root-target) ? a : b)
+  const size = nearest.urls.length
+  const index = ((Number.isFinite(+n) ? Math.round(+n) : 0) % size + size) % size
+  return {
+    selector: sampleKey(selector), bank: bank ? sampleKey(bank) : '', index, rootHz: hz(nearest.root),
+    targetHz: hz(target), url: nearest.urls[index], sourceId: entry.sourceId, revision: entry.revision,
+    license: entry.license, attribution: entry.attribution,
+  }
+}
+
+export function checkPacks(packs) {
+  if (!shape(packs, ['version','defaults','sources','folders']) || packs.version !== 1 ||
+      typeof packs.defaults !== 'boolean' || !Array.isArray(packs.sources) || packs.sources.length > 64 ||
+      !packs.sources.every(string) || !Array.isArray(packs.folders) || packs.folders.length > 32)
+    throw Error('Invalid sample packs.')
+  for (const folder of packs.folders) {
+    if (!shape(folder,['id','name','map']) || !/^[a-f0-9-]{36}$/.test(folder.id) || !string(folder.name))
+      throw Error('Invalid sample folder.')
+    sampleEntries(folder.map, path => {
+      if (!path.startsWith('folder:' + folder.id + '/') || !/^folder:[\da-f-]+\/\d+$/.test(path))
+        throw Error('Invalid folder reference.')
+    })
+  }
+}
+
+export function checkLocks(locks) {
+  const fail = () => { throw Error('Invalid sample locks.') }
+  if (!shape(locks, ['version','sources','hits']) || locks.version !== 1 ||
+      !Array.isArray(locks.sources) || !Array.isArray(locks.hits) ||
+      locks.hits.length > 4096 || locks.sources.length > 256) fail()
+  const ids = new Map()
+  for (const source of locks.sources) {
+    if (!shape(source,['sourceId','revision','map','mapDigest']) || !string(source.sourceId) ||
+        !hash(source.revision) || !hash(source.mapDigest) || ids.has(source.sourceId) || !(object(source.map) || Array.isArray(source.map))) fail()
+    ids.set(source.sourceId,source.revision)
+  }
+  const digests = new Map()
+  for (const hit of locks.hits) {
+    if (!shape(hit,['selector','bank','index','rootHz','targetHz','url','sourceId','revision','license','attribution',
+        'digest','assetId','byteLength','sampleRate','frames','channels']) ||
+        ids.get(hit.sourceId) !== hit.revision || !hash(hit.revision) || !hash(hit.digest) || hit.digest !== hit.assetId ||
+        (digests.has(hit.url) && digests.get(hit.url) !== hit.digest) ||
+        ![hit.url,hit.selector,hit.attribution,hit.license].every(string) || !(hit.bank === '' || string(hit.bank)) ||
+        !Number.isSafeInteger(hit.index) || hit.index < 0 ||
+        ![hit.targetHz,hit.rootHz].every(v => Number.isFinite(v) && v > 0) ||
+        ![hit.byteLength,hit.sampleRate,hit.frames,hit.channels].every(v => Number.isSafeInteger(v) && v > 0) ||
+        hit.byteLength > 64*1024*1024 || hit.frames*hit.channels > 32*1024*1024) fail()
+    digests.set(hit.url,hit.digest)
+  }
+}

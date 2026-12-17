@@ -111,6 +111,10 @@ function apply(song, { type, targetId, payload }) {
     case 'add':
       if (project) return add(song, structuredClone(payload))
       break
+    case 'samplePacks':
+      if (!project) break
+      song.samplePacks = structuredClone(payload)
+      return
     case 'instrument':
       if (!instrument) break
       fields(payload, ['rootHz', 'fineCents', 'assetId', 'mode', 'trimFrames', 'loopFrames', 'crossfadeFrames',

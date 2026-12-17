@@ -27,12 +27,14 @@ function fileError(file, cause) {
   return Object.assign(new Error(`${file.name}: ${message}`), { fileId: file.id, line: line || undefined })
 }
 
-async function installScope() {
+async function installScope(host) {
   await core.evalScope(core, mini, tonal, {
     sliderWithID: (_id, initial) => initial,
-    samples() {
-      throw new Error('Remote samples are unavailable. Use a built-in sound or a Sound Lab patch.')
+    samples: (spec, base) => {
+      if (!host) throw Error('Samples need an explicit play or audio export with host permissions.')
+      return host.registerSamples(spec, base)
     },
+    resetLoadedSounds: () => host?.resetLoadedSounds(),
   })
   // A single-quoted JS string has no absolute source location. Reserve
   // highlights for transpiled mini notation (double quotes and backticks).
@@ -49,18 +51,18 @@ async function installScope() {
 
 // Raw text and generated visual expressions share one REPL and source order.
 // Keep the same per-file coordinate system for spans and diagnostics.
-export async function compileSources(patterns, bpm, logTarget, patchSlugs, live, tempoSource, oneShots) {
+export async function compileSources(patterns, bpm, logTarget, patchSlugs, live, tempoSource, oneShots, host) {
   const files = patterns.map(p => ({ id: p.id, name: p.name, code: patternCode(p) }))
   if (!live && !files.some(f => f.code.trim())) return null
-  return compilePatterns(files, bpm, logTarget, patchSlugs, tempoSource, oneShots)
+  return compilePatterns(files, bpm, logTarget, patchSlugs, tempoSource, oneShots, host)
 }
 
-export async function compilePatterns(files, bpm, logTarget, patchSlugs = [], tempoSource, oneShots) {
+export async function compilePatterns(files, bpm, logTarget, patchSlugs = [], tempoSource, oneShots, host) {
   const slugs = new Set(patchSlugs)
   if (!files.some((file) => file.code.trim())) {
     throw new Error('Add a Strudel pattern to a playing file first.')
   }
-  await installScope()
+  await installScope(host)
   let cursor = 0
   const repl = core.repl({ getTime: () => cursor / repl.scheduler.cps, transpiler })
   repl.setCps(bpm / 240)
@@ -115,6 +117,8 @@ export async function compilePatterns(files, bpm, logTarget, patchSlugs = [], te
       for (const hap of haps) {
         if (!hap.hasOnset() && !(resume && hap.whole && Number(hap.part.begin) === 0)) continue
         const held = hap.whole.begin < from
+        if (hap.context.onSchedule)
+          throw Error('External scheduling and system speech cannot be captured here. Use a Shabda speech sample for audio export.')
         hap.ensureObjectValue()
         if (held && (!resume || !canResume(hap.value, slugs))) continue
         if (hap.value.cps != null && Number(hap.value.cps) !== cps) {

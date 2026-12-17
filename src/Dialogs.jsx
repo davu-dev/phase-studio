@@ -132,7 +132,7 @@ function Reference({ close, insert, patches }) {
         <>
           <p>
             Click a sound to insert its <code>.s()</code> selector. The studio synthesizes these sounds
-            locally. External sample libraries and MIDI routing are unavailable.
+            locally. Open Samples → Packs to use Strudel defaults or connect a sample source.
           </p>
           <div className="sounds-list">
             {[...patches.map((s) => s.slug), ...builtInSounds].map((key) => (
@@ -196,7 +196,7 @@ function audibleLayers(song, range, bpm) {
   const tracks = mixTracks(song)
   return tracks.filter(t => destinations.has(t.id) && mixLevel(t, tracks) > 0).length
 }
-function AudioExport({ song, close, bpm, notify, selection, readAsset }) {
+function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHost, sampleStatus }) {
   const [omissions, showOmissions] = useState(null)
   const [format, setFormat] = useState('wav'),
     [cycles, setCycles] = useState(song.loopCycles ?? 8),
@@ -226,7 +226,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset }) {
     const warnings = new Set()
     try {
       const blob = await renderSong(song, {
-        range, format, readAsset,
+        range, format, readAsset, sampleHost,
         onWarning: (e) => warnings.add(e.message),
         onPlan: plan => {
           setResolved(plan)
@@ -309,6 +309,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset }) {
         </small>
         {!!song.patterns.length && <p>Runs {live ? 'all project' : 'placed pattern'} code with current mix levels. Only export code you trust.</p>}
         {error && <p className="failure">{error}</p>}
+        {busy && sampleStatus && <p role="status">{sampleStatus}</p>}
         {busy && <progress value={progress} max="1" />}
         <footer>
           <button type="button" className="secondary" onClick={cancel}>

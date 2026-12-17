@@ -10,15 +10,37 @@ self.onmessage = ({ ports: [port] }) => {
   // Strudel publishes diagnostics by dispatching events on "document".
   // Supply just an event sink, with no browser DOM or main thread references.
   const logTarget = (self.document = new EventTarget())
-  let program
+  let program, requestId = 0
+  const waiting = new Map()
+  function samplePort(run) {
+    function request(spec, base, reset = false) {
+      const id = ++requestId
+      return new Promise((resolve, reject) => {
+        if (waiting.size >= 16) throw Error('Too many concurrent sample registrations.')
+        if (JSON.stringify([spec,base]).length > 4_000_000) throw Error('Sample registration is too large.')
+        port.postMessage({ sampleRequest: { run, id, spec, base, reset } })
+        waiting.set(id, { run, resolve, reject })
+      })
+    }
+    return { registerSamples: request, resetLoadedSounds: () => request(null,null,true) }
+  }
   port.onmessage = async ({ data }) => {
+    if (data.sampleResponse) {
+      const { id, run, error } = data.sampleResponse
+      const slot = waiting.get(id)
+      if (slot?.run !== run) return
+      waiting.delete(id)
+      if (error) slot.reject(Error(error))
+      else slot.resolve()
+      return
+    }
     try {
       if (data.composition) {
         const { song, trace, range } = data.composition
         const result = trace ? await exportPlayed(trace, range) : await exportScore(song, range)
         port.postMessage({ result })
       } else if (data.song) {
-        program = await compileScore(data.song, logTarget)
+        program = await compileScore(data.song, logTarget, samplePort(data.run))
         port.postMessage({ result: { bpm: program.bpm, tempoFileId: program.tempoFileId } })
       } else if (data.windows) {
         // Batch rapid wraps in one trip with the same total density guard.

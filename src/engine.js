@@ -1,3 +1,4 @@
+import { createSampleHost } from './platform/sampleSources.js'
 import { sampleLibrary } from './sampler/buffers.js'
 import { createSynth, supportsSound } from './synth.js'
 import { regionAt, scheduleRegion } from './sampler/regions.js'
@@ -12,7 +13,7 @@ import { liveContext, releaseAudio, startTransport } from './liveAudio.js'
 // A program handles one request at a time. If user JavaScript stalls, kill
 // only that worker. A new edit never overwrites a working live program until
 // the first batch of replacement notes has compiled and scheduled.
-function openProgram(signal) {
+function openProgram(signal, samples) {
   signal.throwIfAborted()
   const worker = new Worker(new URL('./engine-worker.js', import.meta.url), { type: 'module' })
   const { port1: port, port2 } = new MessageChannel()
@@ -26,13 +27,16 @@ function openProgram(signal) {
   function request(data) {
     signal.throwIfAborted()
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(
-        () =>
-          finish(reject, new Error('Pattern timed out. Check for infinite loops or very dense sequences.')),
-        8000,
-      )
+      let remaining = 8000, started, timeout, waiting = 0, finished = false
+      function resume() {
+        started = performance.now()
+        timeout = setTimeout(() =>
+          finish(reject, new Error('Pattern timed out. Check for infinite loops or very dense sequences.')), remaining)
+      }
+      resume()
       const abort = () => finish(reject, signal.reason)
       function finish(done, value) {
+        finished = true
         signal.removeEventListener('abort', abort)
         clearTimeout(timeout)
         port.onmessage = worker.onerror = null
@@ -40,7 +44,27 @@ function openProgram(signal) {
       }
       signal.addEventListener('abort', abort, { once: true })
       worker.onerror = (e) => finish(reject, new Error(e.message || 'Unable to load the Strudel engine.'))
-      port.onmessage = ({ data }) => {
+      port.onmessage = async ({ data }) => {
+        if (data.sampleRequest) {
+          const {run, id, spec, base, reset} = data.sampleRequest
+          if (!samples || samples.generation !== run) return
+          // Count JavaScript time separately from permission, I/O and decode.
+          if (!waiting++) {
+            clearTimeout(timeout)
+            remaining -= performance.now() - started
+          }
+          let error
+          try {
+            if (reset) samples.resetLoadedSounds()
+            else await samples.registerSamples(spec, base)
+          } catch (cause) {
+            error = cause.message
+          }
+          if (finished || signal.aborted) return
+          if (!--waiting) resume()
+          port.postMessage({ sampleResponse: { run, id, error } })
+          return
+        }
         if (data.error != null) {
           finish(reject, Object.assign(new Error(data.error), { fileId: data.fileId, line: data.line }))
         } else {
@@ -55,8 +79,9 @@ function openProgram(signal) {
     composition(input) {
       return request({ composition: input })
     },
-    compile(song) {
-      return request({ song: scoreInput(song) })
+    async compile(song) {
+      await samples.setup()
+      return request({ song: scoreInput(song), run: samples.generation })
     },
     async query(plan, from, until, recover = false) {
       const windows = [...plan.windows(from, until)]
@@ -144,7 +169,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
         const file = files.get(event.fileId)
         event.code = file.source
         const sound = event.value.s
-        if (onWarning && sound && !warned.has(sound) && !supportsSound(String(sound), patches, song.instruments)) {
+        if (!event.sample && onWarning && sound && !warned.has(sound) && !supportsSound(String(sound), patches, song.instruments)) {
           warned.add(sound)
           const message = `${file.name}: Sound “${sound}” is missing. Using a fallback voice.`
           onWarning(Object.assign(new Error(message), { fileId: file.id }))
@@ -154,7 +179,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
         if (time < context.currentTime - 0.06) continue
         try {
           const onset = Math.max(time, context.currentTime)
-          const triggered = synth.trigger(event.value, onset, event.duration, cps, undefined, event.gateLimit, event.elapsed)
+          const triggered = synth.trigger(event.value, onset, event.duration, cps, undefined, event.gateLimit, event.elapsed, event.sample)
           if (triggered && trace) trace.queue(event, onset, event.pass)
         } catch (cause) {
           throw Object.assign(new Error(`${file.name}: ${cause.message}`), { fileId: file.id })
@@ -467,12 +492,13 @@ async function start(song, options, levels) {
   pending = { control, levels, song, options }
   let graph
   try {
-    const program = openProgram(control.signal)
+    const samples = (options.sampleHost ?? createSampleHost()).begin(song, { ...options, signal: control.signal })
+    const program = openProgram(control.signal, samples)
     const [, metadata] = await Promise.all([enableAudio(control.signal), program.compile(song)])
     control.signal.throwIfAborted()
     const { bpm } = metadata
     const step = Math.ceil(ticksAt(1, bpm))
-    const media = sampleLibrary(context, song, { ...options, signal: control.signal })
+    const media = sampleLibrary(context, song, { ...options, signal: control.signal, samples })
     const previous = options.from === undefined && current
     const assets = new Map(song.assets?.map(asset => [asset.id, asset]))
     // A seek can start before the loop or in its middle. Preflight the
@@ -522,6 +548,7 @@ async function start(song, options, levels) {
     if (previous && origin <= context.currentTime)
       throw Error('Update took too long. The previous performance is still playing.')
     advanceTrace()
+    samples.commit()
     retire(current, origin)
     const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
     const session = { control, detach, program, graph, media, origin, plan, until, step, events, song, options, levels, trace, tracks }
@@ -600,13 +627,15 @@ export async function renderSong(song, {
   range,
   format = 'wav',
   readAsset,
+  sampleHost = createSampleHost(),
   onProgress,
   onWarning,
   onPlan,
   signal = new AbortController().signal,
 } = {}) {
   if (!['wav', 'mp3'].includes(format)) throw new Error('Choose WAV or MP3.')
-  const program = openProgram(signal)
+  const samples = sampleHost.begin(song, { signal, readAsset })
+  const program = openProgram(signal, samples)
   let buffer
   try {
     onProgress?.(0)
@@ -621,7 +650,7 @@ export async function renderSong(song, {
     output.gain.setValueAtTime(1, Math.max(0, seconds - 0.005))
     output.gain.linearRampToValueAtTime(0, seconds)
     output.connect(offline.destination)
-    const media = sampleLibrary(offline, song, { readAsset, signal, onWarning })
+    const media = sampleLibrary(offline, song, { readAsset, signal, onWarning, samples })
     const graph = mixer(offline, output, song, media, onWarning)
     buffer = await bounce(offline, program, graph, media, plan, signal, p => onProgress?.(0.05 + 0.6 * p))
   } finally {
@@ -630,6 +659,8 @@ export async function renderSong(song, {
   signal.throwIfAborted()
   onProgress?.(0.65)
   const blob = await encode(buffer, format, signal, (p) => onProgress?.(0.65 + 0.35 * p))
+  signal.throwIfAborted()
+  samples.commit()
   onProgress?.(1)
   return blob
 }

@@ -13,7 +13,7 @@ function audioEvent(clip, asset, tick, bpm) {
   }
 }
 
-export async function compileScore(song, logTarget) {
+export async function compileScore(song, logTarget, samples) {
   const live = song.mode === 'live'
   const placed = live ? null : new Set(song.clips.map(c => c.patternId))
   const patterns = song.patterns.filter(p => live || placed.has(p.id))
@@ -29,7 +29,7 @@ export async function compileScore(song, logTarget) {
       oneShots.set(sound.slug, { seconds, rootHz: p.rootHz, fineCents: p.fineCents })
     }
   }
-  const program = await compileSources(patterns, song.bpm, logTarget, slugs, live, song.tempoSource, oneShots)
+  const program = await compileSources(patterns, song.bpm, logTarget, slugs, live, song.tempoSource, oneShots, samples)
   const bpm = program?.bpm ?? song.bpm
   const placements = live
     ? patterns.map(p => ({ patternId: p.id, trackId: p.homeTrackId, start: 0, length: Infinity, offset: 0 }))

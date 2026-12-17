@@ -1,5 +1,5 @@
 import { decodeWav, verifyWav } from '../platform/media.js'
-import { soundKey } from '../synthVoices.js'
+import { soundKey, supportsSound } from '../synthVoices.js'
 import { prepareSample } from './voice.js'
 import { sampleSounds } from './instrument.js'
 
@@ -28,7 +28,7 @@ export async function loadBuffer(ctx, asset, readAsset, signal) {
 
 // Scope decoded audio to the generation, share across tracks and load only
 // events reached by the scheduler, including dynamically computed selectors.
-export function sampleLibrary(ctx, song, { readAsset, signal, onWarning }) {
+export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples }) {
   const assets = new Map(song.assets?.map(a => [a.id, a]))
   const instruments = new Map(sampleSounds(song.instruments).map(p => [p.slug, p]))
   const buffers = new Map()
@@ -55,6 +55,7 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning }) {
     }
     return buffers.get(id)
   }
+  samples?.attach(ctx, reserve)
   async function preload(events) {
     for (const event of events) {
       const { value } = event
@@ -63,7 +64,25 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning }) {
         signal.throwIfAborted()
         continue
       }
-      const p = instruments.get(soundKey(value.s ?? value.sound))
+      const sound = value.s ?? value.sound
+      if (samples?.registry.size && sound != null) {
+        const [selector, suffix] = String(sound).split(':')
+        try {
+          const hit = await samples.resolveSample(selector, value.bank, value.n ?? suffix, value)
+          if (hit) {
+            event.sample = hit
+            buffers.set(hit.assetId, samples.buffers.get(hit.assetId))
+            continue
+          }
+          if (value.bank || !supportsSound(selector, song.patches, song.instruments))
+            throw Error('Sample is missing. Check the bank, name and pack in Samples → Packs.')
+        } catch (cause) {
+          signal.throwIfAborted()
+          const name = value.bank ? value.bank + '_' + selector : selector
+          throw Object.assign(Error(name + ': ' + cause.message), { fileId: event.fileId })
+        }
+      }
+      const p = instruments.get(soundKey(sound))
       if (!p || ready.has(p)) continue
       const buffer = await load(p.assetId)
       signal.throwIfAborted()

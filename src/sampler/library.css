@@ -112,3 +112,26 @@
   .app-header .brand { display: none }
   .app-header .modes { left: 43% }
 }
+
+.pack-form, .library-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+}
+.pack-form input { min-width: 0 }
+.pack-form button, .packs .dialog-line button { flex-shrink: 0 }
+.packs, .pack-url { overflow-wrap: anywhere }
+.packs { font-size: .875rem }
+.packs span { min-width: 0 }
+.packs .sample-toolbar { margin-top: 16px }
+.packs .sample-list { max-height: 33dvh }
+.packs summary { cursor: pointer; font-family: monospace; color: var(--gold) }
+.packs details[open] summary { margin-bottom: 8px }
+.packs small { min-width: 0 }
+.packs .sample-summary { margin-top: 6px }
+.packs .sample-summary button { flex: none }
+@media(max-width: 420px) {
+  .pack-form { flex-wrap: wrap }
+  .packs .sample-toolbar { display: grid }
+}

@@ -1,3 +1,4 @@
+import Packs from './Packs'
 import React, { useEffect, useRef, useState } from 'react'
 import { AudioLines, Link, Play, Search, Square, Tags, Trash2, Upload } from 'lucide-react'
 import { IconButton, Modal } from '../ui'
@@ -43,7 +44,8 @@ function Recording({ asset, ready, playing, toggle, relink, edit, actions }) {
   )
 }
 
-export default function Library({ song, readAsset, load, update, close, prefs, actions }) {
+export default function Library({ song, readAsset, load, update, close, prefs, actions, sampleHost, sampleStatus }) {
+  const [packs, showPacks] = useState(false)
   const [query, search] = useState('')
   const [status, setStatus] = useState(new Map())
   const [busy, setBusy] = useState(false)
@@ -133,6 +135,11 @@ export default function Library({ song, readAsset, load, update, close, prefs, a
   }
   return (
     <Modal title="Sample library" width={610} onClose={close}>
+      <div className="library-tabs">
+        <button className={packs ? 'secondary':'primary'} onClick={()=>showPacks(false)}>Recordings</button>
+        <button className={packs ? 'primary':'secondary'} disabled={busy} onClick={()=>{ preview.current?.abort(); showPacks(true) }}>Packs</button>
+      </div>
+      {packs ? <Packs song={song} sampleHost={sampleHost} readAsset={readAsset} prefs={prefs} status={sampleStatus} update={update} /> : <>
       <div className="sample-toolbar">
         <label className="sample-search"><Search size={17} />
           <input type="search" aria-label="Search samples" placeholder="Name or tag" value={query}
@@ -157,6 +164,7 @@ export default function Library({ song, readAsset, load, update, close, prefs, a
       </div>}
       {!!song.assets.length && <small>{song.assets.length} {song.assets.length === 1 ? 'sample' : 'samples'} ·
         {' '}{(total / 1048576).toFixed(2)} MiB · Original WAVs included in project backups</small>}
+    </>}
     </Modal>
   )
 }

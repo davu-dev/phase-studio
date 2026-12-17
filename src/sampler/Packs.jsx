@@ -1,0 +1,169 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { FolderOpen, Globe, Play, Search, Square, Trash2 } from 'lucide-react'
+import { createSampleHost, sampleFolder, sampleURL, previewPack } from '../platform/sampleSources'
+import { Modal, IconButton } from '../ui'
+
+const empty = {version:1, defaults:false, sources:[], folders:[]}
+
+function Permission({ request }) {
+  const { origin, url, answer } = request
+  const speech = url.startsWith('https://shabda.ndre.gr/speech/')
+  return <Modal title="Sample permission" onClose={() => answer(false)}>
+    <p>Allow sample requests to <strong>{origin}</strong> while this project is open?</p>
+    <p className="pack-url">{url}</p>
+    <small>The host sees your IP address, the full URL and any words in it. Requests omit cookies and the referring page.
+      Permissions stay on this device. Revoke access under Samples → Packs.</small>
+    {speech && <p>Shabda may send these words to Google Cloud for speech synthesis.</p>}
+    <footer>
+      <button className="secondary" onClick={() => answer(false)}>Deny</button>
+      <button className="primary" onClick={() => answer(true)}>Allow origin</button>
+    </footer>
+  </Modal>
+}
+
+export function useSampleHost(id) {
+  const [queue, setQueue] = useState([])
+  const [status, setStatus] = useState('')
+  const host = useMemo(() => createSampleHost({
+    ask: ({ origin, url, signal }) => new Promise(resolve => {
+      const abort = () => answer(false)
+      const answer = value => {
+        signal.removeEventListener('abort',abort)
+        setQueue(q => q.filter(row => row.answer !== answer))
+        resolve(value)
+      }
+      signal.addEventListener('abort',abort,{ once:true })
+      setQueue(q => [...q,{ origin, url, answer }])
+    }),
+    progress: setStatus,
+  }), [id])
+  return { host, status, permission: queue[0] && <Permission request={queue[0]} /> }
+}
+
+export default function Packs({ song, sampleHost: host, readAsset, prefs, update, status }) {
+  const packs = song.samplePacks ?? empty
+  const [url, setUrl] = useState('')
+  const [query, search] = useState('')
+  const [error, fail] = useState('')
+  const [busy, setBusy] = useState('')
+  const [limit, show] = useState(40)
+  const [origins, review] = useState(host.origins)
+  const pending = useRef()
+  const input = useRef()
+  const list = host.list().filter(entry => entry.name.includes(query.trim().toLowerCase()))
+  const count = host.stats()
+  useEffect(() => {
+    function stop() { pending.current?.abort() }
+    window.addEventListener('pagehide',stop)
+    return () => {
+      window.removeEventListener('pagehide',stop)
+      stop()
+    }
+  }, [])
+  async function run(label, task) {
+    const control = new AbortController()
+    pending.current?.abort()
+    pending.current = control
+    setBusy(label)
+    fail('')
+    try {
+      await task(control.signal)
+    } catch (cause) {
+      if (!control.signal.aborted) fail(cause.message)
+    } finally {
+      if (pending.current === control) {
+        setBusy('')
+        review(host.origins())
+      }
+    }
+  }
+  function load(changes, handles) {
+    run('Loading sample maps', async signal => {
+      const next = {...packs, ...changes}
+      for (const spec of next.sources) sampleURL(spec)
+      const stage = host.begin({...song, samplePacks:next},{signal, readAsset})
+      await stage.setup()
+      signal.throwIfAborted()
+      if (changes) update(undefined,[{type:'samplePacks',targetId:song.id,payload:next}])
+      if (handles) host.remember(handles)
+      stage.commit()
+      setUrl('')
+      search('')
+    })
+  }
+  function choose(files) {
+    try {
+      const {folder,handles} = sampleFolder(files)
+      load({folders:[...packs.folders.filter(f => f.name !== folder.name),folder]},handles)
+    } catch (cause) { fail(cause.message) }
+  }
+  return <div className="packs">
+    <label className="dialog-line">
+      <span>Strudel defaults and drum machines<small>Use pack sounds for matching names, including bd and piano.</small></span>
+      <input type="checkbox" checked={packs.defaults} disabled={!!busy}
+        onChange={e=>load({defaults:e.currentTarget.checked})} />
+    </label>
+    <form className="pack-form" onSubmit={e => {
+      e.preventDefault()
+      load({sources:[...new Set([...packs.sources,url.trim()])]})
+    }}>
+      <input value={url} aria-label="Sample source" onChange={e=>setUrl(e.target.value)}
+        placeholder="Manifest URL or github:owner/repo" disabled={!!busy}/>
+      <button className="primary" disabled={!!busy || !url.trim()}><Globe />Load</button>
+    </form>
+    <small>Try local: for the sampler server or shabda/speech:the_drum for speech. Play code containing samples() to see its sounds here.</small>
+    <div className="pack-form">
+      <input type="file" hidden multiple webkitdirectory="" ref={input} onChange={e=>{
+        if (e.target.files.length) choose(e.target.files)
+        e.target.value = ''
+      }} />
+      <button disabled={!!busy} className="secondary" onClick={()=>input.current.click()}><FolderOpen />Add folder</button>
+      <button disabled={!!busy} className="secondary" onClick={()=>load()}>Reload maps</button>
+    </div>
+    <small>Only selected audio loads. Folder files and cached audio last for this session. Choose the same folder to reconnect.</small>
+    {packs.sources.map(source => <div className="dialog-line" key={source}>
+      <span>{source}</span>
+      <IconButton title={'Remove '+source} disabled={!!busy} onClick={()=>load({sources:packs.sources.filter(s=>s!==source)})}><Trash2/></IconButton>
+    </div>)}
+    {packs.folders.map(folder => <div className="dialog-line" key={folder.id}>
+      <span>{folder.name} · folder</span>
+      <IconButton title={'Remove '+folder.name} disabled={!!busy} onClick={()=>load({folders:packs.folders.filter(s=>s!==folder)})}><Trash2/></IconButton>
+    </div>)}
+    {origins.map(origin => <div className="dialog-line" key={origin}>
+      <small>{origin}</small>
+      <button className="secondary" disabled={!!busy} onClick={()=>{ host.revoke(origin); review(host.origins()) }}>Revoke</button>
+    </div>)}
+    {busy && <div role="status" className="dialog-line">
+      <small>{busy} {status}</small>
+      <button className="secondary" onClick={()=>pending.current.abort()}><Square/>Cancel</button>
+    </div>}
+    {error && <p className="failure" role="alert">{error}</p>}
+    <div className="sample-toolbar">
+      <label className="sample-search"><Search size={17} />
+        <input type="search" aria-label="Search packs" placeholder="Search bank or sound" value={query}
+          onChange={e=>{search(e.target.value);show(40)}} />
+      </label>
+      <small>{list.length} sounds · {(count.bytes/1048576).toFixed(2)} MiB cached</small>
+    </div>
+    {!!list.length && <ul className="sample-list">
+      {list.slice(0,limit).map(entry=><li key={entry.name} className="recording">
+        <details>
+          <summary>{entry.name} · {entry.zones.length>1 ? entry.zones.length+' roots' :
+            entry.zones[0].urls.length + (entry.zones[0].urls.length===1?' variant':' variants')}</summary>
+          <small>{entry.attribution} · {entry.license}</small>
+          {entry.zones.map(zone=> <div key={zone.root+'-'+zone.note}>
+            {zone.note && <strong>{zone.note}</strong>}
+            {zone.urls.map((path,index)=><div className="sample-summary" key={index}>
+              <IconButton title={'Preview '+entry.name+' '+(zone.note??'')+':'+index} disabled={!!busy}
+                onClick={()=>run('Previewing '+entry.name,signal=>previewPack(host,song,entry,zone,index,readAsset,prefs.volume,signal))}>
+                <Play/>
+              </IconButton>
+              <small>{index} · {path}</small>
+            </div>)}
+          </div>)}
+        </details>
+      </li>)}
+      {list.length>limit && <li className="recording"><button className="secondary" onClick={()=>show(limit+40)}>Show more</button></li>}
+    </ul>}
+  </div>
+}

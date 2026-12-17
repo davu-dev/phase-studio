@@ -292,13 +292,16 @@ export function createSynth(ctx, destination, patches = [], media) {
   const voices = new Set()
   let stopped = false
 
-  function trigger(event, time, duration, cps = 1, preview, gateLimit = Infinity, elapsed = 0) {
+  function trigger(event, time, duration, cps = 1, preview, gateLimit = Infinity, elapsed = 0, hit) {
     if (stopped) return
     const e = event && typeof event === 'object' ? event : { s: event }
     const start = Math.max(0, time)
     const name = String(e.s ?? e.sound ?? '')
     const key = soundKey(name)
-    const sample = preview?.sample ?? media?.instruments.get(key)
+    const sample = hit ? {
+      ...hit, trimFrames: { start: 0, end: hit.frames }, loopFrames: { start: 0, end: hit.frames }, mode: 'one-shot',
+      adsr: { attack: .001, decay: .001, sustain: 1, release: .01 },
+    } : preview?.sample ?? media?.instruments.get(key)
     const held = !!preview && !sample
     const custom = held ? preview : bySlug.get(key)
     const voice = resolveVoice(e, key, sample ?? custom)
@@ -308,7 +311,7 @@ export function createSynth(ctx, destination, patches = [], media) {
 
     const [, variant] = name.split(':')
     const speed = eventSpeed(e)
-    const frequency = eventFrequency(e, sample?.rootHz)
+    const frequency = hit ? hit.targetHz * speed : eventFrequency(e, sample?.rootHz)
     const velocity = eventGain(e)
     if (!velocity && !held) return
     const defaults = sample?.adsr ?? patch

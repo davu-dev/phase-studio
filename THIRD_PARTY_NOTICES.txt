@@ -13,6 +13,40 @@ Package versions and license identifiers come from the installed packages.
 The lockfile records the corresponding package archives and integrity hashes.
 
 
+Strudel sample sources and reference measurements
+==================================================
+
+Optional packs are loaded only after a user action and host approval.
+Audio and upstream JavaScript bundles are not distributed in this tree.
+The default file list and CDN manifest metadata in src/strudel/defaultSamples.js
+are based on Strudel's prebake.mjs, copyright Strudel contributors, licensed
+under AGPL-3.0-or-later. The corresponding upstream source is at
+https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224/website/src/repl/prebake.mjs
+See LICENSE and tests/compat/reference.lock.json for source and data pins.
+
+Individual sounds carry their own terms. Check them before redistribution.
+  Salamander Grand Piano V3 by Alexander Holm, CC BY 3.0
+  https://archive.org/details/SalamanderGrandPianoV3
+  https://creativecommons.org/licenses/by/3.0/
+  Versilian Community Sample Library, CC0
+  https://github.com/sgossner/VCSL
+  Mridangam by Arthur Carabott, played by Harishankar V Menon, CC BY-SA 4.0
+  https://github.com/yaxu/mrid
+  https://creativecommons.org/licenses/by-sa/4.0/
+  Uzu drumkit, Unlicense
+  https://github.com/tidalcycles/uzu-drumkit
+
+Shabda search results have individual Freesound credits and terms, which
+can include noncommercial restrictions. Speech requests may send words to
+Google Cloud through Shabda. No blanket audio redistribution rights assumed
+for speech, Dirt-Samples, Tidal drum machines, wavetables or custom packs.
+  https://github.com/ilesinge/shabda
+  https://freesound.org/help/faq/
+  https://github.com/tidalcycles/Dirt-Samples
+  https://github.com/geikha/tidal-drum-machines
+  https://github.com/tidalcycles/uzu-wavetables
+
+
 @strudel/core@1.3.0 and 4 related packages    AGPL-3.0-or-later
 ===============================================================
 

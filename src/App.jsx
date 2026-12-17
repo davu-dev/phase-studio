@@ -1,3 +1,4 @@
+import { useSampleHost } from './sampler/Packs'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   AudioLines,
@@ -154,7 +155,7 @@ function Minimap({ code, go }) {
 }
 // A display name or live mixer adjustment never requires recompilation.
 const signature = (p, mediaRevision) => JSON.stringify([
-  mediaRevision,
+  mediaRevision, p.samplePacks, p.sampleLocks,
   p.patterns.map(f => [f.id, f.homeTrackId, f.source ?? f.phrase]), p.bpm, p.tempoSource, p.patches.map(({ name, ...sound }) => sound),
   p.instruments.map(({ name, ...settings }) => settings),
   p.assets.map(a => [a.id, a.frames, a.sampleRate, a.channels]),
@@ -202,6 +203,7 @@ export default function App() {
 function StudioView({ initial, store }) {
   const state = useStudio(initial, store)
   const { studio, project, update, history } = state
+  const { host: sampleHost, permission, status: sampleStatus } = useSampleHost(project.id)
   const [prefs, setPrefs] = useState(initialPrefs)
   const { files, patches, active, open } = project
   const file = files.find((f) => f.id === active)
@@ -322,7 +324,7 @@ function StudioView({ initial, store }) {
   }, [active, view])
   useEffect(() => {
     function keys(e) {
-      if (dialog || e.defaultPrevented) return
+      if (permission || dialog || e.defaultPrevented) return
       if (e.key === 'Escape') {
         if (menu) setMenu(null)
         else if (expanded) setExpanded(false)
@@ -436,6 +438,7 @@ function StudioView({ initial, store }) {
     setPending(true)
     try {
       const result = await playSong(p, {
+        sampleHost,
         readAsset: state.readAsset,
         from: playing ? undefined : position,
         resume: paused,
@@ -1466,6 +1469,7 @@ function StudioView({ initial, store }) {
           </span>
         )}
       </footer>
+      {permission}
       {dialog?.kind === 'make-instrument' ?
         <MakeInstrument asset={dialog.asset} trimFrames={dialog.trimFrames} voices={voices} readAsset={state.readAsset} close={() => setDialog(null)}
           save={instrument => {
@@ -1484,7 +1488,7 @@ function StudioView({ initial, store }) {
       dialog?.kind === 'capture' ? <CaptureDialog song={project} trace={dialog.trace} clipId={dialog.clipId}
         selection={arrange ? selection : null} close={() => setDialog(null)}
         save={(name, phrase, start) => copyLayer(name, { kind: phraseKind(phrase), phrase }, 'capture', start)} /> :
-      <Dialogs
+      <Dialogs sampleHost={sampleHost} sampleStatus={sampleStatus}
         createTake={createTake} discardTake={() => { setReviewTake(null); setDialog(null) }}
         dialog={dialog}
         store={store}
