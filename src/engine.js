@@ -161,10 +161,10 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
         }
       }
     },
-    stop(time = context.currentTime) {
+    stop(time = context.currentTime, synthRelease = time) {
       for (const voice of regions.values()) voice.stop(time)
       regions.clear()
-      for (const { synth } of tracks.values()) synth.stop(time)
+      for (const { synth } of tracks.values()) synth.stop(synthRelease)
       setTimeout(() => bus.disconnect(), Math.max(0, time - context.currentTime) * 1000 + 80)
     },
   }
@@ -356,7 +356,9 @@ function retire(session, when) {
   clearInterval(session.timer)
   session.detach()
   session.control.abort()
-  session.graph.stop(when)
+  // Synth releases need a lead. Buffer sources must keep playing right
+  // up to the replacement graph's origin or the recording drops out.
+  session.graph.stop(when, when == null ? undefined : when - 0.01)
 }
 
 let audition
@@ -472,18 +474,19 @@ async function start(song, options, levels) {
     const step = Math.ceil(ticksAt(1, bpm))
     const media = sampleLibrary(context, song, { ...options, signal: control.signal })
     const previous = options.from === undefined && current
-    // Warm referenced audio before committing to a handoff. Keep the
-    // current performance if a replacement recording cannot be verified.
-    if (song.mode === 'arrange') {
-      const limit = (loop ?? song.loop)?.end ?? Infinity
+    const assets = new Map(song.assets?.map(asset => [asset.id, asset]))
+    // A seek can start before the loop or in its middle. Preflight the
+    // initial pass plus every later wrap, ignoring one-shot silence.
+    async function preloadRegions(plan) {
+      const cycle = loop === undefined ? song.loop : loop
+      const first = Math.min(plan.tickAt(0), cycle?.start ?? Infinity)
       for (const clip of song.clips) {
-        if (!clip.assetId || clip.muted || clip.start >= limit) continue
+        if (!clip.assetId || clip.muted || clip.start >= plan.end) continue
+        const asset = assets.get(clip.assetId)
+        if (!regionAt(clip, asset, Math.max(first, clip.start), bpm)) continue
         const buffer = await media.load(clip.assetId)
         control.signal.throwIfAborted()
-        if (!buffer) {
-          const name = song.assets.find(a => a.id === clip.assetId).name
-          throw Error('Relink ' + name + ' in Sample library before playing this arrangement.')
-        }
+        if (!buffer) throw Error('Relink ' + asset.name + ' in Sample library before playing this arrangement.')
       }
     }
     async function prepare(lead) {
@@ -491,6 +494,7 @@ async function start(song, options, levels) {
       const plan = playback(song, bpm, {
         from: replacement?.from ?? options.from, loop, resume: !!replacement || options.resume,
       })
+      if (song.mode === 'arrange') await preloadRegions(plan)
       const until = Math.min(step, plan.length)
       const events = await program.query(plan, 0, until)
       await media.preload(events)
@@ -518,7 +522,7 @@ async function start(song, options, levels) {
     if (previous && origin <= context.currentTime)
       throw Error('Update took too long. The previous performance is still playing.')
     advanceTrace()
-    retire(current, origin - 0.01)
+    retire(current, origin)
     const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
     const session = { control, detach, program, graph, media, origin, plan, until, step, events, song, options, levels, trace, tracks }
     transitions.push(session)

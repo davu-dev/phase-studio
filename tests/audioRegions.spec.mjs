@@ -214,3 +214,87 @@ test('actual PCM preserves the empty bar, loop, gain ramps and independent track
   expect(levels[2].levels).toEqual([.5, 0, 1, .5, 0, -.5, -1])
   expect(levels[3].levels).toEqual([0, 0, 1, 0, 0, 0, -1])
 })
+
+test('updating a later clip hands a sustained region to its replacement without a gap', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('.readiness')).toHaveText('Ready')
+  const handoff = await page.evaluate(async () => {
+    const { playSong, stop } = await import('/src/engine.js')
+    const { encodeStereo } = await import('/src/engine-encoding.js')
+    const { ingestWav } = await import('/src/platform/media.js')
+    const { newRegion } = await import('/src/sampler/regions.js')
+    const rate = 48000
+    const left = Float32Array.from({ length: 4 * rate }, (_, i) => Math.sin(2 * Math.PI * 220 * i / rate))
+    const wave = encodeStereo({ left, right: left, rate, format: 'wav' }, () => {})
+    const { asset, bytes } = await ingestWav(await wave.arrayBuffer(), 'Pad.wav')
+    const first = newRegion('sustain', asset, 'pad', 0, 120)
+    const later = newRegion('later', asset, 'pad', 7680, 120)
+    const song = { mode: 'arrange', bpm: 120, patterns: [], tracks: [{ id: 'pad', volume: .1 }],
+      assets: [asset], clips: [first, later] }
+    const sources = new Map()
+    const proto = AudioBufferSourceNode.prototype
+    const { start, stop: end } = proto
+    proto.start = function (when, offset) {
+      if (this.buffer?.length === left.length) sources.set(this, { when, offset })
+      return start.apply(this, arguments)
+    }
+    proto.stop = function (when) {
+      if (sources.has(this)) sources.get(this).end = when
+      return end.apply(this, arguments)
+    }
+    try {
+      const readAsset = () => bytes
+      await playSong(song, { readAsset })
+      await playSong({ ...song, clips: [first, { ...later, start: 9600 }] }, { readAsset })
+      const [outgoing, incoming] = sources.values()
+      return { gap: incoming.when - outgoing.end, elapsed: incoming.when - outgoing.when, offset: incoming.offset }
+    } finally {
+      stop()
+      proto.start = start
+      proto.stop = end
+    }
+  })
+  expect(handoff.elapsed).toBeGreaterThan(0)
+  expect(handoff.offset).toBeCloseTo(handoff.elapsed, 9)
+  expect(handoff.gap).toBe(0)
+})
+
+test('playback preflights only audible source spans reachable after a seek or loop wrap', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('.readiness')).toHaveText('Ready')
+  const result = await page.evaluate(async data => {
+    const { playSong, stop } = await import('/src/engine.js')
+    const { ingestWav } = await import('/src/platform/media.js')
+    const { newRegion } = await import('/src/sampler/regions.js')
+    const { asset, bytes } = await ingestWav(Uint8Array.from(atob(data), c => c.charCodeAt(0)), 'Active.wav')
+    const offline = { ...asset, id: '0'.repeat(64), name: 'Offline.wav' }
+    const active = newRegion('body', asset, 'one', 1440, 120)
+    const past = { ...newRegion('intro', offline, 'one', 0, 120), length: 960 }
+    const loop = { start: 1920, end: 3840 }
+    const song = { mode: 'arrange', bpm: 120, patterns: [], tracks: [{ id: 'one', volume: .6 }], assets: [asset, offline] }
+    async function run(clip, options) {
+      const reads = []
+      const readAsset = id => {
+        reads.push(id === asset.id ? 'Active' : 'Offline')
+        return id === asset.id ? bytes : null
+      }
+      try {
+        await playSong({ ...song, clips: [clip, active] }, { readAsset, ...options })
+        return { reads }
+      } catch (error) {
+        return { reads, error: error.message }
+      } finally { stop() }
+    }
+    return [
+      await run(past, { loop }),
+      await run(past, { from: 1920 }),
+      await run({ ...past, length: 3000, offset: 191000 }, { loop }),
+      await run({ ...past, start: 3840 }, { loop }),
+      await run({ ...past, start: 1440 }, { loop }),
+      await run({ ...past, start: 1920 }, { from: 3120, loop }),
+      await run(past, { from: 480, loop }),
+    ]
+  }, (await recording()).buffer.toString('base64'))
+  for (const item of result.slice(0, 4)) expect(item).toEqual({ reads: ['Active'] })
+  for (const item of result.slice(4)) expect(item.error).toContain('Offline.wav')
+})

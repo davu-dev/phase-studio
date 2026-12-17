@@ -524,6 +524,7 @@ function StudioView({ initial, store }) {
     }
     if (mode !== project.mode) {
       halt()
+      selectItem(null)
       setSelection(null)
       setError(null)
       if (edit) update(undefined, [{ type: 'mode', targetId: project.id, payload: { mode } }])
