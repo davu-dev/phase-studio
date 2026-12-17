@@ -121,6 +121,14 @@ test('synced tabs share phase and stop independently', async ({ page, context })
     song.patterns[0].source = 'setcps(3);note("a3*4")'
     await engine.playSong(song, { sync: true })
   })
+  // Update can return before the queued handoff reaches the speakers.
+  // The receiving tab may then adjust its speed for one correction window.
+  await expect
+    .poll(() => Promise.all([page, second].map((p) => p.evaluate(() => engine.getLiveBpm()))), {
+      timeout: 2000,
+      intervals: [25, 50, 100],
+    })
+    .toEqual([720, 720])
   for (let i = 0; i < 3; i++) {
     await page.waitForTimeout(470)
     const snapshots = await Promise.all(
@@ -133,6 +141,7 @@ test('synced tabs share phase and stop independently', async ({ page, context })
       ),
     )
     const [a, b] = snapshots
+    expect(a.rate).toBe(720)
     expect(b.rate).toBe(720)
     expect(Math.abs(a.cycle - b.cycle - (a.time - b.time) * 0.003)).toBeLessThan(0.12)
   }
