@@ -12,7 +12,7 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
   if (replacement) reset = { ...reset, cycle: replacement.cycle, seconds: replacement.seconds }
   if (prefix) reset = prefix.reset
   let cursor = prefix ? { seconds: prefix.start, cycle: cycleAt(prefix.start, tempoHistory) } : reset
-  let pending
+  let pending, windowHasHook
   function applyChanges(changes) {
     for (const point of changes) {
       if (point.cycle === tempoHistory.at(-1)?.cycle) tempoHistory.pop()
@@ -101,6 +101,9 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
     // Check a bounded future without publishing its tempo, extending the
     // handoff or dispatching hooks. Refills consume these exact worker draws.
     async preflight(cycles, firstOnset) {
+      // A committed hook can change later notes, tempo and sample choices.
+      // Wait for its dispatch before querying beyond that window.
+      if (windowHasHook) return []
       const end = cursor.cycle + cycles
       const events = [],
         changes = []
@@ -114,7 +117,7 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
         for (const event of result.events) events.push(event)
         for (const point of result.changes) changes.push(point)
         until = result.cursor.seconds
-        if (result.cursor.cycle >= end || (firstOnset && result.events.some((e) => !e.silent))) break
+        if (result.cursor.cycle >= end || result.events.some((e) => e.hook || (firstOnset && !e.silent))) break
       }
       pending = { events, changes, until, index: 0, change: 0, inputs: JSON.stringify(inputs) }
       return normalize(events)
@@ -147,6 +150,7 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
         const batch = synced ? await sharedWindow(seconds, point) : await query({ seconds, end, live: end == null })
         for (const event of batch) events.push(event)
       }
+      windowHasHook = events.some((e) => e.hook)
       return normalize(events)
     },
   }

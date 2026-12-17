@@ -124,7 +124,8 @@ export function createClock(language, song, host, generation) {
       cursor = cycle >= end - 1e-11 ? { cycle: end, seconds: timeAt(end, [point]) } : { cycle, seconds: to }
       // Finish the pulse at a probe boundary. A partial query here would
       // create an extra processParts callback on the next refill.
-      if (probe && (cursor.cycle >= probe.end || (probe.firstOnset && events.slice(priorCount).some((e) => !e.silent)))) break
+      if (probe && (cursor.cycle >= probe.end ||
+          events.slice(priorCount).some((e) => e.hook || (probe.firstOnset && !e.silent)))) break
     }
     return { events, changes, cursor }
   }

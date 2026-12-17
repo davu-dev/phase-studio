@@ -233,3 +233,33 @@ test('a preflight boundary between pulses cannot split a partial hook into two c
   await plan.preflight(0.123, false)
   assert.deepEqual((await plan.next(0.2)).map(e => e.part[0]), ['1/5', '1/4', '3/10', '7/20'])
 })
+
+for (const [window, beat] of [['initial', 'bd'], ['later', '~ bd ~ ~']]) {
+  test('a hook in the ' + window + ' window controls subsequent notes and sample choices during preflight', async (t) => {
+    const session = await open(t, `let level = 0
+$: s("${beat}").onSchedule(() => { level += 1 })
+$: note("~ a3").gain(signal(() => level))
+$: s("~ hh").fmap(() => ({ s: level ? 'hh' : 'unrequested' }))
+log: s("hh").filter(()=>getTime()===999).fmap(()=>({level}))`)
+    const program = {
+      timing: (timing) => session.request({ timing }),
+      dispatch: (commit) => session.port.postMessage({ commit }),
+    }
+    const level = async () =>
+      (await session.request({ arc: { start: 999, end: 1000 } })).events.find((e) => 'level' in e[2])[2].level
+    const plan = await performancePlan(program, 120)
+    const first = await plan.next(0.2)
+    const checked = await plan.preflight(4, false)
+    assert.equal(await level(), 0)
+    const gains = []
+    for (let i = 0; i < 39; i++) {
+      const batch = i === 0 ? first : await plan.next(0.1)
+      const ids = batch.filter((e) => e.hook).map((e) => [e.id, e.start])
+      if (ids.length) program.dispatch({ ids, now: i * 0.1, origin: 0.11 })
+      for (const event of batch) if (event.value.note) gains.push(event.value.gain)
+    }
+    assert.deepEqual(gains, [1, 2])
+    assert.equal(await level(), 2)
+    assert.ok(!checked.some((e) => e.value.s === 'unrequested'))
+  })
+}
