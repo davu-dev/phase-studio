@@ -491,13 +491,14 @@ export async function seek(tick) {
 // A slow pack load can move the handoff. Trim elapsed output from the
 // existing queue instead of re-running stateful pattern callbacks. The old
 // loop may have wrapped into an unchecked part of a different arrangement.
-function rebasePrepared(queue, original, plan, media) {
+function rebasePrepared(queue, original, plan, media, patches) {
   const tick = plan.tickAt(0)
   const delta = tick - original.tickAt(0)
   if (delta < 0 || delta >= queue.at(-1).until)
     throw Error('Update moved outside the prepared sample range. The previous performance is still playing. Retry Update.')
   if (!delta) return
   const offset = secondsAt(delta, plan.bpm)
+  const patchSlugs = new Set(patches?.map(p => p.slug))
   const held = []
   for (const window of queue) {
     window.until -= delta
@@ -513,7 +514,7 @@ function rebasePrepared(queue, original, plan, media) {
         const value = event.value
         const key = soundKey(value.s ?? value.sound)
         const instrument = media.instruments.get(key)
-        const voice = resolveVoice(value, key, instrument ?? event.sample)
+        const voice = resolveVoice(value, key, instrument ?? event.sample ?? patchSlugs.has(key))
         if (!voice || voice.drum) return false
         const natural = (event.sample || instrument?.mode === 'one-shot') && value.clip == null && value.duration == null
         if (!natural && age >= event.duration) return false
@@ -567,6 +568,12 @@ async function start(song, options, levels) {
       }
     }
     const prepared = []
+    const hasPacks = samples.registry.size > 0
+    // Removing the last pack can strand a later banked clip. A bank token
+    // also opts replacements into checking the actual queried events. It
+    // never identifies a sound or authorizes a request on its own.
+    const preflight = hasPacks || (previous && (previous.hasPacks ||
+      song.patterns.some(p => /\bbank\b/.test(p.source))))
     const cycle = song.mode === 'live' ? null : loop === undefined ? song.loop : loop
     function entryPoint(lead) {
       const replacement = previous && handoff(previous, elapsed(previous), lead)
@@ -577,11 +584,11 @@ async function start(song, options, levels) {
     }
     // Live is unbounded. Check its next few cycles or one reachable Arrange
     // traversal, retaining normal query cadence even in the final window.
-    // Songs without a pack retain the original single-window startup.
+    // Ordinary pack-free playback keeps the original single-window startup.
     async function prepare({ plan }) {
       if (song.mode === 'arrange') await preloadRegions(plan)
       const entry = plan.tickAt(0)
-      const end = !samples.registry.size ? step : song.mode === 'live'
+      const end = !preflight ? step : song.mode === 'live'
         ? Math.min(song.loopCycles ?? 4, 8) * ticksPerCycle
         : plan.end - Math.min(entry, cycle?.start ?? entry)
       if (Math.ceil(Math.min(end, plan.length) / step) > 4096)
@@ -592,7 +599,7 @@ async function start(song, options, levels) {
         const until = Math.min(from + step, plan.length)
         const events = await program.query(plan, from, until)
         await media.preload(events)
-        if (samples.registry.size) {
+        if (preflight) {
           count += events.length
           bytes += JSON.stringify(events).length * 2
           if (count > 65536 || bytes > 32 * 1024 * 1024)
@@ -610,8 +617,8 @@ async function start(song, options, levels) {
     control.signal.throwIfAborted()
     if (previous && batch.time < context.currentTime + 0.035) {
       const retry = entryPoint(Math.min(0.35, context.currentTime - started + 0.06))
-      if (samples.registry.size) {
-        rebasePrepared(prepared, batch.plan, retry.plan, media)
+      if (preflight) {
+        rebasePrepared(prepared, batch.plan, retry.plan, media, song.patches)
       } else {
         prepared.length = 0
         await prepare(retry)
@@ -637,7 +644,10 @@ async function start(song, options, levels) {
     samples.commit()
     retire(current, origin)
     const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
-    const session = { control, detach, program, graph, media, origin, plan, until, step, events, prepared, song, options, levels, trace, tracks }
+    const session = {
+      control, detach, program, graph, media, origin, plan, until, step, events, prepared, hasPacks,
+      song, options, levels, trace, tracks,
+    }
     transitions.push(session)
     current = session
     session.timer = setInterval(() => pump(session), 50)

@@ -309,3 +309,77 @@ test('a slow pack handoff inside the prepared range resumes at the original coun
   expect(result.error).toContain('4,096 windows')
   expect(result.playing).toBe(true)
 })
+
+test('removing the final pack with a later banked clip keeps the previous registry and tempo', async ({page}) => {
+  await open(page)
+  await page.locator('.cm-content').click()
+  const result = await page.evaluate(async () => {
+    const engine = await import('/src/engine.js')
+    const { createSampleHost } = await import('/src/platform/sampleSources.js')
+    const { encodeStereo } = await import('/src/engine-encoding.js')
+    const left = new Float32Array(800).fill(.125)
+    const wav = encodeStereo({ left, right:left, rate:8000, format:'wav' },()=>{})
+    const sampleHost = createSampleHost({ask:()=>true,fetch:()=>new Response(wav)})
+    const song = {
+      id:'song', mode:'arrange', bpm:120, tracks:[{id:'bus',volume:1}],
+      patterns:[
+        {id:'intro',kind:'code',name:'intro',source:"samples({MyKit_bd:'https://kit.test/hit.wav'})\ns('hh*4')"},
+        {id:'later',kind:'code',name:'later',source:"s('bd').bank('MyKit')"},
+      ],
+      clips:[
+        {id:'a',patternId:'intro',trackId:'bus',start:0,length:7680,offset:0},
+        {id:'b',patternId:'later',trackId:'bus',start:7680,length:7680,offset:0},
+      ],
+    }
+    try {
+      await engine.playSong(song,{sampleHost})
+      const candidate = structuredClone(song)
+      candidate.bpm = 96
+      candidate.patterns[0].source = "s('hh*4')"
+      let error
+      try { await engine.playSong(candidate,{sampleHost}) } catch(e) { error=e.message }
+      const registry = sampleHost.list().map(entry=>entry.name)
+      const playing = engine.isPlaying()
+      const {bpm} = await engine.seek(0)
+      return {error,playing,bpm,registry}
+    } finally { engine.stop() }
+  })
+  expect(result).toEqual({error:expect.stringMatching(/MyKit_bd.*missing/),playing:true,bpm:120,registry:['mykit_bd']})
+})
+
+test('a delayed pack retry resumes a custom patch without an explicit pitch', async ({page}) => {
+  await open(page)
+  await page.locator('.cm-content').click()
+  const result = await page.evaluate(async () => {
+    const engine = await import('/src/engine.js')
+    const { newPatch } = await import('/src/synthPatches.js')
+    const song = {
+      id:'song', mode:'live', bpm:120, tracks:[{id:'bus',volume:1}],
+      patterns:[{id:'p',kind:'code',name:'p',homeTrackId:'bus',source:"s('hh')"}],
+      patches:[newPatch('My Pad')],
+    }
+    try {
+      await engine.playSong(song)
+      const candidate = structuredClone(song)
+      candidate.patterns[0].source = `samples({unused:'https://unused.test/one.wav'})
+        let delayed = false
+        s('my_pad').slow(8).withValue(v=>{
+          if (!delayed) {
+            delayed = true
+            const until = performance.now() + 350
+            while (performance.now() < until) {}
+          }
+          return v
+        })`
+      await engine.playSong(candidate)
+      await new Promise(resolve=>setTimeout(resolve,850))
+      const analyser = engine.getAnalyser()
+      const data = new Float32Array(analyser.fftSize)
+      analyser.getFloatTimeDomainData(data)
+      const event = engine.getActiveEvents().find(e=>e.value.s==='my_pad')
+      return { elapsed:event?.elapsed??0, audible:data.some(x=>Math.abs(x)>.001) }
+    } finally { engine.stop() }
+  })
+  expect(result.elapsed).toBeGreaterThan(.25)
+  expect(result.audible).toBe(true)
+})
