@@ -370,3 +370,94 @@ test('literal inline arrays and pitch maps remain complete when all selected roo
   song.patterns[0].source = "samples({kit_keys:unknown('word')})\ns('kit_keys')"
   assert.match(sampleDependencies(song).external.join(' '),/cannot verify/i)
 })
+
+test('the last setter of n wins, including a sound suffix, as in the compiled events',async()=>{
+  const {song,hit} = await fixture()
+  const {sampleDependencies} = await import('../src/sampler/dependencies.js')
+  song.sampleLocks.confirmed = [hit.digest]
+  for (const [chain,expected] of [
+    ["n(1).s('bd:0')",0],["s('bd:0').n(1)",1],["n(0).n(1).s('bd')",1],
+    ["s('bd:0').sound('bd:1')",1],["n(1).s('bd:0').n(1)",1],["s('bd:1').s('bd')",1],
+  ]) {
+    const source = chain+".bank('Kit').chop(2)"
+    song.patterns[0].source = source
+    const score = await compileScore({mode:'live',bpm:120,patterns:[{kind:'code',source,id:'x'}]})
+    assert.deepEqual(score.events({start:0,end:3840}).map(e=>e.value.n),[expected,expected],source)
+    const {external} = sampleDependencies(song)
+    if (expected===0) assert.match(external.join(' '),/kit_bd:0/,source)
+    else assert.deepEqual(external,[],source)
+    assert.equal((await bundle.planBundle(song))[0].manifest.incomplete,expected===0,source)
+  }
+})
+
+async function pairedFixture(){
+  const {song} = await fixture()
+  const host = createSampleHost({decode,ask:()=>true,fetch:async path=>path===url ?
+    Response.json({Kit_bd:['0.wav','1.wav'],Kit_sd:['2.wav','3.wav']}) :
+    new Response(await audio(1+parseInt(path.split('/').at(-1))))})
+  const run = host.begin({id:song.id})
+  await run.registerSamples(url)
+  await run.resolveSample('bd','Kit',1)
+  await run.resolveSample('sd','Kit',0)
+  run.commit()
+  const {sampleLocks,bytes} = host.snapshot()
+  sampleLocks.confirmed = [...bytes.keys()]
+  song.sampleLocks = sampleLocks
+  song.patterns[0].source = "n('1 0').s('bd sd').bank('Kit').chop(2)"
+  return {song,read:id=>bytes.get(id)}
+}
+
+test('literal onsets align variant, sound and bank without inventing extra combinations',async()=>{
+  const {song} = await pairedFixture()
+  const {sampleDependencies} = await import('../src/sampler/dependencies.js')
+  for (const chain of ["n('1 0').s('bd sd')","s('bd sd').n('1 0')","s('bd bd sd').n('1 0')",
+    "n('1 ~ 0').s('bd sd')","s('bd').n('1 0')","n('0 0').s('bd:1 sd')"]) {
+    for (const suffix of ['', '.chop(2)']) {
+      const source = chain+".bank('Kit')"+suffix
+      song.patterns[0].source = source
+      const score = await compileScore({mode:'live',bpm:120,patterns:[{kind:'code',source,id:'x'}]})
+      const events = score.events({start:0,end:3840})
+      assert.ok(events.length)
+      const missing = events.some(({value:v})=>v.s==='bd' && v.n===0)
+      assert.deepEqual(sampleDependencies(song).external,missing ? ['kit_bd:0 · unpinned variant'] : [],source)
+    }
+  }
+  song.patterns[0].source = "n('1 0').s('bd bd').bank('Kit')"
+  assert.match(sampleDependencies(song).external.join(' '),/kit_bd:0/)
+  song.patterns[0].source = "n('1 0').s('bd sd').bank(dynamicBank)"
+  assert.match(sampleDependencies(song).external.join(' '),/cannot verify/)
+  for (const source of ["n('1 0').s('bd*999999999 sd').bank('Kit')",
+    "s('bd').n('1 0').bank('Kit').chop(999999999)"]) {
+    song.patterns[0].source = source
+    assert.match(sampleDependencies(song).external.join(' '),/cannot verify/)
+  }
+})
+
+test('a previous v2 completeness verdict is advisory while inventory and redistribution remain enforced',async()=>{
+  const {song,read} = await pairedFixture()
+  async function previous(incomplete,change) {
+    const entries = await unzip(await bundle.packSong(song,read))
+    const manifest = JSON.parse(new TextDecoder().decode(entries['manifest.json']))
+    manifest.incomplete = incomplete
+    if (change) await change(entries,manifest)
+    entries['manifest.json'] = strToU8(JSON.stringify(manifest))
+    return new Blob([zipSync(entries)])
+  }
+  const oldComplete = await bundle.unpackSong(await previous(false))
+  assert.equal(oldComplete.assets.length,2)
+  assert.deepEqual(oldComplete.external,[])
+  assert.deepEqual((await bundle.unpackSong(await previous(true))).external,[])
+  song.patterns[0].source = "n(1).s('bd:0').bank('Kit').chop(2)"
+  const stale = await bundle.unpackSong(await previous(false))
+  assert.match(stale.external.join(' '),/kit_bd:0/)
+  assert.equal(stale.assets.length,2)
+  await assert.rejects(bundle.unpackSong(await previous('false')),/inventory|manifest/i)
+  await assert.rejects(bundle.unpackSong(await previous(false,(_,m)=>m.paths.reverse())),/inventory/)
+  const restricted = await previous(false,async(entries,m)=>{
+    const data = JSON.parse(new TextDecoder().decode(entries['project.json']))
+    data.project.sampleLocks.confirmed = []
+    entries['project.json'] = strToU8(JSON.stringify(data))
+    m.project = await sha256(entries['project.json'])
+  })
+  await assert.rejects(bundle.unpackSong(restricted),/restricted original/i)
+})

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { unzipSync } from 'fflate'
+import { unzipSync, zipSync, strToU8 } from 'fflate'
+import { createHash } from 'node:crypto'
 import { encodeStereo } from '../src/engine-encoding.js'
 import { decodeWav } from '../src/platform/media.js'
 import { estimateRoot } from '../src/sampler/pitch.js'
@@ -294,4 +295,34 @@ test('repair after physical loss stays undoable after reload with a full disk',a
   await page.evaluate(()=>Object.defineProperty(navigator,'storage',{value:{estimate:async()=>({quota:100,usage:70})}}))
   await page.locator('.run').click()
   await expect(page.locator('.readiness')).toHaveText('Playing')
+})
+
+test('an older complete v2 backup opens with a new warning for an unpinned variant',async({page,browser})=>{
+  await play(page)
+  await page.getByLabel(/I have permission/).check()
+  await press(page,'Pin played samples')
+  await expect(page.locator('.packs')).toContainText('ready offline')
+  await press(page,'Close')
+  await page.locator('.export').click()
+  await page.getByText('Project backup').click()
+  const file = await save(page,'Download project')
+  const entries = unzipSync(file.buffer)
+  const project = JSON.parse(new TextDecoder().decode(entries['project.json']))
+  const manifest = JSON.parse(new TextDecoder().decode(entries['manifest.json']))
+  expect(manifest.incomplete).toBe(false)
+  project.project.patterns[0].source = "samples('https://sounds.test/strudel.json')\nn(1).s('bd:0').bank('Kit').chop(2)"
+  entries['project.json'] = strToU8(JSON.stringify(project))
+  manifest.project = createHash('sha256').update(entries['project.json']).digest('hex')
+  entries['manifest.json'] = strToU8(JSON.stringify(manifest))
+  const other = await browser.newPage()
+  try {
+    await other.goto('/')
+    await other.getByTitle('Import',{exact:true}).click()
+    await other.locator('dialog input[type=file]').setInputFiles({...file,buffer:Buffer.from(zipSync(entries))})
+    await expect(other.locator('.toast')).toContainText(/Project restored.*incomplete.*Export → Project backup/i)
+    await other.locator('.export').click()
+    await other.getByRole('button',{name:/Project backup/}).click()
+    await expect(other.locator('dialog')).toContainText('kit_bd:0')
+    await expect(button(other,'Download incomplete project')).toBeVisible()
+  } finally { await other.close() }
 })

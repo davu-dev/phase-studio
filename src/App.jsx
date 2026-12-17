@@ -959,11 +959,13 @@ function StudioView({ initial, store }) {
     }
     if (relinkId) throw Error('Choose the original WAV to relink.')
     if (list.some(f => /\.phase(?:\s*\(\d+\)|[ -]\d+)?\.zip$/i.test(f.name))) {
-      const { song, assets } = await unpackSong(list, signal)
+      const { song, assets, external } = await unpackSong(list, signal)
       checkLive(song)
       const media = await preflight(assets)
       const restored = { ...song, name: unique(song.name, studio.projects) }
-      if (changeProject(restored, { media })) notify('Project restored')
+      if (changeProject(restored, { media })) notify(external?.length
+        ? 'Project restored · Sample backup incomplete. See Export → Project backup.'
+        : 'Project restored')
       return
     }
     const json = list.length === 1 && /\.json$/i.test(list[0].name)

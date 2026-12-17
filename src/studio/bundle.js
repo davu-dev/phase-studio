@@ -49,7 +49,7 @@ function zipWriter(limit) {
 
 const pathFor = asset => asset.format === 'sample' ? 'samples/'+asset.id+'.bin' : assetPath(asset.id)
 
-async function partition(song, project) {
+async function partition(song, project, incomplete) {
   const inventory = [...originals(song).values()]
   const chunks = [[]]
   let size = project.length + maxDirectory
@@ -62,8 +62,7 @@ async function partition(song, project) {
     chunks.at(-1).push(asset)
   }
   const meta = { type:'phase-bundle', version:2, project:await sha256(project),
-    inventory:await sha256(json(inventory.map(pathFor))), count:chunks.length,
-    incomplete:!!sampleDependencies(song).external.length }
+    inventory:await sha256(json(inventory.map(pathFor))), count:chunks.length, incomplete }
   return chunks.map((assets,index)=>({
     assets, manifest:{...meta,index,paths:assets.map(pathFor)},
   }))
@@ -74,11 +73,11 @@ async function partition(song, project) {
 export async function planBundle(input) {
   const { project:song } = exportProjectV2(input)
   await verifyLocks(song)
-  const { included } = sampleDependencies(song)
+  const { included,external } = sampleDependencies(song)
   if (song.sampleLocks) song.sampleLocks.detached = [...new Set(song.sampleLocks.hits.map(h=>h.digest))]
     .filter(id=>!included.includes(id))
   const project = checkBackupLimits(song)
-  const parts = await partition(song,project)
+  const parts = await partition(song,project,external.length>0)
   return parts.map(({assets,manifest})=>({
     manifest, async pack(readAsset,signal) {
       const {add,finish} = zipWriter(maxBundleBytes)
@@ -312,7 +311,12 @@ export async function unpackSong(input, signal) {
   const deps = sampleDependencies(song)
   if (song.sampleLocks?.hits.some(h=>!deps.included.includes(h.digest) && !deps.missing.includes(h.digest)))
     throw Error('Restricted original in bundle.')
-  const expected = await partition(song,project)
+  // Earlier v2 writers may have assessed program dependencies differently.
+  // Require a consistent boolean in every part, and verify all immutable
+  // fields and bytes. Report current dependencies independently on restore.
+  const {incomplete} = parts.get(0).meta
+  if (typeof incomplete!=='boolean') throw Error('Invalid backup manifest.')
+  const expected = await partition(song,project,incomplete)
   if (expected.length !== parts.size) throw Error('Invalid part count.')
   const assets = []
   for (const [index,part] of parts) {
@@ -328,5 +332,5 @@ export async function unpackSong(input, signal) {
       assets.push({asset,bytes:asset.format==='sample' ? file : bytes})
     }
   }
-  return {song,assets}
+  return {song,assets,external:deps.external}
 }

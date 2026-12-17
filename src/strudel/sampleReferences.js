@@ -56,45 +56,80 @@ export function sampleReferences(source, locks, registry) {
     }
     return locks.registrations.some(r=>r.sourceId===id && r.base===base)
   }
-  function tokens(call) {
-    if (!call) return [undefined]
-    const [literal] = args(call)
-    if (!literal || typeof literal!=='string' || literal.length>262144) throw Error()
-    // Repetition counts and weights do not contribute selectors.
-    const sequence = literal.replace(/[*@!/]\d+(?:\.\d+)?/g,' ').replace(/[\[\]<>{}~,]/g,' ')
-    const items = new Set(sequence.split(/\s+/).filter(Boolean))
-    if ([...items].some(item=>!/^[\w#.-]+(?::[\w.-]+){0,2}$/.test(item))) throw Error()
-    return items
+  function sequence(call) {
+    const [literal,...extra] = args(call)
+    if (extra.length || !literal || typeof literal!=='string') throw Error()
+    // With only one varying selector we need the possible values, not
+    // a timeline. Never expand weights, subdivisions or repetitions.
+    const grouped = /[\[\]<>{},*@!/]/.test(literal)
+    const items = literal.replace(/[*@!/]\d+(?:\.\d+)?/g,' ').replace(/[\[\]<>{},]/g,' ')
+      .trim().split(/\s+/)
+    budget -= items.length
+    if (budget<0 || items.some(item=>item.length>256 ||
+        (item!=='~' && !/^[\w#.-]+(?::[\w.-]+){0,2}$/.test(item)))) throw Error()
+    return {items,grouped}
   }
+  const soundName = key => key==='s' || key==='sound'
   function inspect(sound) {
-    const controls = new Map()
-    function collect(call) {
+    // Read each setter in source order. A colon suffix writes n at that
+    // point, so n(1).s('bd:0') and s('bd:0').n(1) have opposite outcomes.
+    const chain = [sound]
+    for (let node=sound.firstChild?.firstChild; node?.name==='CallExpression'; node=node.firstChild?.firstChild) {
       if (--budget<0) throw Error()
-      const key = name(call)
-      if (['bank','n','note','freq'].includes(key)) controls.set(key,call)
+      chain.push(node)
     }
-    // Include leading n()/note() and subsequent controls, including an
-    // enclosing stack(...).bank() that applies to several literal layers.
-    for (let node=sound.firstChild?.firstChild; node?.name==='CallExpression'; node=node.firstChild?.firstChild)
-      collect(node)
+    chain.reverse()
     for (let node=sound.parent; node && node.name!=='ExpressionStatement'; node=node.parent) {
-      if (node.name==='CallExpression') collect(node)
       if (--budget<0) throw Error()
+      if (node.name!=='CallExpression') continue
+      if (soundName(name(node))) return // The last sound setter reads the whole chain.
+      chain.push(node)
     }
-    const sounds = tokens(sound), banks = tokens(controls.get('bank'))
-    for (const soundToken of sounds) for (const bank of banks) {
-      if (--budget<0) throw Error()
-      const [s,suffix] = soundToken.split(':')
-      if (!registry.has(sampleKey(s,bank))) continue
-      const variants = controls.has('n') ? tokens(controls.get('n')) : [suffix]
-      const frequencies = controls.has('freq')
-      const pitches = tokens(controls.get(frequencies ? 'freq' : 'note'))
-      for (const n of variants) for (const pitch of pitches) {
-        if (--budget<0 || values.length>=4096) throw Error()
-        const value = {s,bank,n}
-        if (pitch!=null) value[frequencies?'freq':'note'] = Number.isFinite(+pitch) ? +pitch : pitch
-        values.push(value)
+    const selectors = []
+    let transformed = false, cuts = 1
+    for (const call of chain) {
+      const key = name(call)
+      if (key==='chop') {
+        const [n,...extra] = args(call)
+        if (extra.length || typeof n!=='string' || !/^[1-9]\d*$/.test(n)) throw Error()
+        cuts *= +n
+        continue
       }
+      if (!soundName(key) && !['bank','n','note','freq'].includes(key)) {
+        transformed = true
+        continue
+      }
+      const {items,grouped} = sequence(call)
+      // Timing after arbitrary transforms, or between nested patterns,
+      // cannot be inferred by pairing the text of their mini-notation.
+      if (items.length>1 && (transformed || (selectors.length && (grouped || selectors[0].grouped)))) throw Error()
+      selectors.push({key,items,grouped})
+    }
+    // Strudel takes onsets from the first pattern. Later controls sample
+    // their own pattern there. Preserve rests and duplicate steps, which
+    // both occupy time. Never form a product of independent token sets.
+    // A chop can add onsets inside an existing step. Visit those only
+    // where a later selector could change between the original onsets.
+    const varying = selectors.slice(1).some(({items})=>items.length>1)
+    const count = selectors[0].items.length * (varying ? cuts : 1)
+    if (count>4096 || count*selectors.length>budget) throw Error()
+    for (let i=0; i<count; i++) {
+      const value = {}
+      let rest = false
+      for (const {key,items} of selectors) {
+        if (--budget<0) throw Error()
+        const token = items[Math.floor(i*items.length/count)]
+        if (token==='~') { rest = true; break }
+        if (soundName(key)) {
+          const [s,n] = token.split(':')
+          value.s = s
+          if (n!=null) value.n = n
+        } else if (key==='note' || key==='freq') value[key] = Number.isFinite(+token) ? +token : token
+        else value[key] = token
+      }
+      if (rest || !registry.has(sampleKey(value.s,value.bank))) continue
+      if (values.length>=4096) throw Error()
+      values.push(value)
     }
   }
   if (source.length > 262144) return {values,uncertain:true}
@@ -103,7 +138,7 @@ export function sampleReferences(source, locks, registry) {
     const call = ref.node
     const key = name(call)
     try {
-      if (key==='s' || key==='sound') inspect(call)
+      if (soundName(key)) inspect(call)
       if (key==='samples' && !registered(call)) uncertain = true
     } catch {
       uncertain = true
