@@ -641,7 +641,7 @@ export function ExportMenu({ project, song, active, sound, setDialog, readAsset,
       )}
       <hr />
       <button onClick={() => exportBackup(song, readAsset, message => song.assets.length
-        ? setDialog({ kind: 'recovery-files', message }) : notify(message))}>
+        ? setDialog({ kind: 'recovery-files', message, song }) : notify(message))}>
         <FolderOpen /> Project backup <small>{song.assets.length ? '.phase.zip' : '.phase.json'}</small>
       </button>
       <BackupWarning song={song} />
@@ -664,7 +664,7 @@ export default function Dialogs(props) {
   if (d.kind === 'recovery-files') return (
     <Modal title="Project backup unavailable" onClose={close}>
       <p className="failure">{d.message}</p>
-      <RecoveryFiles song={props.song} readAsset={props.readAsset} />
+      <RecoveryFiles song={d.song} readAsset={props.readAsset} />
     </Modal>
   )
   if (d.kind === 'library') return <Library {...props} />

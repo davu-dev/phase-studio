@@ -252,3 +252,46 @@ test('partial recovery identifies an offline WAV before downloading pending audi
   const pending = project.assets.find(a => a.name === 'pending.wav')
   expect(Buffer.from(entries['assets/' + pending.id + '.wav']).equals(second.buffer)).toBe(true)
 })
+
+test('a delayed backup failure recovers the original song after switching projects', async ({ page }) => {
+  await page.goto('/')
+  await load(page, wav())
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await saved(page)
+  await removeMedia(page)
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this, args)
+      if (tx.mode === 'readonly' && tx.objectStoreNames.contains('assets')) {
+        IDBDatabase.prototype.transaction = transaction
+        Object.defineProperty(tx, 'oncomplete', {
+          set(callback) {
+            tx.addEventListener('complete', () => { window.finishRead = callback })
+          },
+        })
+      }
+      return tx
+    }
+  })
+  await page.getByTitle('Export', { exact: true }).click()
+  await page.getByText('Project backup').click()
+  await page.waitForFunction(() => !!window.finishRead)
+  await page.locator('.project-selector').click()
+  await page.getByText('New project', { exact: true }).click()
+  await page.locator('[data-initial]').fill('Other song')
+  await page.locator('dialog button[type=submit]').click()
+  await expect(page.locator('.project-selector')).toHaveText('Other song')
+  await page.evaluate(() => window.finishRead())
+  await expect(page.locator('dialog')).toContainText(/voice.wav.*offline/i)
+  await page.getByRole('button', { name: 'Prepare recovery files' }).click()
+  const event = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download recovery ZIP' }).click()
+  const zip = await event
+  const entries = unzipSync(await readFile(await zip.path()))
+  const project = JSON.parse(new TextDecoder().decode(entries['project.json'])).project
+  expect(project.name).toBe('Language')
+  expect(project.assets[0].name).toBe('voice.wav')
+  expect(zip.suggestedFilename()).toBe('Language.recovery.zip')
+  await expect(page.locator('.project-selector')).toHaveText('Other song')
+})
