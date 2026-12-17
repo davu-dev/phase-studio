@@ -56,7 +56,13 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning }) {
     return buffers.get(id)
   }
   async function preload(events) {
-    for (const { value } of events) {
+    for (const event of events) {
+      const { value } = event
+      if (event.sourceFrame != null) {
+        await load(value.assetId)
+        signal.throwIfAborted()
+        continue
+      }
       const p = instruments.get(soundKey(value.s ?? value.sound))
       if (!p || ready.has(p)) continue
       const buffer = await load(p.assetId)

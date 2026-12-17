@@ -58,6 +58,11 @@ export function createProject(name, demo = false) {
     sound: patches[0]?.id,
   }
 }
+export function createAudioProject(name) {
+  const project = createProject(name)
+  const song = upgradeStudio({ projects: [project], current: project.id }, uid).projects[0]
+  return { ...song, mode: 'arrange', tracks: [], patterns: [], active: null, open: [] }
+}
 export function withStarter(data = { projects: [] }) {
   if (data.starterVersion === starterVersion) return data
   const current = data.projects.find((p) => p.id === data.current)
@@ -77,15 +82,14 @@ export function loadStudio() {
   if (!data.projects?.some((p) => p.id === data.current)) throw Error('Invalid project storage')
   return { ...withStarter(data), current: data.current }
 }
-// The portable model also represents visual patterns and routed songs. The
-// editor currently supports one independent channel per pattern.
+// Each Live pattern still has its own channel. Arrange can also own tracks.
 export function checkLive(song) {
   const { patterns, tracks, patches, open, active } = song
-  if (!['live', 'arrange'].includes(song.mode) || !patterns.length || 'files' in song ||
-      ['takes', 'buses'].some(key => song[key].length) || song.clips.some(c => c.assetId != null) ||
+  if (!['live', 'arrange'].includes(song.mode) || (song.mode === 'live' && !patterns.length) || 'files' in song ||
+      ['takes', 'buses'].some(key => song[key].length) ||
       patterns.some(p => p.instrumentId != null) ||
       tracks.some(t => t.pan !== 0 || t.instrumentId != null) ||
-      tracks.length !== patterns.length || new Set(patterns.map(p => p.homeTrackId)).size !== tracks.length)
+      new Set(patterns.map(p => p.homeTrackId)).size !== patterns.length)
     throw Error('This editor supports Live and Arrange projects with one channel per pattern.')
   if (song.instruments.some(p => p.version !== 1)) throw Error('Incomplete sampler instrument.')
   for (const asset of song.assets) checkWavAsset(asset)
@@ -151,6 +155,12 @@ export function restoreProject(data, others = []) {
   }
 }
 export const mixLevel = (f, files) => (f.muted || (!f.solo && files.some((x) => x.solo)) ? 0 : f.volume)
+// An Arrange-only solo must not silence every part when switching to Live.
+export function mixTracks(song) {
+  if (song.mode !== 'live') return song.tracks
+  const homes = new Set(song.patterns.map(p => p.homeTrackId))
+  return song.tracks.filter(t => homes.has(t.id))
+}
 export function mixFiles(project) {
   const files = project.version === 2 ? liveFiles(project) : project.files
   return files.filter((f) => f.code.trim()).map((f) => ({ ...f, volume: mixLevel(f, files) }))

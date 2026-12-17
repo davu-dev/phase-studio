@@ -375,3 +375,101 @@
     height: 31px;
   }
 }
+
+.sample-strip, .new-row .rail-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sample-strip {
+  padding: 5px 12px;
+  background: var(--panel);
+  overflow: auto;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+}
+.sample-strip button {
+  flex: none;
+  font-size: 12px;
+}
+.sample-strip [draggable] {
+  color: #7cdece;
+  background: #69d6c516;
+  border: 1px solid #69d6c52b;
+  cursor: grab;
+}
+.sample-strip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 16em;
+}
+.sample-strip [draggable]:hover { background: #69d6c530 }
+.new-row .rail-label svg { width: 15px }
+.new-lane {
+  margin: 5px 0;
+  padding: 6px;
+  border: 1px dashed #42605f;
+  color: #7cdece;
+}
+.new-lane button {
+  position: sticky;
+  left: calc(var(--rail-width) + 6px);
+  max-width: calc(100cqw - var(--rail-width) - 18px);
+}
+.new-lane:hover { background: #69d6c510 }
+.audio-peaks {
+  position: absolute;
+  left: 0;
+  top: 48%;
+  height: 45%;
+  pointer-events: none;
+}
+.audio-peaks canvas, .timeline .audio-peaks svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.audio-peaks polyline {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.audio-peaks strong { color: var(--danger) }
+.audio-inspector {
+  flex-shrink: 1;
+  max-height: min(55%, 370px);
+  overflow: auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.audio-inspector .clip-tools { flex-wrap: wrap }
+.timeline:has(.audio-inspector) .timeline-scroll { min-height: min(145px, 35%) }
+.audio-inspector .clip-values label:nth-child(4) input { width: 100px }
+.timeline .region-editor section {
+  padding: 0;
+  border: 0;
+  background: none;
+  gap: 3px;
+}
+.timeline .region-editor .wave-display { min-height: clamp(54px, 9vh, 94px) }
+.region-editor .sampler-controls label { align-items: stretch; gap: 3px }
+.region-editor .sampler-controls input { max-width: none }
+.timeline .region-editor button.wave-handle { padding: 0; min-height: 0 }
+.region-editor .wave-scale input { height: 15px; max-width: none }
+.region-editor header { font-size: 12px }
+@container (max-width: 610px) {
+  .audio-inspector .clip-values { grid-template-columns: repeat(6, minmax(0, 1fr)) }
+  .audio-inspector .clip-values label { grid-column: span 2 }
+  .audio-inspector .clip-values label:nth-child(4) input { width: 100% }
+  .audio-inspector .clip-values label:nth-child(n+4) { grid-column: span 3 }
+  .region-editor .wave-editor header { flex-wrap: nowrap }
+  .region-editor .wave-editor header .spacer { display: none }
+  .region-editor .wave-editor header strong { flex: 1 }
+  .region-editor .wave-editor .sampler-controls label { flex-basis: 40% }
+  .region-editor .wave-editor .sampler-controls button { flex: 1 0 auto }
+}
+@media (max-height: 565px) {
+  .audio-inspector { max-height: 34vh }
+}

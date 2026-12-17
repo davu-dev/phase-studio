@@ -1,3 +1,4 @@
+import { splitRegion } from '../sampler/regions.js'
 import { ticksPerCycle } from '../studio/time.js'
 import { baseName, unique, colors } from '../project.js'
 
@@ -7,8 +8,10 @@ export function newClip(id, patternId, trackId, start, length = 4 * ticksPerCycl
 
 // Portable rows can carry nullable links outside the strict code edit schema.
 // Project only the new copy, preserving the original document for round trips.
-export function addClip(song, { id, patternId, trackId, start, length, offset, clock, muted }) {
-  const clip = { id, patternId, trackId, start, length, offset, clock, muted }
+export function addClip(song, { id, patternId, assetId, trackId, start, length, offset, clock, muted, region }) {
+  const clip = assetId != null
+    ? { id, assetId, trackId, start, length, offset, clock: 'local', muted: muted ?? false, ...(region && { region }) }
+    : { id, patternId, trackId, start, length, offset, clock, muted }
   return { type: 'add', targetId: song.id, payload: { clip } }
 }
 
@@ -27,10 +30,11 @@ export function arrangeParts(song, bars = 4, ids) {
   return edits
 }
 
-export function splitClip(clip, tick, newId) {
+export function splitClip(clip, tick, newId, asset, bpm) {
   const length = tick - clip.start
   if (!Number.isSafeInteger(tick) || length <= 0 || length >= clip.length)
     throw Error('Place the playhead inside the clip to split it.')
+  if (clip.assetId != null) return splitRegion(clip, tick, newId, asset, bpm)
   return [
     { ...clip, length },
     { ...clip, id: newId, start: tick, length: clip.length - length,

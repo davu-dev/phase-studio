@@ -49,6 +49,7 @@ import { addClip, newClip } from './arrange/placements'
 import Timeline from './arrange/Timeline'
 import Lab from './Lab'
 import { MakeInstrument } from './sampler/Sampler'
+import { newRegion } from './sampler/regions'
 import { sampleSounds } from './sampler/instrument'
 import Bottom, { Transport } from './Console'
 import Dialogs, { ExportMenu } from './Dialogs'
@@ -61,6 +62,9 @@ import {
   loadStudio,
   withStarter,
   createProject,
+  createAudioProject,
+  colors,
+  mixTracks,
   restoreLive,
   unique,
   cleanName,
@@ -219,6 +223,7 @@ function StudioView({ initial, store }) {
   const arrange = project.mode === 'arrange'
   const [recording, setRecording] = useState(false)
   const [reviewTake, setReviewTake] = useState(null)
+  const [selectedItem, selectItem] = useState(null)
   const [position, setPosition] = useState(0),
     [selection, setSelection] = useState(null),
     [pausedPerformance, setPausedPerformance] = useState(null),
@@ -286,9 +291,10 @@ function StudioView({ initial, store }) {
     return () => mq.removeEventListener('change', handle)
   }, [])
   useEffect(() => {
-    const levels = Object.fromEntries(project.tracks.map(t => [t.id, mixLevel(t, project.tracks)]))
+    const tracks = mixTracks(project)
+    const levels = Object.fromEntries(tracks.map(t => [t.id, mixLevel(t, tracks)]))
     setMix(levels, project.tracks)
-  }, [project.tracks])
+  }, [project.tracks, project.mode])
   useEffect(() => {
     const cleanup = () => {
       endCapture(false)
@@ -419,7 +425,7 @@ function StudioView({ initial, store }) {
     setError(e)
     setPanel('Console')
     setExpanded(false)
-    setView('editor')
+    setView(arrange && !e.fileId ? 'timeline' : 'editor')
     log(e.message, 'error', e)
     if (e.fileId) openFile(e.fileId, e.line)
   }
@@ -482,7 +488,40 @@ function StudioView({ initial, store }) {
     setView(next)
     if (innerWidth <= 820) showExplorer(false)
   }
+  function placeRecording(asset, start, trackId) {
+    if (recording || reviewTake) return notify('Finish performance capture before arranging.')
+    const edits = []
+    if (!arrange) edits.push({ type: 'mode', targetId: project.id, payload: { mode: 'arrange' } })
+    if (!trackId) {
+      trackId = uid()
+      const name = unique(baseName(asset.name) || 'Audio', project.tracks)
+      const track = { id: trackId, name, color: colors[(project.tracks.length + 2) % colors.length],
+        volume: .85, muted: false, solo: false, pan: 0, outputId: 'master' }
+      edits.push({ type: 'add', targetId: project.id, payload: { track } })
+    }
+    const clip = newRegion(uid(), asset, trackId, start, arrange ? bpm : project.bpm)
+    try {
+      update(undefined, [...edits, addClip(project, clip)])
+      switchMode('arrange', false)
+      selectItem(clip.id)
+      setDialog(null)
+    } catch (error) { notify(error.message) }
+  }
   function switchMode(mode, edit = true) {
+    if (edit && mode === 'live' && !files.length) {
+      setDialog({
+        title: 'Create a Live pattern', action: 'Create pattern', value: 'main.strudel',
+        hint: 'Live plays patterns. Your audio tracks will stay in Arrange.',
+        confirm: name => {
+          const blank = newFile(name, '', project.tracks.length)
+          update({ active: blank.id, open: [blank.id] }, [
+            addFileEdit(blank), { type: 'mode', targetId: project.id, payload: { mode } },
+          ])
+          switchMode(mode, false)
+        },
+      })
+      return
+    }
     if (mode !== project.mode) {
       halt()
       setSelection(null)
@@ -500,6 +539,7 @@ function StudioView({ initial, store }) {
     }
     halt()
     clearPerformanceTrace()
+    selectItem(null)
     setSelection(null)
     setLogs([])
     setError(null)
@@ -554,7 +594,7 @@ function StudioView({ initial, store }) {
         const name = nameAvailable(value, studio.projects, rename ? project.id : null)
         if (rename) update(undefined, [{ type: 'rename', targetId: project.id, payload: { name } }])
         else if (copy) changeProject({ ...copySong(state.documentSong, uid), name })
-        else changeProject(createProject(name))
+        else changeProject(kind === 'New audio' ? createAudioProject(name) : createProject(name))
       },
     })
   }
@@ -584,7 +624,7 @@ function StudioView({ initial, store }) {
     }
     if (remove) {
       edits.push({ type: 'remove', targetId: id })
-      if (files.length === 1) {
+      if (files.length === 1 && !arrange) {
         const blank = newFile('main.strudel')
         edits.push(addFileEdit(blank))
         changes.open = [blank.id]
@@ -995,6 +1035,9 @@ function StudioView({ initial, store }) {
       <button onClick={() => projectDialog('New')}>
         <Plus /> New project
       </button>
+      <button onClick={() => projectDialog('New audio')}>
+        <AudioLines /> New audio project
+      </button>
       <hr />
       <button onClick={() => state.commit(true)}>
         <CheckCheck /> Save project
@@ -1225,6 +1268,8 @@ function StudioView({ initial, store }) {
             {arrange && (
               <Timeline key={project.id} song={state.documentSong} visible={view === 'timeline' && !expanded}
                 playing={playing} bpm={bpm} position={position} locate={locate}
+                readAsset={state.readAsset} mediaRevision={mediaRevision} placeRecording={placeRecording}
+                selected={selectedItem} select={selectItem}
                 selection={selection} setSelection={setSelection}
                 history={history} travel={travel} update={update} notify={notify}
                 openFile={openFile} setDialog={setDialog} openCapture={openCapture} patternMenu={patternMenu} />
@@ -1330,9 +1375,9 @@ function StudioView({ initial, store }) {
                 <div className="empty-editor">
                   <Logo />
                   <h2>No open files</h2>
-                  <button className="secondary" onClick={() => openFile(files[0].id)}>
+                  {files.length > 0 && <button className="secondary" onClick={() => openFile(files[0].id)}>
                     Open {files[0].name}
-                  </button>
+                  </button>}
                   <button onClick={() => createFile()}>
                     <Plus />
                     New file
@@ -1350,7 +1395,7 @@ function StudioView({ initial, store }) {
               logs={logs}
               clear={() => setLogs([])}
               files={files}
-              tracks={project.tracks}
+              tracks={mixTracks(project)}
               onMix={(track, changes) => update(undefined, [{ type: 'mix', targetId: track.id, payload: changes }])}
               playing={playing}
               goToFile={openFile}
@@ -1398,7 +1443,7 @@ function StudioView({ initial, store }) {
           </span>
         )}
         <div className="spacer" />
-        {view === 'timeline' ? <span>{project.tracks.length} tracks · {project.clips.length} clips</span>
+        {view === 'timeline' ? <span>{project.tracks.length} {project.tracks.length === 1 ? 'track' : 'tracks'} · {project.clips.length} {project.clips.length === 1 ? 'clip' : 'clips'}</span>
         : view === 'editor' && file?.kind ? <span>Visual · {file.kind}</span>
         : view === 'editor' && file ? (
           <>
@@ -1421,7 +1466,7 @@ function StudioView({ initial, store }) {
         )}
       </footer>
       {dialog?.kind === 'make-instrument' ?
-        <MakeInstrument asset={dialog.asset} voices={voices} readAsset={state.readAsset} close={() => setDialog(null)}
+        <MakeInstrument asset={dialog.asset} trimFrames={dialog.trimFrames} voices={voices} readAsset={state.readAsset} close={() => setDialog(null)}
           save={instrument => {
             const edits = [{ type: 'add', targetId: project.id, payload: { instrument } }]
             const song = state.documentSong
@@ -1460,6 +1505,10 @@ function StudioView({ initial, store }) {
         actions={asset => <div className="sample-actions">
           <button className="secondary" onClick={() => setDialog({ kind: 'make-instrument', asset })}>
             <Piano />Make instrument
+          </button>
+          <button className="secondary" disabled={recording || !!reviewTake}
+            onClick={() => placeRecording(asset, arrange ? (playing ? getTick() : position) : 0)}>
+            <AudioLines />{arrange ? 'Place at playhead' : 'Place in Arrange'}
           </button>
           {project.instruments.filter(p => p.assetId === asset.id).map(p =>
             <button key={p.id} className="secondary" onClick={() => { setDialog(null); selectSound(p.id) }}>

@@ -1,11 +1,12 @@
 import { addWindowEvent, compileSources } from '../engine-patterns.js'
-import { secondsAt, ticksAt, ticksPerCycle } from './time.js'
+import { regionAt } from '../sampler/regions.js'
+import { ticksAt, ticksPerCycle } from './time.js'
 
 function audioEvent(clip, asset, tick, bpm) {
-  const sourceFrame = clip.offset + Math.round(secondsAt(tick - clip.start, bpm) * asset.sampleRate)
-  const available = ticksAt((asset.frames - sourceFrame) / asset.sampleRate, bpm)
-  const durationTicks = Math.min(clip.start + clip.length - tick, available)
-  if (durationTicks <= 0) return
+  const region = regionAt(clip, asset, tick, bpm)
+  if (!region) return
+  const { sourceFrame, frames } = region
+  const durationTicks = Math.min(clip.start + clip.length - tick, ticksAt(frames / asset.sampleRate, bpm))
   return {
     trackId: clip.trackId, clipId: clip.id, tick, durationTicks, sourceFrame,
     value: { assetId: asset.id }, locations: [],
@@ -43,7 +44,7 @@ export async function compileScore(song, logTarget) {
       if (clip.muted || start >= end) continue
       const entering = resume || (!live && start === clip.start)
       if (clip.assetId != null) {
-        if (!entering) continue
+        if (!entering && !range.resumeAudio) continue
         const event = audioEvent(clip, assets.get(clip.assetId), start, bpm)
         if (event) addWindowEvent(result, event)
         continue

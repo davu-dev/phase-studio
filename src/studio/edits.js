@@ -40,7 +40,10 @@ function add(song, payload) {
   if (payload.clip) {
     fields(payload, ['clip'])
     const keys = ['id', 'trackId', 'patternId', 'clock', 'start', 'length', 'offset', 'muted']
-    fields(payload.clip, keys, keys)
+    if (payload.clip.assetId != null) {
+      const required = ['id', 'trackId', 'assetId', 'start', 'length', 'offset']
+      fields(payload.clip, [...required, 'clock', 'muted', 'region'], required)
+    } else fields(payload.clip, keys, keys)
     song.clips = [...song.clips, payload.clip]
     return
   }
@@ -59,16 +62,17 @@ function add(song, payload) {
     song.patches = [...song.patches, payload.patch]
     return
   }
-  fields(payload, ['pattern', 'track'], ['pattern', 'track'])
+  fields(payload, ['pattern', 'track'], ['track'])
   const { pattern, track } = payload
-  fields(pattern, ['id', 'name', 'kind', pattern.kind === 'code' ? 'source' : 'phrase', 'homeTrackId'])
   fields(track, ['id', 'name', 'color', 'outputId', 'volume', 'pan', 'solo', 'muted'])
+  checkTrack(track)
+  song.tracks = [...song.tracks, track]
+  if (!('pattern' in payload)) return
+  fields(pattern, ['id', 'name', 'kind', pattern.kind === 'code' ? 'source' : 'phrase', 'homeTrackId'])
   if (pattern.homeTrackId !== track.id) throw Error('Invalid Live pattern.')
   checkPattern(pattern)
   checkName(pattern.name)
-  checkTrack(track)
   song.patterns = [...song.patterns, pattern]
-  song.tracks = [...song.tracks, track]
 }
 
 function remove(song, pattern, patch) {
@@ -126,6 +130,12 @@ function apply(song, { type, targetId, payload }) {
         return
       }
       if (asset) return void (song.assets = song.assets.filter(a => a !== asset))
+      if (track && !song.patterns.some(p => p.homeTrackId === track.id)) {
+        if (song.clips.some(c => c.trackId === track.id)) throw Error('Move or remove this track’s clips first.')
+        song.tracks = song.tracks.filter(t => t !== track)
+        song.lanes = song.lanes.filter(l => l.targetId !== track.id)
+        return
+      }
       if (clip) return void (song.clips = song.clips.filter(c => c !== clip))
       if (marker) return void (song.markers = song.markers.filter(m => m !== marker))
       return remove(song, pattern, patch)
@@ -141,8 +151,18 @@ function apply(song, { type, targetId, payload }) {
       return
     case 'clip':
       if (!clip) break
-      fields(payload, ['trackId', 'patternId', 'clock', 'start', 'length', 'offset', 'muted'])
-      replace('clips', { ...clip, ...payload })
+      if (clip.assetId != null) {
+        fields(payload, ['trackId', 'start', 'length', 'offset', 'muted', 'region'])
+        const next = { ...clip, ...structuredClone(payload) }
+        if ('offset' in payload && !('region' in payload) && clip.region?.origin) {
+          next.region = { ...clip.region }
+          delete next.region.origin
+        }
+        replace('clips', next)
+      } else {
+        fields(payload, ['trackId', 'patternId', 'clock', 'start', 'length', 'offset', 'muted'])
+        replace('clips', { ...clip, ...payload })
+      }
       return
     case 'marker':
       if (!marker) break

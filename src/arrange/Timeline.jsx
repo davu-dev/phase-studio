@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  ScanLine, Copy, Flag, Link2, Plus, Redo2, Repeat2, Scissors, Trash2,
+  AudioLines, ScanLine, Copy, Flag, Link2, Plus, Redo2, Repeat2, Scissors, Trash2,
   Undo2, Unlink, VolumeX, X, ZoomIn, ZoomOut, ListMusic, Repeat,
 } from 'lucide-react'
+import RegionEditor, { ClipWaveform, SampleStrip, sampleDrop, useOverviews } from '../sampler/RegionEditor'
 import { PatternIcon } from '../visual/CodePreview'
 import { IconButton, MenuButton } from '../ui'
 import { uid, baseName, cleanName, mixLevel } from '../project'
@@ -75,21 +76,24 @@ function railsFor(clips) {
 
 export default function Timeline({
   song, visible, playing, bpm, position, locate, selection, setSelection,
+  selected, select, readAsset, mediaRevision, placeRecording,
   history, travel, update, notify, openFile, setDialog, openCapture, patternMenu,
 }) {
   const [snap, setSnap] = useState(beat / 4)
   const [zoom, setZoom] = useState(1)
-  const [selected, select] = useState(null)
+  const overviews = useOverviews(readAsset, mediaRevision)
   const [preview, setPreview] = useState(null)
   const ruler = useRef()
   const drag = useRef()
   const { tracks, patterns, clips, loop, markers } = song
   const links = new Map()
-  for (const c of clips) links.set(c.patternId, (links.get(c.patternId) || 0) + 1)
+  const assets = new Map(song.assets.map(a => [a.id, a]))
+  for (const c of clips) if (c.patternId) links.set(c.patternId, (links.get(c.patternId) || 0) + 1)
   const byPattern = new Map(patterns.map(p => [p.id, p]))
   const active = clips.find(c => c.id === selected)
   const marker = markers.find(m => m.id === selected)
   const current = preview?.clip ?? active
+  const recording = assets.get(current?.assetId)
   const range = preview?.range ?? selection
   const cycle = preview?.loop ?? loop
   const cursor = () => playing ? getTick() : position
@@ -102,6 +106,11 @@ export default function Timeline({
   const span = bars * bar
   const percent = tick => tick / span * 100 + '%'
   const bounds = r => ({ left: percent(r.start), width: percent(r.end - r.start) })
+  const openSamples = () => setDialog({ kind: 'library' })
+  const drop = trackId => sampleDrop(song, placeRecording, x => {
+    const box = ruler.current.getBoundingClientRect()
+    return round((x - box.left) * span / box.width)
+  }, trackId)
   const apply = (...edits) => {
     try {
       update(undefined, edits)
@@ -120,8 +129,9 @@ export default function Timeline({
   }
   function split() {
     try {
-      const [first, second] = splitClip(active, round(cursor()), uid())
-      if (apply(clipEdit(active, { length: first.length }), addClip(song, second))) select(second.id)
+      const [first, second] = splitClip(active, round(cursor()), uid(), recording, bpm)
+      const changes = { length: first.length, ...(recording && { region: first.region }) }
+      if (apply(clipEdit(active, changes), addClip(song, second))) select(second.id)
     } catch (e) { notify(e.message) }
   }
   function changeLoop(payload) {
@@ -144,7 +154,7 @@ export default function Timeline({
     })
   }
   function keyDown(e) {
-    if (!active || e.target.closest('input,select,dialog,.popover') || e.altKey || e.metaKey || e.ctrlKey) return
+    if (!active || e.target.closest('input,select,dialog,.popover,.wave-handle,.sample-strip') || e.altKey || e.metaKey || e.ctrlKey) return
     const index = tracks.findIndex(t => t.id === active.trackId)
     const delta = e.key === 'ArrowLeft' ? -snap : snap
     switch (e.key.toLowerCase()) {
@@ -271,9 +281,9 @@ export default function Timeline({
           disabled={!loop && !clips.length} onClick={() => changeLoop(loop ? null : selection ?? { start: 0, end: songEnd(song) })}>
           <Repeat /><span>Loop</span>
         </button>
-        <button title="Capture selection" aria-label="Capture selection" onClick={() => openCapture(active?.id)}>
+        {!!patterns.length && !recording && <button title="Capture selection" aria-label="Capture selection" onClick={() => openCapture(active?.id)}>
           <ScanLine /><span>Capture selection</span>
-        </button>
+        </button>}
         {patternMenu}
         <div className="spacer" />
         <label><span>Snap</span><select aria-label="Snap" value={snap} onChange={e => setSnap(+e.target.value)}>
@@ -284,7 +294,8 @@ export default function Timeline({
         <button title="Reset zoom" onClick={() => setZoom(1)}>{zoom * 100}%</button>
         <IconButton title="Zoom in" disabled={zoom >= 8} onClick={() => setZoom(zoom * 2)}><ZoomIn /></IconButton>
       </div>
-      {!clips.length && <div className="arrange-start">
+      {!!assets.size && <SampleStrip song={song} open={openSamples} place={asset => placeRecording(asset, round(cursor()))} />}
+      {!clips.length && !!patterns.length && <div className="arrange-start">
         <button className="primary" onClick={() => {
           const edits = arrangeParts(song, 4, patterns.map(uid))
           if (edits.length) apply(...edits)
@@ -339,36 +350,58 @@ export default function Timeline({
                   <h4>Place at playhead</h4>
                   {patterns.map(p => <button key={p.id}
                     onClick={() => insert(newClip(uid(), p.id, track.id, round(cursor()), p.phrase?.length))}>{p.name}</button>)}
+                  {song.assets.map(a => <button key={a.id} onClick={() => placeRecording(a, round(cursor()), track.id)}>
+                    <AudioLines />{a.name}
+                  </button>)}
+                  {!patterns.some(p => p.homeTrackId === track.id) && !items.length &&
+                    <button className="remove" onClick={() => apply(remove(track))}><Trash2 />Remove empty track</button>}
                 </>}><Plus /></MenuButton>
               </div>
-              <div className={'track-lane' + (mixLevel(track, tracks) ? '' : ' quiet')}>
+              <div {...drop(track.id)} className={'track-lane' + (mixLevel(track, tracks) ? '' : ' quiet')}>
                 {items.map(({ clip, rail }) => {
+                  const asset = assets.get(clip.assetId)
                   const pattern = byPattern.get(clip.patternId)
+                  const source = asset ?? pattern
                   return <button key={clip.id} className={'clip' + (clip.muted ? ' muted' : '')}
-                    title={pattern.name + ' · Double-click to edit source'} aria-pressed={selected === clip.id}
+                    title={source.name + (asset ? ' · Edit audio' : ' · Double-click to edit source')} aria-pressed={selected === clip.id}
                     style={{ left: percent(clip.start), width: percent(clip.length), '--rail': rail }}
                     onPointerDown={e => begin(e, e.target.closest('.resize-edge') ? 'resize' : 'move', clip)}
-                    onClick={e => { select(clip.id); e.currentTarget.focus({ preventScroll: true }) }} onDoubleClick={() => openFile(clip.patternId)}>
-                    {clip.muted ? <VolumeX /> : links.get(clip.patternId) > 1 ? <Link2 /> : <PatternIcon kind={pattern.kind} />}<span>{title(pattern)}</span>
+                    onClick={e => { select(clip.id); e.currentTarget.focus({ preventScroll: true }) }} onDoubleClick={() => {
+                      if (!asset) openFile(clip.patternId)
+                      else locate(clip.start)
+                    }}>
+                    {clip.muted ? <VolumeX /> : asset ? <AudioLines /> : links.get(clip.patternId) > 1 ? <Link2 /> : <PatternIcon kind={pattern.kind} />}
+                    <span>{title(source)}</span>
+                    {asset && <ClipWaveform {...{ clip, asset, bpm, overviews }} />}
                     <i className="resize-edge" title="Resize clip" />
                   </button>
                 })}
               </div>
             </div>
           })}
+          {(!!assets.size || !tracks.length) && <div className="track-row new-row">
+            <div className="rail-label"><AudioLines />Audio</div>
+            <div className="new-lane" {...drop()}>
+              <button onClick={openSamples}><Plus />{assets.size ? 'Drop a sample here for a new track' : 'Add WAV from Samples'}</button>
+            </div>
+          </div>}
           <div className="time-overlay">
             {range && <div className="range-shade" style={bounds(range)} />}
             <Playhead position={position} playing={playing && visible} span={span} />
           </div>
         </div>
       </div>
-      <div className="inspector">
+      <div className={'inspector' + (recording ? ' audio-inspector' : '')}>
         {current ? <>
           <div className="clip-tools">
-            <button aria-label="Edit source" title="Edit source" onClick={() => openFile(current.patternId)}>
-              <PatternIcon kind={byPattern.get(current.patternId).kind} /><strong>{title(byPattern.get(current.patternId))}</strong>
-            </button>
-            <IconButton title="Make independent" onClick={() => apply(...makeIndependent(song, current, uid(), uid()))}><Unlink /></IconButton>
+            {recording ? <button aria-label="Locate audio start" title="Locate audio start" onClick={() => locate(current.start)}>
+              <AudioLines /><strong>{title(recording)}</strong>
+            </button> : <>
+              <button aria-label="Edit source" title="Edit source" onClick={() => openFile(current.patternId)}>
+                <PatternIcon kind={byPattern.get(current.patternId).kind} /><strong>{title(byPattern.get(current.patternId))}</strong>
+              </button>
+              <IconButton title="Make independent" onClick={() => apply(...makeIndependent(song, current, uid(), uid()))}><Unlink /></IconButton>
+            </>}
             <div className="spacer" />
             <button title="Repeat after clip (R)" aria-label="Repeat" onClick={() => duplicate(true)}><Repeat2 /><span>Repeat</span></button>
             <button title="Duplicate at playhead (D)" aria-label="Duplicate" onClick={() => duplicate()}><Copy /><span>Duplicate</span></button>
@@ -380,14 +413,18 @@ export default function Timeline({
             <Position name="Start" label="Bar" tick={current.start} onChange={start => edit({ start })} />
             <NumberField name="Length in beats" label="Length (beats)" min={0.001} step={0.25} value={beats(current.length)}
               onChange={v => edit({ length: Math.round(v * beat) })} />
-            <NumberField name="Offset in ticks" label="Offset (ticks)" value={current.offset} onChange={offset => edit({ offset })} />
+            <NumberField name={recording ? 'Offset in frames' : 'Offset in ticks'} label={recording ? 'Slip (frames)' : 'Offset (ticks)'}
+              value={current.offset} onChange={offset => edit({ offset })} />
             <label>Track<select aria-label="Track" value={current.trackId} onChange={e => edit({ trackId: e.target.value })}>
               {tracks.map(t => <option key={t.id} value={t.id}>{title(t)}</option>)}
             </select></label>
-            <label>Clock<select aria-label="Clock" value={current.clock} onChange={e => edit({ clock: e.target.value })}>
+            {!recording && <label>Clock<select aria-label="Clock" value={current.clock} onChange={e => edit({ clock: e.target.value })}>
               <option value="local">Local</option><option value="song">Follow song</option>
-            </select></label>
+            </select></label>}
           </div>
+          {recording && visible && <RegionEditor key={'wave-' + current.id} clip={current} asset={recording}
+            {...{ assets, clips, bpm, readAsset, mediaRevision, edit, apply, notify }}
+            send={trimFrames => setDialog({ kind: 'make-instrument', asset: recording, trimFrames })} />}
         </> : marker ? <div className="clip-fields">
           <button title="Rename section" onClick={() => changeMarker(marker)}><Flag />{marker.name}</button>
           <Position name="Start" tick={marker.tick}

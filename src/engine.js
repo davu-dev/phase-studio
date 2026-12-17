@@ -1,6 +1,7 @@
 import { sampleLibrary } from './sampler/buffers.js'
 import { createSynth, supportsSound } from './synth.js'
-import { mixLevel } from './project.js'
+import { regionAt, scheduleRegion } from './sampler/regions.js'
+import { mixLevel, mixTracks } from './project.js'
 import { performanceTrace } from './visual/capture.js'
 import { patternCode } from './visual/code.js'
 import { scoreInput } from './studio/song.js'
@@ -57,8 +58,9 @@ function openProgram(signal) {
     compile(song) {
       return request({ song: scoreInput(song) })
     },
-    async query(plan, from, until) {
+    async query(plan, from, until, recover = false) {
       const windows = [...plan.windows(from, until)]
+      if (recover && windows.length) windows[0].range.resumeAudio = true
       const batches = windows.length === 1
         ? [await request(windows[0])]
         : await request({ windows })
@@ -98,9 +100,13 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
   bus.connect(destination)
   const tracks = new Map()
   const warned = new Set()
-  for (const track of song.tracks) {
+  const channels = mixTracks(song)
+  const clips = new Map(song.clips?.map(clip => [clip.id, clip]))
+  const assets = new Map(song.assets?.map(asset => [asset.id, asset]))
+  const regions = new Map()
+  for (const track of channels) {
     const channel = context.createGain()
-    channel.gain.value = levels[track.id] ?? mixLevel(track, song.tracks) ?? 1
+    channel.gain.value = levels[track.id] ?? mixLevel(track, channels) ?? 1
     channel.connect(bus)
     tracks.set(track.id, { channel, synth: createSynth(context, channel, patches, media) })
   }
@@ -112,10 +118,29 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
         }
       }
     },
-    schedule(events, origin, cps, trace) {
+    schedule(events, origin, bpm, trace) {
+      const cps = bpm / 240
       for (const event of events) {
-        if (event.sourceFrame != null) continue // Audio clips arrive with the sampler.
-        const { synth } = tracks.get(event.trackId)
+        const { synth, channel } = tracks.get(event.trackId)
+        const time = origin + event.start
+        if (event.sourceFrame != null) {
+          // If a tab wakes up mid-window, recover only missed entries.
+          // A long region may already be sounding across many refills.
+          const key = event.pass + ':' + event.clipId
+          const buffer = media.buffers.get(event.value.assetId)
+          if (!buffer || regions.has(key)) continue
+          const when = Math.max(time, context.currentTime)
+          const remaining = event.duration - (when - time)
+          if (remaining <= 0) continue
+          const tick = event.tick + ticksAt(when - time, bpm)
+          const region = regionAt(clips.get(event.clipId), assets.get(event.value.assetId), tick, bpm)
+          if (!region) continue
+          region.frames = Math.min(region.frames, remaining * buffer.sampleRate)
+          const voice = scheduleRegion(context, buffer, region, when, channel)
+          regions.set(key, voice)
+          voice.source.onended = () => regions.delete(key)
+          continue
+        }
         const file = files.get(event.fileId)
         event.code = file.source
         const sound = event.value.s
@@ -124,7 +149,6 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
           const message = `${file.name}: Sound “${sound}” is missing. Using a fallback voice.`
           onWarning(Object.assign(new Error(message), { fileId: file.id }))
         }
-        const time = origin + event.start
         // Skip expired notes if a tab has been suspended, instead of firing
         // the entire backlog on the first available sample.
         if (time < context.currentTime - 0.06) continue
@@ -138,6 +162,8 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
       }
     },
     stop(time = context.currentTime) {
+      for (const voice of regions.values()) voice.stop(time)
+      regions.clear()
       for (const { synth } of tracks.values()) synth.stop(time)
       setTimeout(() => bus.disconnect(), Math.max(0, time - context.currentTime) * 1000 + 80)
     },
@@ -333,7 +359,33 @@ function retire(session, when) {
   session.graph.stop(when)
 }
 
+let audition
+export async function previewRegion(buffer, region, control) {
+  audition?.abort()
+  audition = control
+  const ctx = liveContext(control)
+  const gain = ctx.createGain()
+  gain.gain.value = volume
+  gain.connect(ctx.destination)
+  let voice
+  try {
+    await startTransport(ctx, control.signal)
+    control.signal.throwIfAborted()
+    voice = scheduleRegion(ctx, buffer, region, ctx.currentTime, gain)
+    await new Promise(resolve => {
+      voice.source.onended = resolve
+      control.signal.addEventListener('abort', resolve, { once: true })
+    })
+  } finally {
+    if (audition === control) audition = null
+    voice?.stop()
+    gain.disconnect()
+    releaseAudio(control)
+  }
+}
+
 export function stop() {
+  audition?.abort()
   if (recording) stoppedTake = finishPerformance()
   else advanceTrace()
   pending?.control.abort()
@@ -369,10 +421,10 @@ async function pump(session) {
     // A suspended tab skips the backlog rather than scheduling every missed wrap.
     const from = Math.max(session.until, cursor)
     const until = Math.min(from + session.step, plan.length)
-    const events = await program.query(plan, from, until)
+    const events = await program.query(plan, from, until, from > session.until)
     await media.preload(events)
     if (session !== current) return
-    graph.schedule(events, origin, plan.bpm / 240, session.trace)
+    graph.schedule(events, origin, plan.bpm, session.trace)
     session.events = session.events
       .filter(event => event.start + Math.max(event.duration, 0.065) > now)
       .concat(events)
@@ -387,6 +439,7 @@ async function pump(session) {
 }
 
 export async function playSong(song, options = {}) {
+  audition?.abort()
   return start(song, options, Object.create(null))
 }
 
@@ -419,6 +472,20 @@ async function start(song, options, levels) {
     const step = Math.ceil(ticksAt(1, bpm))
     const media = sampleLibrary(context, song, { ...options, signal: control.signal })
     const previous = options.from === undefined && current
+    // Warm referenced audio before committing to a handoff. Keep the
+    // current performance if a replacement recording cannot be verified.
+    if (song.mode === 'arrange') {
+      const limit = (loop ?? song.loop)?.end ?? Infinity
+      for (const clip of song.clips) {
+        if (!clip.assetId || clip.muted || clip.start >= limit) continue
+        const buffer = await media.load(clip.assetId)
+        control.signal.throwIfAborted()
+        if (!buffer) {
+          const name = song.assets.find(a => a.id === clip.assetId).name
+          throw Error('Relink ' + name + ' in Sample library before playing this arrangement.')
+        }
+      }
+    }
     async function prepare(lead) {
       const replacement = previous && handoff(previous, elapsed(previous), lead)
       const plan = playback(song, bpm, {
@@ -440,12 +507,13 @@ async function start(song, options, levels) {
     const { plan, until, events, time } = batch
     checkSession(song, bpm)
     const trace = performanceTrace([...(song.patches ?? []), ...media.instruments.values()])
-    for (const track of song.tracks) levels[track.id] ??= mixLevel(track, song.tracks)
+    const channels = mixTracks(song)
+    for (const track of channels) levels[track.id] ??= mixLevel(track, channels)
     graph = mixer(context, monitor, song, media, onWarning, levels)
     if (previous && time < context.currentTime + 0.015)
       throw Error('Update took too long. The previous performance is still playing.')
     const origin = time ?? context.currentTime + 0.035
-    graph.schedule(events, origin, bpm / 240, trace)
+    graph.schedule(events, origin, bpm, trace)
     control.signal.throwIfAborted()
     if (previous && origin <= context.currentTime)
       throw Error('Update took too long. The previous performance is still playing.')
@@ -506,7 +574,7 @@ async function bounce(context, program, graph, media, plan, signal, progress) {
       const events = await program.query(plan, from, to)
       await media.preload(events)
       signal.throwIfAborted()
-      graph.schedule(events, 0, bpm / 240)
+      graph.schedule(events, 0, bpm)
       if (canPause || to === length) {
         const pause = to < length ? context.suspend(secondsAt(to, bpm) - 0.1) : null
         if (rendering) await context.resume()

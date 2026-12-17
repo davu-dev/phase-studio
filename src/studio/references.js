@@ -1,3 +1,4 @@
+import { checkRegion } from '../sampler/regions.js'
 import { supportsSound } from '../synthVoices.js'
 import { checkPhrase } from '../visual/code.js'
 import { validatePatch } from '../synthPatches.js'
@@ -232,6 +233,8 @@ function inspectSong(song, newId) {
     position(clip.offset, 'clip offset')
     if (clip.assetId != null && clip.offset >= entries.get(clip.assetId).row.frames)
       throw Error('Audio clip starts beyond the recording.')
+    if (clip.assetId != null) checkRegion(clip, entries.get(clip.assetId).row)
+    else if ('region' in clip) throw Error('Pattern clips cannot contain audio settings.')
     position(clip.start + clip.length, 'clip end')
     if (clip.patternId != null) {
       if (!['local', 'song'].includes(clip.clock) || typeof clip.muted !== 'boolean')

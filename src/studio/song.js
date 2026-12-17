@@ -93,8 +93,18 @@ export function scoreInput({ mode, bpm, tempoSource, patterns, clips = [], asset
     patterns: patterns.map(({ id, name, kind, source, phrase, homeTrackId }) => ({
       id, name, kind, homeTrackId, ...(kind === 'code' ? { source } : { phrase }),
     })),
-    clips: mode === 'live' ? [] : clips.map(({ id, trackId, patternId, assetId, start, length, offset, clock, muted }) => ({
+    clips: mode === 'live' ? [] : clips.map(({ id, trackId, patternId, assetId, start, length, offset, clock, muted, region }) => ({
       id, trackId, patternId, assetId, start, length, offset,
+      ...(assetId && region && { region: {
+        version: region.version, loop: region.loop,
+        trimFrames: { start: region.trimFrames.start, end: region.trimFrames.end },
+        fadeInTicks: region.fadeInTicks, fadeOutTicks: region.fadeOutTicks,
+        ...('headTicks' in region && { headTicks: region.headTicks }),
+        ...('tailTicks' in region && { tailTicks: region.tailTicks }),
+        ...(region.origin && { origin: {
+          frame: region.origin.frame, ticks: region.origin.ticks, bpm: region.origin.bpm,
+        } }),
+      } }),
       clock: clock === 'song' ? 'song' : 'local', muted: Boolean(muted),
     })),
     instruments: instruments.map(p => ({

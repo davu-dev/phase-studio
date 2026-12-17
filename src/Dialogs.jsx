@@ -11,7 +11,8 @@ import {
   SquareArrowOutUpRight,
 } from 'lucide-react'
 import { Modal } from './ui'
-import { download, exportProject, mixLevel, calculatedTempo, clamp, uid } from './project'
+import { regionAt } from './sampler/regions'
+import { download, exportProject, mixLevel, mixTracks, calculatedTempo, clamp, uid } from './project'
 import { checkBackupLimits } from './studio/song'
 import { packSong, recoverSong } from './studio/bundle'
 import Library from './sampler/Library'
@@ -177,19 +178,23 @@ function Reference({ close, insert, patches }) {
     </Modal>
   )
 }
-function audibleLayers(song, range) {
+function audibleLayers(song, range, bpm) {
   const patterns = song.patterns.filter(p => p.kind === 'code' ? p.source.trim() : p.phrase.events.length)
   const destinations = new Set()
   if (song.mode === 'live') {
     for (const p of patterns) destinations.add(p.homeTrackId)
   } else {
     const sources = new Set(patterns.map(p => p.id))
+    const assets = new Map(song.assets.map(a => [a.id, a]))
     for (const clip of song.clips) {
-      if (!clip.muted && sources.has(clip.patternId) && clip.start < range.end && clip.start + clip.length > range.start)
+      const tick = Math.max(clip.start, range.start)
+      if (clip.muted || tick >= Math.min(clip.start + clip.length, range.end)) continue
+      if (sources.has(clip.patternId) || (clip.assetId && regionAt(clip, assets.get(clip.assetId), tick, bpm)))
         destinations.add(clip.trackId)
     }
   }
-  return song.tracks.filter(t => destinations.has(t.id) && mixLevel(t, song.tracks) > 0).length
+  const tracks = mixTracks(song)
+  return tracks.filter(t => destinations.has(t.id) && mixLevel(t, tracks) > 0).length
 }
 function AudioExport({ song, close, bpm, notify, selection, readAsset }) {
   const [omissions, showOmissions] = useState(null)
@@ -205,7 +210,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset }) {
   const range = selected ? selection : renderRange(song, +cycles)
   const tempo = resolved?.bpm ?? bpm
   const seconds = secondsAt(range.end - range.start, tempo)
-  const audible = audibleLayers(song, range)
+  const audible = audibleLayers(song, range, tempo)
   const size = seconds * (format === 'wav' ? sampleRate * 4 : 24000) / 1e6
   useEffect(() => () => controller.current?.abort(), [])
   function cancel() {
@@ -226,7 +231,8 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset }) {
         onPlan: plan => {
           setResolved(plan)
           // Compile all referenced code first, even if the range has no active tracks.
-          if (!audible) throw Error('Add a pattern and unmute at least one layer in this range.')
+          if (!audibleLayers(song, range, plan.bpm))
+            throw Error('Add a pattern or audio clip and unmute at least one layer in this range.')
         },
         signal: c.signal,
         onProgress: (p) => report(clamp(p, 0, 1)),
@@ -301,7 +307,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset }) {
             calculatedTempo(song, resolved?.tempoFileId) ? ' Calculated in code.' : ' Code can override tempo.'}
           {' '}Up to 10 minutes. Stereo buffer alone uses {(seconds * sampleRate * 8 / 1e6).toFixed(1)} MB.
         </small>
-        <p>Runs {live ? 'all project' : 'placed pattern'} code with current mix levels. Only export code you trust.</p>
+        {!!song.patterns.length && <p>Runs {live ? 'all project' : 'placed pattern'} code with current mix levels. Only export code you trust.</p>}
         {error && <p className="failure">{error}</p>}
         {busy && <progress value={progress} max="1" />}
         <footer>
@@ -617,7 +623,7 @@ function Composition({ song, project, selection, close, dialog, readAsset }) {
         </button>}
       </> : <p>Play a procedural part first to convert the events you heard.</p>}
       <footer className="score-actions">
-        <button className="secondary" onClick={() => exportFiles(project)}>Original files</button>
+        <button className="secondary" disabled={!project.files.length} onClick={() => exportFiles(project)}>Original files</button>
         <button className="secondary" onClick={() => exportBackup(song, readAsset, fail)}>Project backup</button>
         <button disabled={!report?.code} className="primary"
           onClick={() => download(song.name.slice(0, 48) + ' - Composition.strudel', report.code, 'text/plain')}>
@@ -643,7 +649,7 @@ export function ExportMenu({ project, song, active, sound, setDialog, readAsset,
           <FileCode2 /> Current file <small>.{active.name.split('.').pop()}</small>
         </button>
       )}
-      <button onClick={() => exportFiles(project)}>
+      <button disabled={!project.files.length} onClick={() => exportFiles(project)}>
         <FolderArchive /> All code <small>.zip</small>
       </button>
       {sound && !sound.assetId && (

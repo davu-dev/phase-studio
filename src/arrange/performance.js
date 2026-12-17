@@ -1,4 +1,4 @@
-import { baseName, mixLevel, unique } from '../project.js'
+import { baseName, mixLevel, mixTracks, unique } from '../project.js'
 import { ticksPerBeat } from '../studio/time.js'
 import { knobValues } from '../studio/references.js'
 
@@ -45,11 +45,12 @@ export function recordPerformance({ start, end, base, bpm = base.bpm, newId }, c
         for (const [key, value] of Object.entries(knobValues(patch))) move(base.patches[i].id, key, local, value)
       })
     }
+    const channels = mixTracks({ ...session, tracks })
     for (const p of session.patterns) {
       const i = first.tracks.findIndex(t => t.id === p.homeTrackId)
       const track = tracks.find(t => t.id === p.homeTrackId)
       const target = base.tracks[i]
-      const audible = mixLevel(track, tracks) > 0 && (p.kind === 'code' ? !!p.source.trim() : p.phrase.events.length > 0)
+      const audible = mixLevel(track, channels) > 0 && (p.kind === 'code' ? !!p.source.trim() : p.phrase.events.length > 0)
       move(target.id, 'volume', local, track.volume)
       if (audible && !level.has(target.id)) level.set(target.id, track.volume)
       let source = sources.get(p.id)
