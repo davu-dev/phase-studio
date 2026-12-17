@@ -1,0 +1,21 @@
+{
+  "stack": "setcpm(30)\nconst line = x=>note(x).s(\"sine\")\nlead: line(\"a3 [c4 e4] g3 ~\")\n$: s(\"bd*2\")\n_bass: line(\"g2\")\neach(p=>p.gain(.7))\nall(p=>p.pan(.3))",
+  "layered": "p1: note(\"c4*2\")\n_$: s(\"hh\")\n$: note(\"d4*2\")",
+  "reverse": "const xx = [60,64,67,69]\n$: note(seq(...xx)).rev().gain(.8)\n$: s(\"bd*2,hh*4\")",
+  "solo": "S$: note(\"c4 e4\")\nB: note(\"g4\")",
+  "chords": "chord(\"<Cmaj7 Dm7>\").voicing().s(\"piano\")",
+  "step": "stepcat(\"a b c\", \"d e f g h\").sound()",
+  "shared": "const echoNote = register('echoNote', (x, p) => p.add(x))\n$: note(\"60 64\").echoNote(2)",
+  "micro": "n(\"0 1 2 3\").scale(\"A3:minor\").s(\"triangle\")",
+  "change": "setcps(.5)\n$: note(\"c4*2\").s(\"sine\")\n$: cps(\"<.5 1>\")",
+  "hook": "$: note(\"a3 e4\").onTrigger(()=>{},false)",
+  "mute": "a: s(\"sd\")\nb_: s(\"cp\")\n$:note(\"a3 c4 e4\")",
+  "hush": "a: note(\"e2\")\nhush()\n$: note(\"g3\")",
+  "edo": "n(\"0 2 4 6 4 2\").edoScale(\"C:LLsLLLs:2:1\")",
+  "xen": "i(\"0 1 2\").xen([1,1.25,1.5]).withBase(440).ftranspose(1.5)",
+  "mondo": "mondo`s [bd sd] # gain .5`",
+  "tidal": "await initTidal(); tidal`d1 $ s \"bd*4\"\n\nd2 $ s \"[- hh]*4\"`",
+  "jux": "note(\"a4 c5 e5 [~ d5]\").jux(rev).s(\"triangle\").gain(.2)",
+  "rational": "setcpm(137/4)\n$:s(\"hh(5,8)\").swingBy(.13,4)\n$:note(\"<f2 a2>\").fast(3)",
+  "broken": "$: note(\"a3 e4\")\n$: note("
+}

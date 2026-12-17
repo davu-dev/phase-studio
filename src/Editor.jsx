@@ -163,8 +163,9 @@ function watchNotes(view, latest) {
     const { file, getActiveEvents } = latest.current
     const ranges = new Map()
     for (const event of getActiveEvents()) {
-      if (event.fileId !== file.id || event.code !== file.code || !Array.isArray(event.locations)) continue
+      if (!Array.isArray(event.locations)) continue
       for (const location of event.locations) {
+        if ((location?.fileId ?? event.fileId) !== file.id || (location?.code ?? event.code) !== file.code) continue
         const { start, end } = location ?? {}
         if (
           Number.isInteger(start) &&
@@ -201,6 +202,7 @@ function reportCursor(state, latest) {
 // Tempo changes and patterns added by Sound Lab should preserve the cursor,
 // folds and undo history outside the edited region.
 function syncDocument(view, code) {
+  code = code.replace(/\r\n?/g,'\n')
   const previous = view.state.doc.toString()
   if (previous === code) return
   let from = 0,
@@ -237,11 +239,17 @@ function documentState(latest, selection) {
   )
   return EditorState.create({
     doc: latest.current.file.code,
-    selection,
+    selection: selection ?? (latest.current.file.cursor && {
+      anchor:Math.min(latest.current.file.cursor.anchor, latest.current.file.code.replace(/\r\n/g,'\n').length),
+      head:Math.min(latest.current.file.cursor.head, latest.current.file.code.replace(/\r\n/g,'\n').length),
+    }),
     extensions: [
       basicSetup,
       Prec.highest(EditorView.domEventHandlers({
-        blur() { latest.current.onCommit() },
+        blur(event,view) {
+          const { anchor, head } = view.state.selection.main
+          latest.current.onCommit({anchor,head})
+        },
         keydown(event, view) {
           if (!(event.ctrlKey || event.metaKey) || event.altKey) return false
           const key = event.key.toLowerCase()
@@ -319,7 +327,7 @@ const Editor = forwardRef(function Editor(props, ref) {
       view.dispatch({ effects: saved?.scroll ?? EditorView.scrollIntoView(0, { y: 'start' }) })
     }
     const reset = !props.drafting &&
-      (wasDraft.current || view.state.doc.toString() !== file.code)
+      (wasDraft.current || view.state.doc.toString() !== file.code.replace(/\r\n?/g,'\n'))
     syncDocument(view, file.code)
     if (reset) {
       // The committed edit now belongs to the project history. Start a

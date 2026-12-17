@@ -1,7 +1,31 @@
-import { defineConfig } from 'vite'
+import { build, defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+// The pinned graph (including Tidal's two WASMs) needs to load in an
+// opaque-origin worker, without any imports back into the host origin.
+function isolatedLanguage() {
+  const id = 'virtual:strudel-language'
+  return {
+    name: 'strudel-language',
+    resolveId(name) { if (name === id) return '\0' + id },
+    async load(name) {
+      if (name !== '\0' + id) return
+      const [result] = await build({
+        configFile:false, logLevel:'error',
+        build:{
+          write:false, target:'es2022',
+          lib:{entry:'src/strudel/worker.js', formats:['es'], fileName:'language'},
+          rollupOptions:{output:{inlineDynamicImports:true}},
+        },
+      })
+      const chunk = result.output.find(x=>x.isEntry)
+      for (const file of Object.keys(chunk.modules)) if (file.startsWith('/')) this.addWatchFile(file)
+      return 'export default ' + JSON.stringify(chunk.code)
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), isolatedLanguage()],
   base: './',
   optimizeDeps: {
     include: [

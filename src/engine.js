@@ -1,3 +1,4 @@
+import { connect, startLanguage } from './strudel/evaluate.js'
 import { createSampleHost } from './platform/sampleSources.js'
 import { sampleLibrary } from './sampler/buffers.js'
 import { resolveVoice, soundKey } from './synthVoices.js'
@@ -14,79 +15,25 @@ import { liveContext, releaseAudio, startTransport } from './liveAudio.js'
 // A program handles one request at a time. If user JavaScript stalls, kill
 // only that worker. A new edit never overwrites a working live program until
 // the first batch of replacement notes has compiled and scheduled.
-function openProgram(signal, samples) {
-  signal.throwIfAborted()
-  const worker = new Worker(new URL('./engine-worker.js', import.meta.url), { type: 'module' })
-  const { port1: port, port2 } = new MessageChannel()
-  worker.postMessage(null, [port2])
-  const close = () => {
-    port.close()
-    worker.terminate()
-  }
-  signal.addEventListener('abort', close, { once: true })
-
-  function request(data) {
+function openProgram(signal, samples, profile) {
+  let session
+  if (profile !== 'strudel') {
     signal.throwIfAborted()
-    return new Promise((resolve, reject) => {
-      let remaining = 8000, started, timeout, waiting = 0, finished = false
-      function resume() {
-        started = performance.now()
-        timeout = setTimeout(() =>
-          finish(reject, new Error('Pattern timed out. Check for infinite loops or very dense sequences.')), remaining)
-      }
-      resume()
-      const abort = () => finish(reject, signal.reason)
-      function finish(done, value) {
-        finished = true
-        signal.removeEventListener('abort', abort)
-        clearTimeout(timeout)
-        port.onmessage = worker.onerror = null
-        done(value)
-      }
-      signal.addEventListener('abort', abort, { once: true })
-      worker.onerror = (e) => finish(reject, new Error(e.message || 'Unable to load the Strudel engine.'))
-      port.onmessage = async ({ data }) => {
-        if (data.sampleRequest) {
-          const {run, id, spec, base, reset} = data.sampleRequest
-          if (!samples || samples.generation !== run) return
-          // Count JavaScript time separately from permission, I/O and decode.
-          if (!waiting++) {
-            clearTimeout(timeout)
-            remaining -= performance.now() - started
-          }
-          let error
-          try {
-            if (reset) samples.resetLoadedSounds()
-            else await samples.registerSamples(spec, base)
-          } catch (cause) {
-            error = cause.message
-          }
-          if (finished || signal.aborted) return
-          if (!--waiting) resume()
-          port.postMessage({ sampleResponse: { run, id, error } })
-          return
-        }
-        if (data.error != null) {
-          finish(reject, Object.assign(new Error(data.error), { fileId: data.fileId, line: data.line }))
-        } else {
-          finish(resolve, data.result)
-        }
-      }
-      port.postMessage(data)
-    })
+    session = connect(new Worker(new URL('./engine-worker.js', import.meta.url), {type:'module'}),signal,samples)
   }
-
+  function request(data) { return session.request(data) }
   return {
     composition(input) {
       return request({ composition: input })
     },
     async compile(song) {
       await samples.setup()
+      if (profile === 'strudel') session = await startLanguage(signal,samples)
       const metadata = await request({ song: scoreInput(song), run: samples.generation })
       samples.verifyRegistry()
       // After the last awaited samples() call, tell the worker which
       // selectors can outlast their step. No URLs, grants or bytes cross.
-      if (samples.registry.size) port.postMessage({ sampleNames:[...samples.registry.keys()] })
+      if (samples.registry.size) session.port.postMessage({ sampleNames:[...samples.registry.keys()] })
       return metadata
     },
     async query(plan, from, until, recover = false) {
@@ -102,8 +49,7 @@ function openProgram(signal, samples) {
       })
     },
     close() {
-      signal.removeEventListener('abort', close)
-      close()
+      session?.close()
     },
   }
 }
@@ -204,7 +150,18 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
         }
         const file = files.get(event.fileId)
         event.code = file.source
+        if (song.profile === 'strudel') {
+          for (const loc of event.locations ?? []) {
+            if (loc.fileId && loc.fileId !== file.id) loc.code = files.get(loc.fileId)?.source
+          }
+        }
         const sound = event.value.s
+        if (song.profile === 'strudel' && !event.sample && sound &&
+            (!supportsSound(String(sound),patches,song.instruments) ||
+             (soundKey(sound).startsWith('gm_') && !media.instruments.has(soundKey(sound)) &&
+              !patches.some(p=>p.slug===soundKey(sound))))) {
+          throw Object.assign(Error(file.name+': Unavailable Strudel sound “'+sound+'”. Load its samples first.'),{fileId:file.id})
+        }
         if (!event.sample && onWarning && sound && !warned.has(sound) && !supportsSound(String(sound), patches, song.instruments)) {
           warned.add(sound)
           const message = `${file.name}: Sound “${sound}” is missing. Using a fallback voice.`
@@ -608,7 +565,7 @@ async function start(song, options, levels) {
   try {
     checkSession(song)
     const samples = (options.sampleHost ?? createSampleHost()).begin(song, { ...options, signal: control.signal })
-    const program = openProgram(control.signal, samples)
+    const program = openProgram(control.signal, samples, song.profile)
     const [, metadata] = await Promise.all([enableAudio(control.signal), program.compile(song)])
     control.signal.throwIfAborted()
     const { bpm } = metadata
@@ -796,7 +753,7 @@ export async function renderSong(song, {
 } = {}) {
   if (!['wav', 'mp3'].includes(format)) throw new Error('Choose WAV or MP3.')
   const samples = sampleHost.begin(song, { signal, readAsset })
-  const program = openProgram(signal, samples)
+  const program = openProgram(signal, samples, song.profile)
   let buffer
   try {
     onProgress?.(0)

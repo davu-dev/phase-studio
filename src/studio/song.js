@@ -37,7 +37,7 @@ function migrateProject(project, newId) {
   }))
   const { files, ...metadata } = project
   return resolveSong({
-    ...metadata, version: 2, revision: 0, mode: 'live', tracks, patterns, buses: [],
+    ...metadata, profile:'phase', version: 2, revision: 0, mode: 'live', tracks, patterns, buses: [],
     master: { id: 'master' }, clips: [], assets: [], instruments: [], markers: [],
     lanes: [], takes: [], loop: null,
   })
@@ -63,7 +63,7 @@ export function liveFiles(song) {
   const tracks = new Map(song.tracks.map(track => [track.id, track]))
   return song.patterns.map(p => {
     const { muted, solo, volume, color } = tracks.get(p.homeTrackId)
-    return { id: p.id, name: p.name, code: patternCode(p), ...(p.kind !== 'code' && { kind: p.kind }), muted, solo, volume, color }
+    return { id: p.id, name: p.name, code: patternCode(p), ...(p.cursor && { cursor:p.cursor }), ...(p.kind !== 'code' && { kind: p.kind }), muted, solo, volume, color }
   })
 }
 
@@ -82,13 +82,13 @@ export function restoreProjectV2(data, newId) {
 
 // Only the fields used to compile and query music cross the worker boundary.
 // In particular, never clone sample bytes, patches or recording data.
-export function scoreInput({ mode, bpm, tempoSource, patterns, clips = [], assets = [], patches = [], instruments = [] }) {
+export function scoreInput({ profile, runtimePin, mode, bpm, tempoSource, patterns, clips = [], assets = [], patches = [], instruments = [] }) {
   const source = ({ slug, assetId, trimFrames }) => ({
     slug, assetId, ...(trimFrames && { trimFrames: { start: trimFrames.start, end: trimFrames.end } }),
   })
   const sampled = new Set(instruments.flatMap(p => [p.assetId, ...(p.zones ?? []).map(z => z.assetId)]))
   return {
-    mode, bpm, ...(tempoSource && { tempoSource }),
+    ...(profile === 'strudel' && { profile, runtimePin }), mode, bpm, ...(tempoSource && { tempoSource }),
     patchSlugs: patches.map(p => p.slug),
     patterns: patterns.map(({ id, name, kind, source, phrase, homeTrackId }) => ({
       id, name, kind, homeTrackId, ...(kind === 'code' ? { source } : { phrase }),

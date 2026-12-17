@@ -1,3 +1,5 @@
+import { conflicts } from './strudel/profile.js'
+import { TrustDialog } from './strudel/RuntimePicker'
 import { sampleContext, packOptions } from './visual/sample'
 import { useSampleHost } from './sampler/Packs'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -64,6 +66,7 @@ import {
   loadStudio,
   withStarter,
   createProject,
+  createStrudelSet,
   createAudioProject,
   colors,
   mixTracks,
@@ -156,7 +159,7 @@ function Minimap({ code, go }) {
 }
 // A display name or live mixer adjustment never requires recompilation.
 const signature = (p, mediaRevision) => JSON.stringify([
-  mediaRevision, p.samplePacks, p.sampleLocks,
+  mediaRevision, p.profile, p.runtimePin, p.samplePacks, p.sampleLocks,
   p.patterns.map(f => [f.id, f.homeTrackId, f.source ?? f.phrase]), p.bpm, p.tempoSource, p.patches.map(({ name, ...sound }) => sound),
   p.instruments.map(({ name, ...settings }) => settings),
   p.assets.map(a => [a.id, a.frames, a.sampleRate, a.channels]),
@@ -240,6 +243,7 @@ function StudioView({ initial, store }) {
     [pausedPerformance, setPausedPerformance] = useState(null),
     [performance, setPerformance] = useState(null),
     [pending, setPending] = useState(false)
+  const trusted = useRef()
   const ed = useRef(),
     toastTimer = useRef(),
     generation = useRef(0),
@@ -261,6 +265,7 @@ function StudioView({ initial, store }) {
   }
   function travel(direction) {
     const next = state.travel(direction)
+    if (next && next.profile !== project.profile) { halt(); trusted.current = null }
     if (next && next.mode !== project.mode) switchMode(next.mode, false)
     else if (view === 'lab' && next && !next.patches.length && !next.instruments.length) setView('editor')
     setError(null)
@@ -376,6 +381,7 @@ function StudioView({ initial, store }) {
     if (reviewTake) return setDialog({ kind: 'performance', take: reviewTake })
     if (recording) return halt()
     if (bpm < 30 || bpm > 320) return notify('Capture requires 30–320 BPM.')
+    if (!playing && requestTrust(toggleCapture)) return
     beginPerformance()
     setRecording(true)
     notify('Capturing Live changes · Update to apply edits · No microphone')
@@ -440,7 +446,19 @@ function StudioView({ initial, store }) {
     log(e.message, 'error', e)
     if (e.fileId) openFile(e.fileId, e.line)
   }
+  function requestTrust(callback) {
+    if (project.profile !== 'strudel') return false
+    const key = JSON.stringify([project.id,conflicts(project)])
+    if (trusted.current === key) return false
+    setDialog({kind:'trust', confirm() {
+      trusted.current = key
+      setDialog(null)
+      callback()
+    }})
+    return true
+  }
   async function run(p) {
+    if (requestTrust(()=>run(p))) return
     state.commit()
     p ??= history.current
     const n = ++generation.current
@@ -551,6 +569,7 @@ function StudioView({ initial, store }) {
       return
     }
     halt()
+    trusted.current = null
     clearPerformanceTrace()
     selectItem(null)
     setSelection(null)
@@ -902,7 +921,7 @@ function StudioView({ initial, store }) {
       </>
     )
   }
-  async function load(list, signal, relinkId) {
+  async function load(list, signal, relinkId, newSet = false) {
     const revision = history.current.revision
     function checkTarget() {
       signal.throwIfAborted()
@@ -914,6 +933,8 @@ function StudioView({ initial, store }) {
       checkBackupLimits(applyBatch(song, { projectId: song.id, revision, selection, edits }))
       update(selection, edits)
     }
+    if (newSet && list.some(f=>/\.json$|\.wav$|\.phase.*\.zip$/i.test(f.name)))
+      throw Error('Choose code files or a ZIP of patterns for the new Strudel set.')
     const size = list.reduce((a, f) => a + f.size, 0)
     async function preflight(assets) {
       const missing = []
@@ -981,9 +1002,10 @@ function StudioView({ initial, store }) {
       if (!/\.(strudel|m?js|txt)$/i.test(name))
         throw Error('Choose a .strudel, .js, .txt, .zip or Phase JSON file.')
       if (code.includes('\0')) throw Error('Expected plain text code.')
-      incoming.push(
-        newFile(unique(fileName(name), [...files, ...incoming], true), code, files.length + incoming.length),
-      )
+      const existing = newSet ? incoming : [...files, ...incoming]
+      const file = newFile(unique(fileName(name), existing, true), code, existing.length)
+      if (newSet || project.profile === 'strudel') file.code = code
+      incoming.push(file)
     }
     for (const f of list) {
       checkTarget()
@@ -1016,6 +1038,12 @@ function StudioView({ initial, store }) {
     }
     checkTarget()
     if (!incoming.length && !sounds.length) throw Error('No supported files found.')
+    if (newSet) {
+      const name = unique(baseName(incoming[0].name) || 'Strudel set', studio.projects)
+      if (changeProject(createStrudelSet(name,incoming))) notify('Opened Strudel set · Press Play to run')
+      return
+    }
+    if (incoming.length) trusted.current = null
     if (incoming.length) appendFiles(incoming, sounds, applyImport)
     else if (sounds.length) {
       applyImport({ sound: sounds[0].id }, sounds.map(addPatchEdit))
@@ -1066,6 +1094,16 @@ function StudioView({ initial, store }) {
           <Undo2 /> Previous versions
         </button>
       )}
+      <button onClick={() => setDialog({kind:'profile', change(profile) {
+        halt()
+        trusted.current = null
+        clearPerformanceTrace()
+        update(undefined,[{type:'profile', targetId:project.id,payload:{profile}}])
+        setError(null)
+        setDialog(null)
+      }})}>
+        <Braces /> Runtime · {project.profile === 'strudel' ? 'Strudel' : 'Phase'}
+      </button>
       <button onClick={() => projectDialog('Rename')}>
         <Pencil /> Rename project
       </button>
@@ -1367,7 +1405,13 @@ function StudioView({ initial, store }) {
                 <Editor
                   key={project.id}
                   file={file}
-                  onCommit={state.commitTyping}
+                  onCommit={selection => {
+                    state.commitTyping()
+                    if (file && !file.kind && selection && project.profile === 'strudel' &&
+                        (!state.draft || state.draft.targetId !== file.id || state.drafting)) {
+                      update({targetId:file.id,cursor:{version:1,...selection}})
+                    }
+                  }}
                   onTravel={travel}
                   drafting={state.drafting}
                   onChange={(code) => {
@@ -1463,6 +1507,7 @@ function StudioView({ initial, store }) {
             {!state.status.saved ? 'Saving…' : state.draft ? 'Draft saved' : 'Saved in this browser'}
           </span>
         )}
+        {project.profile === 'strudel' && <span className="runtime-label">Strudel</span>}
         <div className="spacer" />
         {view === 'timeline' ? <span>{project.tracks.length} {project.tracks.length === 1 ? 'track' : 'tracks'} · {project.clips.length} {project.clips.length === 1 ? 'clip' : 'clips'}</span>
         : view === 'editor' && file?.kind ? <span>Visual · {file.kind}</span>
@@ -1476,7 +1521,7 @@ function StudioView({ initial, store }) {
             <b className="divide spaces" />
             <span>
               <Braces />
-              Strudel
+              {project.profile === 'strudel' ? project.runtimePin.slice(0,7) : 'Phase'}
             </span>
           </>
         ) : (
@@ -1505,6 +1550,7 @@ function StudioView({ initial, store }) {
       dialog?.kind === 'capture' ? <CaptureDialog song={project} trace={dialog.trace} clipId={dialog.clipId}
         selection={arrange ? selection : null} close={() => setDialog(null)}
         save={(name, phrase, start) => copyLayer(name, { kind: phraseKind(phrase), phrase }, 'capture', start)} /> :
+      dialog?.kind === 'trust' ? <TrustDialog song={project} confirm={dialog.confirm} close={()=>setDialog(null)}/> :
       <Dialogs setDialog={setDialog} sampleHost={sampleHost} sampleStatus={sampleStatus}
         createTake={createTake} discardTake={() => { setReviewTake(null); setDialog(null) }}
         dialog={dialog}

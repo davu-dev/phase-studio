@@ -1,3 +1,4 @@
+import { checkProfile } from '../strudel/profile.js'
 import { sampleContext } from '../visual/sample.js'
 import { checkLocks, checkPacks } from '../strudel/sampleRegistry.js'
 import { checkRegion } from '../sampler/regions.js'
@@ -87,6 +88,12 @@ export function checkPerformanceLane(lane, song) {
 
 export function checkPattern(pattern) {
   if (pattern.kind === 'code') {
+    if ('cursor' in pattern) {
+      const c = pattern.cursor
+      if (!c || c.version !== 1 || Object.keys(c).length !== 3 ||
+          [c.anchor,c.head].some(n=>!Number.isInteger(n) || n < 0 || n > pattern.source?.length))
+        throw Error('Invalid editor position.')
+    }
     if (typeof pattern.source !== 'string' || 'phrase' in pattern) throw Error('Invalid code pattern.')
   } else {
     const keys = ['id', 'name', 'kind', 'homeTrackId', 'phrase', 'instrumentId']
@@ -164,6 +171,8 @@ export function validateSong(song) {
 
 function inspectSong(song, newId) {
   if (song?.version !== 2) throw Error('Unsupported song version.')
+  if (!('profile' in song)) song.profile = 'phase'
+  checkProfile(song.profile, song.runtimePin)
   checkName(song.name)
   if ('samplePacks' in song) checkPacks(song.samplePacks)
   if ('sampleLocks' in song) checkLocks(song.sampleLocks)

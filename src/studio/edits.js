@@ -1,3 +1,4 @@
+import { runtimePin } from '../strudel/profile.js'
 import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkTempo, checkTrack, validateSong } from './references.js'
 
 const controls = [
@@ -148,6 +149,13 @@ function apply(song, { type, targetId, payload }) {
       if (clip) return void (song.clips = song.clips.filter(c => c !== clip))
       if (marker) return void (song.markers = song.markers.filter(m => m !== marker))
       return remove(song, pattern, patch)
+    case 'profile':
+      if (!project) break
+      fields(payload, ['profile'], ['profile'])
+      song.profile = payload.profile
+      if (song.profile === 'strudel') song.runtimePin = runtimePin
+      else delete song.runtimePin
+      return
     case 'mode':
       if (!project) break
       fields(payload, ['mode'])
@@ -199,7 +207,10 @@ function apply(song, { type, targetId, payload }) {
       if (pattern?.kind !== 'code') break
       fields(payload, ['source'])
       if (typeof payload.source !== 'string') throw Error('Invalid code source.')
-      replace('patterns', { ...pattern, source: payload.source })
+      replace('patterns', { ...pattern, source: payload.source, ...(pattern.cursor && {
+        cursor: { version:1, anchor:Math.min(pattern.cursor.anchor,payload.source.length),
+          head:Math.min(pattern.cursor.head,payload.source.length) },
+      }) })
       return
     case 'tempo':
       if (!project) break
@@ -234,6 +245,11 @@ function apply(song, { type, targetId, payload }) {
 }
 
 export function select(song, selection) {
+  if (selection?.cursor) {
+    const {cursor, targetId} = selection
+    fields(selection,['cursor','targetId'])
+    return validateSong({ ...song, patterns:song.patterns.map(p=>p.id === targetId ? {...p,cursor} : p) })
+  }
   fields(selection, ['active', 'open', 'sound'])
   return validateSong({ ...song, ...structuredClone(selection) })
 }

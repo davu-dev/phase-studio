@@ -577,7 +577,141 @@
       "bank and chop change the actual source audio"
     ]
   },
-  "measured": [],
+  "measured": [
+    {
+      "id": "E3:stack",
+      "family": "E3",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "stack"
+    },
+    {
+      "id": "E3:layered",
+      "family": "E3",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "layered"
+    },
+    {
+      "id": "E1:reverse",
+      "family": "E1",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "reverse"
+    },
+    {
+      "id": "E3:solo",
+      "family": "E3",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "solo"
+    },
+    {
+      "id": "E1:chords",
+      "family": "E1",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "chords"
+    },
+    {
+      "id": "E2:step",
+      "family": "E2",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "step"
+    },
+    {
+      "id": "E1:shared",
+      "family": "E1",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "shared"
+    },
+    {
+      "id": "E1:micro",
+      "family": "E1",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "micro"
+    },
+    {
+      "id": "E3:change",
+      "family": "E3",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "change"
+    },
+    {
+      "id": "E3:hook",
+      "family": "E3",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "hook"
+    },
+    {
+      "id": "E3:mute",
+      "family": "E3",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "mute"
+    },
+    {
+      "id": "E3:hush",
+      "family": "E3",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "hush"
+    },
+    {
+      "id": "E2:edo",
+      "family": "E2",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "edo"
+    },
+    {
+      "id": "E2:xen",
+      "family": "E2",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "xen"
+    },
+    {
+      "id": "E2:mondo",
+      "family": "E2",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "mondo"
+    },
+    {
+      "id": "E2:tidal",
+      "family": "E2",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "tidal"
+    },
+    {
+      "id": "E1:jux",
+      "family": "E1",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "jux"
+    },
+    {
+      "id": "E1:rational",
+      "family": "E1",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "rational"
+    },
+    {
+      "id": "E1:broken",
+      "family": "E1",
+      "task": 17,
+      "fixture": "language.json",
+      "expected": "broken"
+    }
+  ],
   "environments": {
     "macOS Chrome": {
       "os": "macOS",

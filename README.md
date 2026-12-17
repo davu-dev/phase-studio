@@ -12,7 +12,17 @@ On iPhone and iPad, open the studio in Safari and tap **Play** or a Sound Lab ke
 
 Use the project name at the top left to create, switch, rename, duplicate or delete projects. Use **+** next to Patterns to create a file. Right-click a file or use its **…** menu for more actions. You can use a new blank project to import an existing piece without layering it over the starter.
 
-In **Live**, each nonempty file runs as an independent part. All parts play together. Closing a tab leaves its part in the mix. **Mixer** controls level, mute and solo in playback and exports. The top volume control affects monitoring only. Muting a file still evaluates its code, so comment out unfinished expressions.
+### Choose a runtime
+
+Existing projects use **Phase**. To start a shared set, open **Import**, select **Open code as a new Strudel set**, then choose code files or a ZIP. Put helper files first. To switch a project in place, choose **Projects → Runtime**. Switching stops playback and keeps the source and arrangement. Review any local sound names that overlap the Strudel registry.
+
+**Strudel** uses the [pinned language](https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224), including Mondo, xen, EDO, stepwise and Tidal with `await initTidal()`. Double quotes and backticks enter mini-notation. Single quotes are literal. Files share definitions, labels and transforms in order. Use `$:` for an anonymous layer or `lead:` for a named layer. An underscore at either end mutes a label. A name such as `Slead` solos it. Each update starts with a clean scope.
+
+Opening a set runs no code. **Play** and audio export run JavaScript in all files, including muted and unplaced files. The Strudel worker has a separate browser origin and can still use the network. Run only trusted code. Dynamic module imports support the bundled Strudel language libraries. This profile still uses Phase audio, sample packs and a single project tempo. Upstream sound engines, scheduled callbacks and interactive visuals are pending. Use **Project backup** to keep the source and runtime pin.
+
+### Mix files
+
+In **Phase Live**, each nonempty file runs as an independent part. All parts play together. Closing a tab leaves its part in the mix. **Mixer** controls level, mute and solo in playback and exports. The top volume control affects monitoring only. Muting a file still evaluates its code, so comment out unfinished expressions.
 
 Here is a two-layer idea for a new project.
 
@@ -180,6 +190,8 @@ Only play or render code you trust. Strudel programs execute JavaScript inside a
 The “Language” arrangement uses Phase synthesizers and drums. The lead and piano phrasing were checked against two [piano roll](https://onlinesequencer.net/4328336) [transcriptions](https://onlinesequencer.net/3657949) and a [guitar transcription](https://www.chords-and-tabs.net/song/name/porter-robinson-language-2).
 
 ## Source
+
+The original SHA-256 hashes for the pinned Strudel language are in `src/strudel/upstream/manifest.json`. Verify the archive in `THIRD_PARTY_NOTICES.txt`, extract it and run `node scripts/vendor-language.mjs /path/to/strudel` to reproduce the vendored graph. Normal builds require only the repository and locked npm dependencies.
 
 Source is in `src/`. To develop or rebuild, use Node.js 22.12+ or 24 and npm.
 

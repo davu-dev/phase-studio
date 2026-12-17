@@ -1,3 +1,5 @@
+import { conflicts } from './strudel/profile.js'
+import { RuntimePicker, SetWarning } from './strudel/RuntimePicker'
 import { BundleDownloads, DependencyReport } from './sampler/Dependencies.jsx'
 import { sampleDependencies, usesPacks } from './sampler/dependencies'
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
@@ -222,6 +224,8 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
     controller.current = null
     close()
   }
+  const [mapped, setMapped] = useState(false)
+  const needsMapping = song.profile === 'strudel' && conflicts(song).length>0
   async function start(e) {
     e.preventDefault()
     const c = (controller.current = new AbortController())
@@ -312,8 +316,12 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
           {' '}Up to 10 minutes. Stereo buffer alone uses {(seconds * sampleRate * 8 / 1e6).toFixed(1)} MB.
         </small>
         {usesPacks(song) && <DependencyReport song={song}/>}
-        {!!song.patterns.length && <p>Runs {live ? 'all project' : 'placed pattern'} code with current mix levels. Only export code you trust.</p>}
+        {song.profile === 'strudel' ? <SetWarning song={song}/> : !!song.patterns.length && <p>Runs {live ? 'all project' : 'placed pattern'} code with current mix levels. Only export code you trust.</p>}
         {error && <p className="failure">{error}</p>}
+        {needsMapping && <label className="dialog-line">
+          Use local sounds for these names
+          <input type="checkbox" required checked={mapped} onChange={e=>setMapped(e.target.checked)}/>
+        </label>}
         {busy && sampleStatus && <p role="status">{sampleStatus}</p>}
         {busy && <progress value={progress} max="1" />}
         <footer>
@@ -359,9 +367,10 @@ function useDialogRead(close) {
 function ImportDialog({ close, load }) {
   const { read, error, dismiss } = useDialogRead(close)
   const [hover, setHover] = useState(false)
+  const [newSet, setNewSet] = useState(false)
   const input = useRef()
   function select(files) {
-    if (files.length) read(signal => load([...files], signal))
+    if (files.length) read(signal => load([...files], signal, null, newSet))
   }
   return (
     <Modal title="Import" onClose={dismiss}>
@@ -392,8 +401,12 @@ function ImportDialog({ close, load }) {
       >
         <Upload size={24} /> Drop files or click to browse
       </button>
+      <label className="dialog-line">
+        Open code as a new Strudel set
+        <input type="checkbox" checked={newSet} onChange={e=>setNewSet(e.target.checked)}/>
+      </label>
       <p className="info-row">
-        <FileCode2 /> Add code files or a ZIP of patterns to this project.
+        <FileCode2 /> {newSet ? 'Files share definitions in order. Import helpers first.' : 'Add code files or a ZIP of patterns to this project.'}
       </p>
       <p className="info-row">
         <AudioLines /> Load a Phase sound from a .patch.json file.
@@ -708,6 +721,7 @@ export default function Dialogs(props) {
     </Modal>
   )
   if (d.kind === 'library') return <Library {...props} />
+  if (d.kind === 'profile') return <RuntimePicker song={props.song} change={d.change} close={close}/>
   if (d.kind === 'import') return <ImportDialog {...props} />
   if (d.kind === 'performance') return <PerformanceReview {...props} />
   if (d.kind === 'composition') return <Composition {...props} />
