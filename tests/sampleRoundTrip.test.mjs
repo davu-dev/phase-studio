@@ -258,3 +258,115 @@ test('wrapped n stays available for an explicit review when a newer bank adds va
   await stage.setup()
   assert.equal((await stage.resolveSample(prior.selector,prior.bank,prior.variant)).index,2)
 })
+
+test('an effective registry cannot shadow a pinned hit with another pack',async()=>{
+  const second = 'https://sounds.test/other.json'
+  const host = createSampleHost({decode,ask:()=>true,fetch:async path=>path===url ?
+    Response.json({bd:'a.wav'}) : path===second ? Response.json({bd:'b.wav'}) :
+      new Response(await audio(path.endsWith('a.wav') ? 1 : 2))})
+  const song = {id:'kit',samplePacks:{version:1,defaults:false,sources:[url],folders:[]}}
+  const first = host.begin(song)
+  await first.setup()
+  const hit = await first.resolveSample('bd')
+  first.commit()
+  const {sampleLocks,bytes} = host.snapshot()
+  const candidate = host.begin({...song,sampleLocks,samplePacks:{...song.samplePacks,sources:[url,second]}},
+    {readAsset:id=>bytes.get(id)})
+  await assert.rejects(candidate.setup(),/bd.*pin|pin.*bd/i)
+  assert.equal(host.snapshot().sampleLocks.hits[0].digest,hit.digest)
+})
+
+test('refresh resolves every played pitch again even if they originally shared one zone',async()=>{
+  let revised = false
+  const host = createSampleHost({decode,ask:()=>true,fetch:async path=>path===url ? Response.json({
+    keys:revised ? {c4:'c4.wav',c5:'c5.wav'} : {c4:'c4.wav'},
+  }) : new Response(await audio(path.endsWith('c5.wav') ? 5 : 4))})
+  const first = host.begin({id:'keys'})
+  await first.registerSamples(url)
+  for (const pitch of [60,72,60]) await first.resolveSample('keys','',0,pitch)
+  first.commit()
+  const {sampleLocks,bytes} = host.snapshot()
+  assert.equal(bytes.size,1)
+  assert.equal(sampleLocks.hits.length,2)
+  revised = true
+  const stage = host.begin({id:'keys',sampleLocks},{refresh:true})
+  await stage.setup()
+  for (const h of sampleLocks.hits) await stage.resolveSample(h.selector,h.bank,h.index,{freq:h.targetHz})
+  assert.deepEqual(stage.snapshot().sampleLocks.hits.map(h=>h.url),
+    ['https://sounds.test/c4.wav','https://sounds.test/c5.wav'])
+})
+
+test('inventory sees literal variants inside transforms and tempo setup without executing the program',async()=>{
+  const {song,hit} = await fixture()
+  const {sampleDependencies} = await import('../src/sampler/dependencies.js')
+  song.sampleLocks.confirmed = [hit.digest]
+  const p = song.patterns[0]
+  const prefix = "setcpm(148/4)\nsamples('https://sounds.test/strudel.json','https://sounds.test/audio/')\n"
+  for (const code of ["s('bd:0').bank('Kit').chop(2)",prefix+"s('bd:0').bank('Kit').chop(2)",
+    "stack(s('bd:1 bd:0 ~ bd:3').bank('Kit').gain(.42),s('keys').chop(4).fit().gain(.5))"]) {
+    p.source = code
+    assert.match(sampleDependencies(song).external.join(', '),/kit_bd:0/i)
+    assert.equal((await bundle.planBundle(song))[0].manifest.incomplete,true)
+  }
+  p.source = prefix+"stack(s('bd:1 bd:3').bank('Kit').chop(2),note('a4').s('keys').fit())"
+  assert.deepEqual(sampleDependencies(song).external,[])
+  assert.equal((await bundle.planBundle(song))[0].manifest.incomplete,false)
+  p.source = "globalThis.accidentalSampleRun=true; s('bd').bank('Kit').n(irand(2))"
+  assert.match(sampleDependencies(song).external.join(', '),/cannot verify/i)
+  assert.equal(globalThis.accidentalSampleRun,undefined)
+})
+
+test('verified originals are readable even with only 30 bytes free',async()=>{
+  const {song,read,hit} = await fixture()
+  const original = Object.getOwnPropertyDescriptor(navigator,'storage')
+  Object.defineProperty(navigator,'storage',{configurable:true,value:{estimate:async()=>({quota:100,usage:70})}})
+  try {
+    const run = createSampleHost({decode}).begin(song,{readAsset:read})
+    await run.setup()
+    assert.equal((await run.resolveSample('bd','kit',1)).digest,hit.digest)
+  } finally {
+    if (original) Object.defineProperty(navigator,'storage',original)
+    else delete navigator.storage
+  }
+})
+
+test('undo after physical loss detaches a repaired pin locally and redo restores playback',async()=>{
+  const {song,read,hit} = await fixture()
+  const {historyFor} = await import('../src/studio/history.js')
+  const {relink} = await import('../src/sampler/dependencies.js')
+  const history = historyFor(song)
+  const host = createSampleHost({decode})
+  const load = async current=>{
+    const stage = host.begin(current,{readAsset:read})
+    await stage.setup()
+    const sound = await stage.resolveSample('bd','Kit',1)
+    stage.commit()
+    return sound.digest
+  }
+  const repair = await relink(song,hit.digest,read(hit.digest))
+  const fixed = history.dispatch({projectId:song.id,revision:song.revision,edits:[repair]})
+  assert.equal(await load(fixed),hit.digest)
+  await assert.rejects(load(history.undo()),/relink/i)
+  assert.equal(await load(song),hit.digest)
+  assert.equal(await load(history.redo()),hit.digest)
+})
+
+test('literal inline arrays and pitch maps remain complete when all selected roots are pinned',async()=>{
+  const {song} = await fixture()
+  const {sampleDependencies} = await import('../src/sampler/dependencies.js')
+  const host = createSampleHost({decode,ask:()=>true,fetch:async path=>new Response(await audio(path.endsWith('lo.wav')?1:2))})
+  const run = host.begin({id:song.id})
+  await run.registerSamples({kit_keys:{a3:['lo.wav'],a4:['hi.wav']}},'https://sounds.test/')
+  await run.resolveSample('keys','kit',0,'a4')
+  run.commit()
+  const {sampleLocks} = host.snapshot()
+  sampleLocks.confirmed = sampleLocks.hits.map(h=>h.digest)
+  song.sampleLocks = sampleLocks
+  const prefix = "samples({kit_keys:{a3:['lo.wav'],a4:['hi.wav']}}, 'https://sounds.test/')\n"
+  song.patterns[0].source = prefix+"note('a4').s('keys').bank('kit').chop(4)"
+  assert.deepEqual(sampleDependencies(song).external,[])
+  song.patterns[0].source = prefix+"note('a3').s('keys').bank('kit').chop(4)"
+  assert.match(sampleDependencies(song).external.join(' '),/kit_keys:0/)
+  song.patterns[0].source = "samples({kit_keys:unknown('word')})\ns('kit_keys')"
+  assert.match(sampleDependencies(song).external.join(' '),/cannot verify/i)
+})

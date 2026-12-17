@@ -1,5 +1,5 @@
 import { sha256, verifyWav } from '../platform/media.js'
-import { readPhrase } from '../visual/code.js'
+import { sampleReferences } from '../strudel/sampleReferences.js'
 import { sampleContext } from '../visual/sample.js'
 import { cdn, manifests, dirt } from '../strudel/defaultSamples.js'
 import { lockedRegistry, matchSelection, sampleURL, validateAudio } from '../strudel/sampleMaps.js'
@@ -35,11 +35,16 @@ export async function verifyLocks(song) {
       throw Error('Pinned sample registration is missing its source or base.')
   }
   const rights = new Map()
-  const registry = lockedRegistry(song,rights)
+  verifySelections(locks,lockedRegistry(song,rights),rights)
+}
+
+// The effective registry can include additional maps loaded in this session.
+// Validate it after registration, before replacing a working project or graph.
+export function verifySelections(locks, registry, rights) {
   for (const hit of locks.hits) {
     const entry = rights.get(hit.url) ?? registry.get(sampleKey(hit.selector,hit.bank))
     if (!matchSelection(registry,hit) || hit.license !== entry.license || hit.attribution !== entry.attribution)
-      throw Error('Pinned sample does not match its bank, root, variant or attribution.')
+      throw Error('Pinned '+sampleKey(hit.selector,hit.bank)+' would change. Check the source, variant, root and credits.')
   }
 }
 
@@ -79,15 +84,22 @@ export function sampleDependencies(song, range) {
   for (const p of song.patterns ?? []) {
     if (range && song.mode === 'arrange' &&
       !song.clips.some(c=>c.patternId===p.id && c.start<range.end && c.start+c.length>range.start)) continue
-    let phrase = p.phrase
+    let choices
     if (p.kind==='code') {
       if (/\b(speak|speech|speechSynthesis)\s*[.(]/.test(p.source)) external.add(p.name+' · uncaptured speech')
       if (/\bsamples\s*\(/.test(p.source) && !hits.length) external.add(p.name+' · unpinned code samples')
-      if (context.registry.size) phrase = readPhrase(p.source,song.patches,song,context).phrase
-    }
-    for (const e of phrase?.events ?? []) {
-      const hit = context.selected({...e.sample,s:e.sound,note:e.midi})
-      if (hit && !hit.assetId) external.add(sampleKey(hit.selector,hit.bank)+':'+hit.index+' · unpinned variant')
+      if (!context.registry.size) continue
+      const refs = sampleReferences(p.source,locks,context.registry)
+      choices = refs.values
+      if (refs.uncertain) external.add(p.name+' · cannot verify dynamic sample choices')
+    } else choices = p.phrase.events.map(e=>({...e.sample,s:e.sound,note:e.midi}))
+    for (const value of choices) {
+      try {
+        const hit = context.selected(value)
+        if (hit && !hit.assetId) external.add(sampleKey(hit.selector,hit.bank)+':'+hit.index+' · unpinned variant')
+      } catch {
+        external.add(p.name+' · cannot verify sample pitch')
+      }
     }
   }
   return {included:[...included], external:[...external], missing:[...missing], attributions:[...attributions]}
@@ -125,5 +137,6 @@ export async function relink(song, id, bytes) {
   const hit = locks.hits.find(h=>h.digest===id)
   if (!hit) throw Error('Missing sample reference.')
   await verifyOriginal(song.assets.find(a=>a.id===id) ?? {id,byteLength:hit.byteLength}, bytes)
-  return { type:'sampleLocks', targetId:song.id, payload:{...locks, detached:locks.detached.filter(d=>d!==id)} }
+  return { type:'sampleLocks', targetId:song.id, relinkId:id,
+    payload:{...locks, detached:locks.detached.filter(d=>d!==id)} }
 }

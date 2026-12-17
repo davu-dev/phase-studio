@@ -184,8 +184,8 @@ export default function Dependencies({song, host, readAsset, update, busy, run, 
           <small>{hit.url} · Revision {compact(hit.revision)} · SHA-256 {hit.digest}</small>
           {review && <small>Previous SHA-256 {locks.hits.find(h=>h.selector===hit.selector && h.bank===hit.bank &&
             (h.variant ?? h.index)===(hit.variant ?? hit.index) && h.targetHz===hit.targetHz)?.digest ?? 'new hit'}</small>}
-          {!review && pinned.some(h=>h.digest===hit.digest) && <label className="secondary">
-            {missing?.includes(hit.digest) ? 'Missing · ' : ''}Relink {label(hit)}
+          {!review && missing?.includes(hit.digest) && <label className="secondary">
+            Missing · Relink {label(hit)}
             <input type="file" disabled={!!busy} onChange={e=>{
               replace(hit,e.target.files[0])
               e.target.value=''

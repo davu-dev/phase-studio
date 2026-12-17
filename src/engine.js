@@ -83,6 +83,7 @@ function openProgram(signal, samples) {
     async compile(song) {
       await samples.setup()
       const metadata = await request({ song: scoreInput(song), run: samples.generation })
+      samples.verifyRegistry()
       // After the last awaited samples() call, tell the worker which
       // selectors can outlast their step. No URLs, grants or bytes cross.
       if (samples.registry.size) port.postMessage({ sampleNames:[...samples.registry.keys()] })

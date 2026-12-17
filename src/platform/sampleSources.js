@@ -1,14 +1,16 @@
 import { sampleVoice } from '../sampler/voice.js'
 import { liveContext, releaseAudio, startTransport } from '../liveAudio.js'
-import { sha256, maxWavBytes, checkSpace } from './media.js'
+import { sha256, maxWavBytes } from './media.js'
 import { shabda, speechRequest, sampleURL, mapEntries, addCredits, validateAudio, matchSelection } from '../strudel/sampleMaps.js'
-import { verifyLocks } from '../sampler/dependencies.js'
+import { verifyLocks, verifySelections } from '../sampler/dependencies.js'
 export { sampleURL, speechRequest } from '../strudel/sampleMaps.js'
 import { aliasBanks, sampleKey, checkLocks, checkPacks, selectSample } from '../strudel/sampleRegistry.js'
 import { cdn, dirt, manifests } from '../strudel/defaultSamples.js'
 
 const MiB = 1024 * 1024
 const encoder = new TextEncoder()
+// Distinct pitches can share today's root but select different zones on refresh.
+const choiceKey = hit => JSON.stringify([hit.selector,hit.bank,hit.variant ?? hit.index,hit.rootHz,hit.targetHz])
 async function bounded(signal, task, ms, reason) {
   signal.throwIfAborted()
   const control = new AbortController()
@@ -233,6 +235,10 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
         const spec = sourceId.startsWith('inline:') ? song.sampleLocks.sources.find(s=>s.sourceId===sourceId).map : sourceId
         await registerSamples(spec,base)
       }
+      verifyRegistry()
+    }
+    function verifyRegistry() {
+      if (pinned?.version === 2) verifySelections(pinned,registry,rights)
     }
     async function load(url) {
       signal.throwIfAborted()
@@ -257,7 +263,6 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
         if (!bytes.has(digest)) compressed += raw.length
         if (compressed > 256*MiB) throw Error('Sample cache exceeds 256 MiB. Split the project.')
         validateAudio(raw)
-        await bounded(signal, () => checkSpace(compressed), 5000, 'Sample quota check timed out.')
         signal.throwIfAborted()
         const buffer = await bounded(signal, () => decode(raw,currentContext), 15000, 'Sample decode timed out.')
         signal.throwIfAborted()
@@ -282,7 +287,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       if (!loaded.has(hit.url)) loaded.set(hit.url,load(hit.url))
       Object.assign(hit, await loaded.get(hit.url), rights.get(hit.url))
       signal.throwIfAborted()
-      hits.set(JSON.stringify([hit.selector,hit.bank,hit.variant ?? hit.index,hit.rootHz]),hit)
+      hits.set(choiceKey(hit),hit)
       if (hits.size > 4096) throw Error('Too many sample choices. Split this performance.')
       return hit
     }
@@ -300,7 +305,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       let size = 0
       for (const hit of [...(!refresh && active ? active.hits.values() : []), ...(pinned?.hits ?? []), ...hits.values()]) {
         if (!matchSelection(registry,hit)) continue
-        const key = JSON.stringify([hit.selector,hit.bank,hit.variant ?? hit.index,hit.rootHz])
+        const key = choiceKey(hit)
         choices.set(key,hit)
       }
       const ids = new Set([...choices.values()].map(h=>h.digest))
@@ -342,7 +347,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       currentContext = ctx
       reserve = reserveMemory
     }
-    return { generation, registry, buffers, registerSamples, resolveSample, resetLoadedSounds, setup, commit, attach, snapshot }
+    return { generation, registry, buffers, registerSamples, resolveSample, resetLoadedSounds, setup, commit, attach, snapshot, verifyRegistry }
   }
   function snapshot(options) {
     if (!active) throw Error('Play or load samples first.')

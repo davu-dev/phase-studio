@@ -35,7 +35,13 @@ export function historyFor(song) {
     dispatch(batch) {
       const next = applyBatch(current, batch)
       if (batch.gesture == null || gesture !== batch.gesture) {
-        past.push(current)
+        // Repair writes immutable bytes, so undo must remember the observed
+        // missing state locally, even if the document once had a valid link.
+        const repair = batch.edits.find(e=>e.type==='sampleLocks' && e.relinkId)
+        const locks = current.sampleLocks
+        if (repair && locks?.hits.some(h=>h.digest===repair.relinkId) && !locks.detached.includes(repair.relinkId)) {
+          past.push({...current,sampleLocks:{...locks,detached:[...locks.detached,repair.relinkId]}})
+        } else past.push(current)
         if (past.length > 100) past.shift()
       }
       gesture = batch.gesture
