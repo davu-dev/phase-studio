@@ -1,5 +1,6 @@
 import { lockedRegistry } from '../strudel/sampleMaps.js'
 import { sampleKey, selectSample } from '../strudel/sampleRegistry.js'
+import { sampleSounds } from '../sampler/instrument.js'
 
 export const controls = ['n','bank','begin','end','speed','unit','clip','cut','scut','loop','loopBegin','loopEnd',
   'attack','decay','sustain','release']
@@ -32,28 +33,37 @@ export function controlText(sample) {
   return controls.filter(k=>k in sample).map(k=>'.'+k+'('+JSON.stringify(sample[k])+')').join('')
 }
 
+// Compare the effective voice, after pad expansion. Display names and
+// sibling pads do not affect playback of the selected slice.
+export function localSettings(p) {
+  return JSON.stringify([p.rootHz,p.fineCents,p.trimFrames,p.mode,p.reverse,p.normalize,
+    p.fadeInFrames,p.fadeOutFrames,p.adsr,p.mode==='sustain' && [p.loopFrames,p.crossfadeFrames]])
+}
+
 export function sampleContext(song) {
   const registry = lockedRegistry(song)
-  const local = new Map()
-  for (const p of song?.instruments ?? []) for (const sound of [p,...(p.zones ?? [])])
-    local.set(sound.slug,sound.assetId)
+  const rates = new Map(song?.assets?.map(a=>[a.id,a.sampleRate]))
+  const local = new Map(sampleSounds(song?.instruments).map(p=>[p.slug,
+    {...p,local:true,sampleRate:rates.get(p.assetId)}]))
   const hits = new Map(song?.sampleLocks?.hits.map(h=>[h.url,h]))
   function selected(value, identity) {
     const s = value.s ?? value.sound
     const key = sampleKey(s,value.bank)
     const entry = registry.get(key)
     if (!entry) {
-      const assetId = local.get(key)
-      if (identity && (!assetId || identity.revision || assetId!==identity.assetId))
+      const instrument = local.get(key)
+      if (identity && (!instrument || identity.revision || instrument.assetId!==identity.assetId))
         throw Error('Sample changed. Pin the played samples in Samples → Packs and play again.')
-      return assetId && {assetId,local:true}
+      if (identity && identity.settings!==localSettings(instrument))
+        throw Error('Sample settings changed. Restore the played settings or play again before converting.')
+      return instrument
     }
     const choice = selectSample(entry,s,value.bank,value.n,value)
     const hit = hits.get(choice.url)
     if (identity && (!hit || hit.digest!==identity.assetId ||
         ['revision','bank','selector','index','rootHz'].some(k=>choice[k]!==identity[k])))
       throw Error('Played sample changed or unpinned. Pin the played version before converting.')
-    return {...choice,entry,assetId:hit?.digest}
+    return {...choice,entry,assetId:hit?.digest,frames:hit?.frames,sampleRate:hit?.sampleRate}
   }
   return {registry,local,selected}
 }

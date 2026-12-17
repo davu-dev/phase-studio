@@ -57,7 +57,7 @@ For a 16-bar variation, arrange the starter, select the lead and press R three t
 
 ## Capture a Live performance
 
-Choose **Capture** in Live to start playback and capture together, or press it during playback to start at the current position. If an update is already scheduled, capture starts when the new version sounds. This records changes without using a microphone. Use **Update** to apply pattern or Sound Lab edits. Only revisions that reach the audio clock enter the take. Mixer changes apply immediately. Keep the same tempo (30–320 BPM), tracks and sound list during a take.
+Choose **Capture** in Live to start playback and capture together, or press it during playback to start at the current position. If an update is already scheduled, capture starts when the new version sounds. This records changes without using a microphone. Use **Update** to apply pattern or synth knob edits. Only revisions that reach the audio clock enter the take. Mixer changes apply immediately. Keep the same tempo (30–320 BPM), tracks and sound list during a take. Finish capture before changing WAV instruments, pad settings, pins or sample maps.
 
 **Finish** or **Stop** opens a review. Closing it leaves **Review take** available until reload. Create or discard the take before changing projects. **Create take project** opens a separate arrangement with copies of the played sources. Undo once to clear its placements and gestures. The take uses the tempo heard during capture. Its BPM field controls playback and export without rewriting copied code. The original project keeps its edits and existing arrangement. Pattern updates keep their scheduled ticks. Mutes, solos and silent levels snap to the Live sixteenth-note grid, even when you start capture between beats. Revised patterns use muted home channels and play through their original destinations. Offsets keep the Live phase. The take stores fader and applied numeric Sound Lab knob changes as points. Playback currently uses static track levels and initial patch settings.
 
@@ -68,6 +68,8 @@ Procedural source can vary on replay. In the review, **Convert played events** m
 Use **Export → Export composition code** for Live cycles or a full arrangement, selection or loop. The checker reads literal code and visual phrases without executing project JavaScript. It recognizes an initial decimal `setcpm` or `setcps` call, optionally divided by four. Computed tempo may differ. One traversal becomes a repeating Strudel file with fixed chance outcomes, including rests, linked placements, pitch, sound, event gain and gates. Phase compiles the generated file to check the result. Choose up to ten minutes and 8,192 events within the normal score density limits.
 
 Drums ring for their natural length unless a clip or the export range ends sooner. For a cut hit, the generated code sets an explicit gate to that boundary. Its written span can be longer than the original drum step. Phase lists and skips hits that need a gate shorter than 1 ms.
+
+For samples that would ring past a clip or selection, Phase fits a release into the available time and checks the resulting duration. A hard cutoff becomes a 10 ms fade. If the hit is too short to fit that fade, Phase lists it as an omission.
 
 Review omitted clips and required sound selectors before downloading. Open **New project → Import** and select the downloaded `.strudel` to play it. Custom sounds require matching patches. Use **Original files** to keep the source or **Project backup** to keep the song with its mix, patches, sample edits, audio regions and gesture points.
 
@@ -135,7 +137,9 @@ s("breaks165").chop(4).fit()
 
 Run trusted code only. Check the address before choosing **Allow origin**. A host receives the URL, including any search terms or speech text. Review and revoke access in **Packs**. Opening a project leaves its code and network requests idle. Grants are local to the open project and excluded from backups.
 
-To edit a played part, pin its samples and use **Capture selection → Create muted copy**. Select a hit in Drums or a note in Piano Roll to change **Bank** or **Variant**, audition the result or expand **Sample controls**. **View Code** shows the generated phrase. A portable composition can include `samples()` setup for a reachable pack. Review the omissions and keep the project bundle for local recordings and exact sample versions.
+To edit a played part, pin its samples and use **Capture selection → Create muted copy**. After changing a WAV instrument or its slices, play the part again before converting it. Select a hit in Drums or a note in Piano Roll to change **Bank** or **Variant**, audition the result or expand **Sample controls**. **View Code** shows the generated phrase. A portable composition can include `samples()` setup for a reachable pack. Review the omissions and keep the project bundle for local recordings and exact sample versions.
+
+After reopening a project, choose **Samples → Packs → Reconnect** beside a local folder to use unpinned variants. Select the original folder. Phase checks the folder layout and each pinned file’s checksum before accepting the files. Existing pins and visual patterns stay in place.
 
 ### Take your sounds with you
 

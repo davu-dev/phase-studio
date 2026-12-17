@@ -461,3 +461,116 @@ test('a previous v2 completeness verdict is advisory while inventory and redistr
   })
   await assert.rejects(bundle.unpackSong(restricted),/restricted original/i)
 })
+
+test('literal pure events and uncertain pitch or selector transforms cannot hide an unpinned choice',async()=>{
+  const {song} = await fixture()
+  const {sampleDependencies} = await import('../src/sampler/dependencies.js')
+  const stage = createSampleHost({decode,ask:()=>true,fetch:async()=>new Response(await audio(1))}).begin(song)
+  await stage.setup()
+  await stage.resolveSample('keys','',0,'a3')
+  await stage.resolveSample('bd','kit',0)
+  song.sampleLocks = stage.snapshot().sampleLocks
+  song.sampleLocks.hits = song.sampleLocks.hits.filter(h=>h.url.endsWith('/0.wav'))
+  song.sampleLocks.confirmed = [song.sampleLocks.hits[0].digest]
+  const p = song.patterns[0]
+  const range = {start:0,end:3840}
+  for (const [source,reason] of [
+    ['note("a3").transpose(12).s("keys")',/cannot verify/],
+    ['note("a3").s("keys").transpose(12)',/cannot verify/],
+    ['const x=note("a3").s("keys"); x.transpose(12)',/cannot verify/],
+    ["const x=s('bd').bank('kit'); x.gain(.5).n(1)",/cannot verify/],
+    ["s('bd:0').bank('kit').withValue(v=>({...v,n:1}))",/cannot verify/],
+    ["pure({s:'bd',n:1,bank:'kit'})",/kit_bd:1/],
+    ["pure({sound:'bd:1',bank:'kit'})",/kit_bd:1/],
+    ["pure({s:'bd',n:0,bank:'kit'}).n(1)",/kit_bd:1/],
+    ["timeCat([1,pure({note:69,s:'keys',gain:.8})])",/keys:0/],
+  ]) {
+    p.source = source
+    const [{value}] = (await compileScore(song)).events(range)
+    assert.equal(value.note==='A4' || value.note===69 || value.n===1 || value.sound==='bd:1',true,source)
+    assert.match(sampleDependencies(song).external.join(' '),reason,source)
+    assert.equal((await bundle.planBundle(song))[0].manifest.incomplete,true,source)
+  }
+  p.source = "pure({s:'bd',n:0,bank:'kit'}).gain(.3)"
+  assert.deepEqual(sampleDependencies(song).external,[])
+  p.source = "pure({s:'bd',get n(){globalThis.unsafeInventory=true;return 1},bank:'kit'})"
+  assert.match(sampleDependencies(song).external.join(' '),/cannot verify/)
+  assert.equal(globalThis.unsafeInventory,undefined)
+})
+
+test('Live export ignores Arrange-only solos but honors home channel solos',async()=>{
+  const {song} = await fixture()
+  song.patterns[0].source = 's("bd")'
+  song.tracks.push({id:'audio',solo:true,volume:.8})
+  const range = {start:0,end:3840}
+  assert.equal((await exportScore(song,range)).count,1)
+  song.patterns.push({...song.patterns[0],id:'second',homeTrackId:'audio',source:'s("sd")'})
+  const report = await exportScore(song,range)
+  assert.equal(report.count,1)
+  assert.match(report.code,/s: 'sd'/)
+})
+
+test('sample cutoffs survive composition and played export in unbounded Live playback',async()=>{
+  const {planSample} = await import('../src/strudel/samplePlayback.js')
+  const {playback,renderPlan,scheduleWindow} = await import('../src/studio/transport.js')
+  const {song,hit,read} = await fixture()
+  for (const h of [hit,...song.sampleLocks.hits]) h.frames = 44100
+  const p = song.patterns[0]
+  song.bpm = 120
+  song.mode = 'arrange'
+  const clip = {id:'short',trackId:p.homeTrackId,patternId:p.id,start:0,length:480,offset:0}
+  song.clips = [clip,{...clip,id:'full',start:3840,length:3840}]
+  const range = {start:0,end:7680,pass:0}
+  const scheduled = async (input,host)=>{
+    const score = await compileScore(input,undefined,host)
+    const clock = input.mode==='live' ? playback(input,score.bpm) : renderPlan(input,score.bpm,range)
+    const [window] = clock.windows(0,range.end)
+    return scheduleWindow(clock,window,score.events(range))
+  }
+  for (const suffix of ['', '.loop(1).release(.25)', '.speed(-2).begin(.25)']) {
+    p.source = "s('bd:1').bank('Kit')"+suffix
+    const original = await scheduled(song)
+    const trace = performanceTrace()
+    for (const event of original) trace.queue({...event,sample:hit},event.start,0)
+    trace.advance(10,{})
+    for (const report of [await exportScore(song,range),await exportPlayed({events:trace.events(),bpm:120},range,song)]) {
+      assert.deepEqual(report.omissions,[])
+      const host = createSampleHost({decode,ask:()=>true,fetch:()=>new Response(read(hit.digest))}).begin({id:'copy'})
+      const copy = await scheduled({mode:'live',bpm:120,patterns:[{...p,source:report.code}]},host)
+      const seconds = e=>planSample({...e,sample:hit}).remaining
+      assert.equal(seconds(original[0]),.25)
+      assert.equal(copy.length,2)
+      for (let i=0;i<copy.length;i++) assert.ok(Math.abs(seconds(original[i])-seconds(copy[i]))<1/44100,
+        suffix+' '+seconds(original[i])+' vs '+seconds(copy[i]))
+    }
+  }
+  song.clips[0].length = 1
+  const short = await exportScore(song,range)
+  assert.equal(short.omissions[0]?.clipId,'short')
+  assert.match(short.omissions[0].reason,/sample.*cutoff/i)
+})
+
+test('local played conversion checks the original pad, tuning and edits even for shared bytes', async()=>{
+  const {newInstrument,sampleSounds,sliceZones} = await import('../src/sampler/instrument.js')
+  const {planSample} = await import('../src/strudel/samplePlayback.js')
+  const asset = {id:'wav',frames:44100,sampleRate:44100}
+  const instrument = newInstrument(asset,'Tone','tone',220,'local')
+  instrument.zones = sliceZones(instrument,2,[])
+  const song = {assets:[asset],instruments:[instrument],patches:[]}
+  const sounds = sampleSounds(song.instruments)
+  const value = {s:'tone_2',note:'a4'}
+  const samplePlan = planSample({value},new Map(sounds.map(p=>[p.slug,p])),{sampleRate:44100})
+  assert.equal(samplePlan.rate,2)
+  const trace = performanceTrace(sounds)
+  trace.queue({value,samplePlan,tick:0,durationTicks:3840},0,0)
+  trace.advance(1,{})
+  const events = trace.events(),range = {start:0,end:3840,pass:0}
+  instrument.name = 'Renamed'
+  assert.equal(capture(events,range,[],song).events[0].sound,'tone_2')
+  for (const changes of [{rootHz:440},{zones:sliceZones(instrument,4,[])},{fineCents:1},{reverse:true}]) {
+    const next = {...song,instruments:[{...instrument,...changes}]}
+    assert.throws(()=>capture(events,range,[],next),/play again/i)
+    const report = await exportPlayed({events,bpm:120},range,next)
+    assert.match(report.omissions[0]?.reason,/play again/i)
+  }
+})

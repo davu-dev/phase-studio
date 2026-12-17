@@ -255,6 +255,7 @@ function enterSession(session, tick) {
   const { song, plan, tracks } = session
   recording.start ??= tick
   recording.bpm ??= plan.bpm
+  recording.sampleMap ??= session.sampleMap
   recording.changes.push({ tick, song, tracks })
 }
 
@@ -325,14 +326,21 @@ export function finishPerformance() {
   return { start, end, bpm, changes, trace }
 }
 
-function checkSession(song, bpm) {
+function checkSession(song, bpm, sampleMap) {
   if (!recording) return
   const first = recording.changes[0]?.song ?? current?.song
   const tempo = recording.bpm ?? current?.plan.bpm
   const different = key => first && (song[key].length !== first[key].length ||
     song[key].some((row, i) => row.id !== first[key][i].id))
-  if (song.mode !== 'live' || bpm < 30 || bpm > 320 || (tempo && tempo !== bpm) ||
-      different('tracks') || different('patches') || different('patterns'))
+  // A take copies its first song. Unlike synth knobs, sample edits have
+  // no automation lane and must stay fixed throughout the performance.
+  const instruments = s => (s.instruments ?? []).map(({name,...settings})=>settings)
+  const changed = key => first && song[key] !== first[key] && JSON.stringify(song[key]) !== JSON.stringify(first[key])
+  if (song.mode !== 'live' || bpm < 30 || bpm > 320 || (tempo && bpm != null && tempo !== bpm) ||
+      different('tracks') || different('patches') || different('patterns') ||
+      (first && song.instruments !== first.instruments && JSON.stringify(instruments(song)) !== JSON.stringify(instruments(first))) ||
+      changed('samplePacks') || changed('sampleLocks') ||
+      (first && sampleMap != null && sampleMap !== (recording.sampleMap ?? current?.sampleMap)))
     throw Error('Capture uses one tempo (30–320 BPM) and a fixed track and sound list. Finish capture before changing these.')
 }
 
@@ -598,11 +606,14 @@ async function start(song, options, levels) {
   pending = { control, levels, song, options }
   let graph
   try {
+    checkSession(song)
     const samples = (options.sampleHost ?? createSampleHost()).begin(song, { ...options, signal: control.signal })
     const program = openProgram(control.signal, samples)
     const [, metadata] = await Promise.all([enableAudio(control.signal), program.compile(song)])
     control.signal.throwIfAborted()
     const { bpm } = metadata
+    const sampleMap = samples.mapSignature()
+    checkSession(song, bpm, sampleMap)
     const step = Math.ceil(ticksAt(1, bpm))
     const media = sampleLibrary(context, song, { ...options, signal: control.signal, samples })
     const previous = options.from === undefined && current
@@ -682,7 +693,7 @@ async function start(song, options, levels) {
     }
     const { plan, time } = batch
     const { until, events } = prepared.shift()
-    checkSession(song, bpm)
+    checkSession(song, bpm, sampleMap)
     const trace = performanceTrace([...(song.patches ?? []), ...media.instruments.values()])
     const channels = mixTracks(song)
     for (const track of channels) levels[track.id] ??= mixLevel(track, channels)
@@ -699,7 +710,7 @@ async function start(song, options, levels) {
     retire(current, origin)
     const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
     const session = {
-      control, detach, program, graph, media, origin, plan, until, step, events, prepared, hasPacks,
+      control, detach, program, graph, media, origin, plan, until, step, events, prepared, hasPacks, sampleMap,
       song, options, levels, trace, tracks,
     }
     transitions.push(session)

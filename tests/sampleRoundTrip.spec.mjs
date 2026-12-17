@@ -326,3 +326,127 @@ test('an older complete v2 backup opens with a new warning for an unpinned varia
     await expect(button(other,'Download incomplete project')).toBeVisible()
   } finally { await other.close() }
 })
+
+test('capture rejects added instruments, changed pads, tuning and pack maps before a handoff',async({page})=>{
+  await page.goto('/')
+  await page.locator('.run').click()
+  await expect(page.locator('.readiness')).toHaveText('Playing')
+  await page.locator('.stop').click()
+  const result = await page.evaluate(async bytes=>{
+    const engine = await import('/src/engine.js')
+    const {newInstrument,sliceZones} = await import('/src/sampler/instrument.js')
+    const {ingestWav} = await import('/src/platform/media.js')
+    const {asset} = await ingestWav(Uint8Array.from(bytes),'tone.wav')
+    const p = newInstrument(asset,'Tone','tone',220,'instrument')
+    const options = {readAsset:()=>Uint8Array.from(bytes)}
+    const pattern = {id:'p',homeTrackId:'t',name:'main',kind:'code',source:'s("bd")'}
+    const song = {mode:'live',bpm:120,id:'live',revision:1,patterns:[pattern],
+      tracks:[{id:'t',volume:1}],patches:[],instruments:[],assets:[]}
+    const sampled = {...song,assets:[asset],instruments:[p],patterns:[{...pattern,source:'s("tone")'}]}
+    const attempts = []
+    for (const [first,changes] of [[song,[sampled]],[sampled,[
+      {instruments:[{...p,rootHz:440}]},{instruments:[{...p,zones:sliceZones(p,2,[])}]},
+      {samplePacks:{version:1,defaults:false,sources:[],folders:[{id:'b'.repeat(36),name:'Kit',
+        map:{kit:['folder:'+'b'.repeat(36)+'/0']}}]}},
+      {patterns:[{...pattern,source:"samples({kit:'https://sounds.test/hit.wav'})\ns('tone')"}]},
+    ]]]) {
+      engine.beginPerformance()
+      try {
+        await engine.playSong(first,options)
+        while (engine.getTick()<240) await new Promise(resolve=>setTimeout(resolve,30))
+        const errors = []
+        for (const change of changes) {
+          try {
+            await engine.playSong({...first,...change,revision:2},options)
+            errors.push('accepted')
+          } catch (error) { errors.push(error.message) }
+        }
+        while (engine.getTick()<720) await new Promise(resolve=>setTimeout(resolve,30))
+        const take = engine.finishPerformance()
+        attempts.push({errors,revisions:take.changes.map(c=>c.song.revision)})
+      } finally { engine.stop() }
+    }
+    return attempts
+  },[...await tone(220)])
+  for (const attempt of result) {
+    for (const error of attempt.errors) expect(error).toMatch(/fixed track and sound list/)
+    expect(attempt.revisions).toEqual([1])
+  }
+})
+
+test('folder reconnect keeps a visual pattern and checks pinned audio before loading other variants',async({page})=>{
+  await page.goto('/')
+  await page.locator('.project-selector').click()
+  await page.locator('.popover button').filter({hasText:'New project'}).click()
+  await page.locator('[data-initial]').fill('Folder')
+  await page.locator('dialog button[type=submit]').click()
+  await page.locator('.cm-content').click()
+  await page.keyboard.insertText("s('kit:0')")
+  const choose = async (name,hz)=>{
+    await page.locator('.packs').evaluate((packs,{name,data})=>{
+      const input = packs.querySelector('input[webkitdirectory]')
+      input.click = ()=>{}
+      Array.from(packs.querySelectorAll('button')).find(b=>b.textContent.includes(name)).click()
+      const files = data.map((bytes,i)=>{
+        const file = new File([Uint8Array.from(bytes)],i+'.wav')
+        Object.defineProperty(file,'webkitRelativePath',{value:'Kit/'+file.name})
+        return file
+      })
+      Object.defineProperty(input,'files',{value:files,configurable:true})
+      input.dispatchEvent(new Event('change',{bubbles:true}))
+    },{name,data:[[...await tone(hz)],[...await tone(440)]]})
+  }
+  const pin = async i=>page.locator('.sample-summary').nth(i).getByText('Pin',{exact:true}).click()
+  await press(page,'Sample library')
+  await press(page,'Packs')
+  await choose('Add folder',220)
+  await page.getByText('kit · 2 variants').click()
+  await pin(0)
+  await expect(page.locator('.packs')).toContainText('1 pinned file ready offline')
+  await press(page,'Close')
+  await press(page,'Make visual copy')
+  await expect(button(page,'kit step 1')).toBeVisible()
+  await expect(page.getByText('Saved in this browser',{exact:true})).toBeVisible()
+  await page.reload()
+  await press(page,'Sample library')
+  await press(page,'Packs')
+  await page.getByText('kit · 2 variants').click()
+  await pin(1)
+  await expect(page.locator('.packs')).toContainText('Sample folder offline')
+  await expect(button(page,'Reconnect')).toBeVisible()
+  await choose('Reconnect',330)
+  await expect(page.locator('.packs')).toContainText(/checksum/i)
+  await pin(1)
+  await expect(page.locator('.packs')).toContainText('Sample folder offline')
+  await choose('Reconnect',220)
+  await pin(1)
+  await expect(page.locator('.packs')).toContainText('2 pinned files ready offline')
+  await press(page,'Close')
+  await expect(button(page,'kit step 1')).toHaveAttribute('aria-pressed','true')
+})
+
+test('re-imported composition stops a local sample at its placement edge with an Arrange-only solo in Live',async({page})=>{
+  await page.goto('/')
+  const result = await page.evaluate(async bytes=>{
+    const {compositionReport,renderSong} = await import('/src/engine.js')
+    const {newInstrument} = await import('/src/sampler/instrument.js')
+    const {ingestWav,decodeWav} = await import('/src/platform/media.js')
+    const {asset} = await ingestWav(Uint8Array.from(bytes),'tone.wav')
+    const pattern = {id:'p',homeTrackId:'t',name:'main',kind:'code',source:'s("tone")'}
+    const range = {start:0,end:3840}
+    const song = {mode:'arrange',bpm:120,id:'song',patterns:[pattern],tracks:[{id:'t',volume:1}],
+      patches:[],instruments:[newInstrument(asset,'Tone','tone',220,'local')],assets:[asset],
+      clips:[{id:'short',patternId:'p',trackId:'t',start:0,length:480,offset:0}]}
+    const report = input=>compositionReport({song:input,range},new AbortController().signal)
+    const live = {...song,mode:'live',tracks:[...song.tracks,{id:'independent',volume:1,solo:true}]}
+    const {code,omissions} = await report(song)
+    const copy = {...live,patterns:[{...pattern,source:code}]}
+    const wav = await renderSong(copy,{range,readAsset:()=>Uint8Array.from(bytes)})
+    const {channelData:[mix],sampleRate} = decodeWav(new Uint8Array(await wav.arrayBuffer()))
+    const edges = [mix.findIndex(x=>Math.abs(x)>.0002),mix.findLastIndex(x=>Math.abs(x)>.0002)]
+    return {omissions,liveCount:(await report(live)).count,seconds:(edges[1]-edges[0])/sampleRate}
+  },[...await tone(220)])
+  expect(result.liveCount).toBe(1)
+  expect(result.omissions).toEqual([])
+  expect(result.seconds).toBeCloseTo(.25,2)
+})

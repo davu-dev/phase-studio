@@ -1,5 +1,7 @@
 import { sampleContext, sampleControls } from './sample.js'
 import { sampleKey } from '../strudel/sampleRegistry.js'
+import { minimumSampleRelease, planSample } from '../strudel/samplePlayback.js'
+import { mixLevel, mixTracks } from '../project.js'
 import { playedValue } from './capture.js'
 import { compileScore } from '../studio/score.js'
 import { checkCodeLimits } from '../studio/song.js'
@@ -52,7 +54,7 @@ async function traversal(song, range, context) {
 
 // Selectors and scalar controls are the only data interpolated into JS.
 // A unit of 1/840 tick represents all subdivisions from 1–8 drum strikes.
-function musicalEvent({ tick, durationTicks, value, sample, elapsed }, { start, end }, played, context) {
+function musicalEvent({ tick, durationTicks, value, sample, elapsed, gateLimit }, { start, end }, played, context, bpm, verify = false) {
   const hit = context.selected(value,sample)
   if (hit && elapsed) throw Error('Resumed samples require their original entry position.')
   if (hit && !hit.assetId) throw Error('Unpinned sample. Play and pin the selected variant first.')
@@ -69,8 +71,24 @@ function musicalEvent({ tick, durationTicks, value, sample, elapsed }, { start, 
   const until = quantize(Math.min(end, tick + durationTicks) - start)
   if (!(at >= 0 && until > at && until <= end - start)) throw Error('Unsupported gate or timing.')
   if (hit) {
-    const {version,...controls} = sampleControls(value,true)
-    return {at,until,s,note,gain,controls,assetId:hit.assetId,rootHz:hit.rootHz,index:hit.index}
+    // A short timeCat step alone will not stop a one-shot. Plan the
+    // unbounded Live voice, including EOF and release, for both passes.
+    const plan = planSample({value,sample:hit,duration:secondsAt(durationTicks,bpm)})
+    if (!plan) throw Error('Silent sample. Check the speed and playback window.')
+    const limit = verify ? Infinity : Math.min(gateLimit ?? Infinity, secondsAt(end - tick,bpm))
+    const remaining = Math.min(limit,plan.remaining)
+    const result = {at,until,s,note,gain,assetId:hit.assetId,rootHz:hit.rootHz,index:hit.index,remaining}
+    let settings = value
+    if (plan.remaining > limit + 1e-9) {
+      // Retain an existing release onset if possible. A hard placement
+      // boundary otherwise needs the sampler's shortest release (10 ms).
+      const release = Math.max(minimumSampleRelease,limit-plan.gate)
+      result.until = Math.round((at + ticksAt(limit-release,bpm))*840)/840
+      if (result.until <= at) throw Error('Sample cutoff on “'+s+'” is too short for the 10 ms release.')
+      settings = {...value,clip:1,release}
+    }
+    const {version,...controls} = sampleControls(settings,true)
+    return {...result,controls}
   }
   return { at, until, s, note, gain, clipped: value.clip === 1 }
 }
@@ -78,7 +96,7 @@ function musicalEvent({ tick, durationTicks, value, sample, elapsed }, { start, 
 // A drum can ring past its step. Live has no placement boundary, so
 // encode an explicit gate only when the boundary cuts the natural tail.
 function portableEvent(event, range, bpm, patches, played, context) {
-  const result = musicalEvent(event, range, played, context)
+  const result = musicalEvent(event, range, played, context, bpm)
   if (result.controls) return result
   const { s, at } = result
   const drum = resolveVoice(event.value, s, patches.some(p => p.slug === s))?.drum
@@ -160,7 +178,13 @@ async function finish(report, source, range, patches = [], played = false, song)
   checkCodeLimits([code])
   const output = { start: 0, end: length }
   const score = { mode: 'live', bpm, patterns: [{ id: 'music', name: 'Composition', kind: 'code', source: code }] }
-  const verified = (await traversal(score, output, context)).map(e => musicalEvent(e, output, false, context))
+  const verified = (await traversal(score, output, context)).map((e,i) => {
+    const copy = musicalEvent(e, output, false, context, bpm, true)
+    const expected = events[i]?.remaining
+    if (expected!=null && Math.abs(copy.remaining - expected) <= secondsAt(played ? 1 : 1/840,bpm))
+      copy.remaining = expected
+    return copy
+  })
   if (JSON.stringify(verified) !== JSON.stringify(events))
     throw Error('Cannot preserve this timing. Try a shorter selection or convert played events.')
   report.code = setup(entries) + code
@@ -176,21 +200,22 @@ export async function exportScore(song, range) {
   const { patterns, reasons, bpm } = portableSources(song, new Set(candidates.map(c => c.patternId)))
   checkRange(range, bpm)
   const files = song.patterns.map(p => ({ name: p.name, code: patternCode(p) }))
-  const tracks = new Map(song.tracks.map(t => [t.id, t]))
-  const solo = song.tracks.some(t => t.solo)
+  const channels = mixTracks(song)
+  const tracks = new Map(channels.map(t => [t.id, t]))
   const clips = [], omissions = []
   for (const c of candidates) {
     if (c.start >= range.end || c.start + c.length <= range.start) continue
     const track = tracks.get(c.trackId)
     const reason = c.assetId ? 'Recorded audio needs the project and media.' :
-      c.muted || track?.muted || track?.volume === 0 || (solo && !track?.solo) ? 'Muted or silent destination.' :
+      c.muted || (track && mixLevel(track,channels) === 0) ? 'Muted or silent destination.' :
       reasons.get(c.patternId)
     if (reason) omissions.push({ clipId: c.id, fileId: c.patternId, reason })
     else clips.push(c)
   }
   const active = new Set(clips.map(c => c.patternId))
   const supported = [...patterns.values()].filter(p => active.has(p.id))
-  const input = { mode: song.mode, bpm, clips, patterns: supported, patches: song.patches }
+  const input = { mode: song.mode, bpm, clips, patterns: supported, patches: song.patches,
+    instruments:song.instruments,assets:song.assets }
   const events = supported.length ? await traversal(input, range, sampleContext(song)) : []
   return finish({ bpm, files, omissions, computed: reasons.size > 0 }, events, range, song.patches, false, song)
 }

@@ -361,3 +361,60 @@ test('rendering a selection preserves a one-shot tail and stops at the selection
   })
   expect(result).toEqual({ frames: 5513, audible: true })
 })
+
+test('local visual audition applies clip on both first decode and cached one-shots',async({page})=>{
+  await openMaker(page)
+  await expect(page.locator('dialog')).toContainText('100% confidence')
+  await button(page,'Create instrument').click()
+  await page.getByTitle('Code Editor',{exact:true}).click()
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('s("my_hum*4").clip(.125)')
+  await button(page,'Make visual copy').click()
+  await page.evaluate(()=>{
+    const start = AudioBufferSourceNode.prototype.start,stop = AudioBufferSourceNode.prototype.stop
+    window.auditionStops = []
+    AudioBufferSourceNode.prototype.start = function(time,...rest) {
+      this.onset = time
+      return start.call(this,time,...rest)
+    }
+    AudioBufferSourceNode.prototype.stop = function(time) {
+      if (this.buffer?.sampleRate===48000) window.auditionStops.push(time-this.onset)
+      return stop.call(this,time)
+    }
+  })
+  for (let i=0;i<2;i++) {
+    await button(page,'Audition my_hum').click()
+    await expect.poll(()=>page.evaluate(()=>window.auditionStops.length)).toBeGreaterThan(i)
+    // Quarter-note gate at one eighth length, plus 80 ms release and 10 ms node cleanup.
+    const duration = await page.evaluate(()=>window.auditionStops.at(-1))
+    expect(duration).toBeCloseTo(.1525,4)
+  }
+})
+
+test('capture of a played pad prompts for replay when Sound Lab changes its slice',async({page})=>{
+  await openMaker(page)
+  await expect(page.locator('dialog')).toContainText('100% confidence')
+  await button(page,'Create instrument').click()
+  await page.getByLabel('Slice pads').selectOption('2')
+  await page.getByTitle('Code Editor',{exact:true}).click()
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('note("a4").s("my_hum_2")')
+  await page.locator('.run').click()
+  await expect(page.locator('.readout')).toContainText(/00:0[1-9]/)
+  await page.locator('.stop').click()
+  await page.getByTitle('Sound Lab',{exact:true}).click()
+  await page.getByLabel('Slice pads').selectOption('4')
+  await page.getByTitle('Code Editor',{exact:true}).click()
+  await button(page,'Capture selection').click()
+  await button(page,'Create muted copy').click()
+  await expect(page.locator('dialog')).toContainText(/settings changed.*play again/i)
+  await button(page,'Close').click()
+  await page.locator('.run').click()
+  await expect(page.locator('.readout')).toContainText(/00:0[1-9]/)
+  await page.locator('.stop').click()
+  await button(page,'Capture selection').click()
+  await button(page,'Create muted copy').click()
+  await expect(page.locator('.roll-note')).toHaveCount(1)
+})

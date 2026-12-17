@@ -1,4 +1,5 @@
 import { sampleVoice } from './sampler/voice.js'
+import { secondsAt } from './studio/time.js'
 import { loadBuffer } from './sampler/buffers.js'
 import { factoryPatches, clamp, number, periodicWave, validatePatch } from './synthPatches.js'
 import { drumNames, drumBuffer, randomSequence } from './synthDrums.js'
@@ -626,6 +627,7 @@ export function previewEvent({ midi: note, velocity = 0.8, sound, sample:control
   const {patches,project,sampleHost,readAsset,notify} = audio
   const value = {...controls,note,s:sound,gain:velocity}
   const choice = audio.selected(value)
+  const seconds = duration ? secondsAt(duration, project.bpm) * (value.clip ?? 1) : .25
   if (choice?.entry) {
     preparePreview()
     const control = new AbortController()
@@ -639,7 +641,6 @@ export function previewEvent({ midi: note, velocity = 0.8, sound, sample:control
       const hit = await stage.resolveSample(sound,value.bank,value.n,value)
       signal.throwIfAborted()
       const buffer = stage.buffers.get(hit.digest)
-      const seconds = duration ? duration * 60 / (960*project.bpm) * (value.clip ?? 1) : .25
       release = audition(value, {sample:hit,buffer,seconds})
       if (released) release()
     }
@@ -655,7 +656,7 @@ export function previewEvent({ midi: note, velocity = 0.8, sound, sample:control
     }
   }
   const custom = patches.find(p => p.slug === sound)
-  if (custom?.assetId) return previewSample(custom, note, velocity, controls)
+  if (custom?.assetId) return previewSample(custom, note, velocity, controls, seconds)
   const voice = resolveVoice({ note }, sound, custom)
   if (!voice) return () => {}
   return audition({ note, velocity, s: sound }, custom ?? sounds[voice.instrument])
@@ -682,11 +683,11 @@ function preparePreview() {
 
 let lastSample
 const pendingSamples = new Map()
-function previewSample(sample, note, velocity, controls) {
+function previewSample(sample, note, velocity, controls, seconds) {
   preparePreview()
   const event = { ...controls, note, velocity, s: sample.slug }
   const cached = sample.buffer ?? (lastSample?.asset === sample.asset && lastSample?.buffer)
-  if (cached) return audition(event, { sample, buffer: cached })
+  if (cached) return audition(event, { sample, buffer: cached, seconds })
   if (!pendingSamples.has(sample.asset)) {
     const control = new AbortController()
     const ready = loadBuffer(previewContext, sample.asset, sample.readAsset, control.signal)
@@ -708,7 +709,7 @@ function previewSample(sample, note, velocity, controls) {
   let release, released = false
   ready.then(buffer => {
     if (!buffer || control.signal.aborted) return
-    release = audition(event, { sample, buffer })
+    release = audition(event, { sample, buffer, seconds })
     if (released) release()
   })
   return () => {

@@ -2,10 +2,22 @@ import { parser } from '@lezer/javascript'
 import { sampleKey } from './sampleRegistry.js'
 import { sampleURL } from './sampleMaps.js'
 
+// These operations can change rhythm or playback, but keep the selected
+// sound, variant, bank and pitch. Unknown transforms may rewrite any of them.
+const preservesSelection = new Set([
+  'stack','cat','slowcat','fastcat','timeCat','sequence','slow','fast','rev','early','late',
+  'fit','slice','splice','striate','scrub','loopAt','loopat','loopAtCps','loopatcps',
+  'speed','unit','begin','end','loop','loopBegin','loopEnd','loopb','loope','cut','scut','stackCut',
+  'gain','amp','velocity','vel','pan','postgain','clip','legato','dur','duration',
+  'attack','decay','sustain','release','att','dec','sus','rel','adsr',
+  'room','size','delay','delaytime','delayfeedback','lpf','hpf','bpf','distort',
+])
+
 // Inventory selection literals without evaluating the program or requiring
 // its rhythm, transforms or mix controls to fit the editable visual subset.
 export function sampleReferences(source, locks, registry) {
   const values = []
+  const inspected = new Set()
   let uncertain = false, budget = 16384
   const text = node => source.slice(node.from,node.to)
   const name = call => {
@@ -28,14 +40,14 @@ export function sampleReferences(source, locks, registry) {
     const raw = text(node)
     if (['String','TemplateString'].includes(node.name) && !node.firstChild && !raw.includes('\\'))
       return raw.slice(1,-1)
-    if (/^-?\d+(?:\.\d+)?$/.test(raw)) return raw
+    if (/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) && Number.isFinite(+raw)) return +raw
     if (node.name==='ArrayExpression') return fields(node).map(n=>literal(n,depth+1))
     if (node.name!=='ObjectExpression') throw Error()
     const result = Object.create(null)
     for (const prop of fields(node)) {
       const [key,colon,value,...extra] = fields(prop)
       if (prop.name!=='Property' || colon?.name!==':' || !value || extra.length) throw Error()
-      const k = key.name==='PropertyDefinition' ? text(key) : literal(key,depth+1)
+      const k = ['PropertyDefinition','Number'].includes(key.name) ? text(key) : literal(key,depth+1)
       if (typeof k!=='string' || k==='__proto__' || Object.hasOwn(result,k)) throw Error()
       result[k] = literal(value,depth+1)
     }
@@ -57,7 +69,8 @@ export function sampleReferences(source, locks, registry) {
     return locks.registrations.some(r=>r.sourceId===id && r.base===base)
   }
   function sequence(call) {
-    const [literal,...extra] = args(call)
+    const [arg,...extra] = args(call)
+    const literal = typeof arg==='number' ? String(arg) : arg
     if (extra.length || !literal || typeof literal!=='string') throw Error()
     // With only one varying selector we need the possible values, not
     // a timeline. Never expand weights, subdivisions or repetitions.
@@ -79,6 +92,7 @@ export function sampleReferences(source, locks, registry) {
       chain.push(node)
     }
     chain.reverse()
+    if (chain[0].firstChild?.name==='MemberExpression') uncertain = true
     for (let node=sound.parent; node && node.name!=='ExpressionStatement'; node=node.parent) {
       if (--budget<0) throw Error()
       if (node.name!=='CallExpression') continue
@@ -88,14 +102,37 @@ export function sampleReferences(source, locks, registry) {
     const selectors = []
     let transformed = false, cuts = 1
     for (const call of chain) {
+      inspected.add(call.to)
       const key = name(call)
+      if (key==='pure') {
+        const [event,...extra] = args(call)
+        if (extra.length || !event || typeof event!=='object' || Array.isArray(event)) throw Error()
+        // Phase writes literal JS objects inside timeCat. Their s and
+        // sound values are single selectors, not mini-notation sequences.
+        const value = {}
+        for (const k of ['s','sound','n','bank','note','freq']) {
+          if (!(k in event)) continue
+          const token = event[k]
+          if (!Number.isFinite(token) && (typeof token!=='string' || token.length>256)) throw Error()
+          value[k] = token
+        }
+        const selector = value.s ?? value.sound
+        if (selector!=null) {
+          const [s,n] = String(selector).split(':')
+          value.s = s
+          if (n!=null) value.n ??= n
+        }
+        selectors.push({key,items:[value]})
+        continue
+      }
       if (key==='chop') {
         const [n,...extra] = args(call)
-        if (extra.length || typeof n!=='string' || !/^[1-9]\d*$/.test(n)) throw Error()
+        if (extra.length || !['string','number'].includes(typeof n) || !/^[1-9]\d*$/.test(n)) throw Error()
         cuts *= +n
         continue
       }
       if (!soundName(key) && !['bank','n','note','freq'].includes(key)) {
+        if (!preservesSelection.has(key) || !selectors.length) uncertain = true
         transformed = true
         continue
       }
@@ -120,14 +157,15 @@ export function sampleReferences(source, locks, registry) {
         if (--budget<0) throw Error()
         const token = items[Math.floor(i*items.length/count)]
         if (token==='~') { rest = true; break }
-        if (soundName(key)) {
+        if (key==='pure') Object.assign(value,token)
+        else if (soundName(key)) {
           const [s,n] = token.split(':')
           value.s = s
           if (n!=null) value.n = n
         } else if (key==='note' || key==='freq') value[key] = Number.isFinite(+token) ? +token : token
         else value[key] = token
       }
-      if (rest || !registry.has(sampleKey(value.s,value.bank))) continue
+      if (rest || value.s==null || !registry.has(sampleKey(value.s,value.bank))) continue
       if (values.length>=4096) throw Error()
       values.push(value)
     }
@@ -138,11 +176,17 @@ export function sampleReferences(source, locks, registry) {
     const call = ref.node
     const key = name(call)
     try {
-      if (soundName(key)) inspect(call)
+      if (soundName(key) || key==='pure') inspect(call)
       if (key==='samples' && !registered(call)) uncertain = true
     } catch {
       uncertain = true
     }
+  },leave(ref) {
+    // A transform may be applied later to a variable holding a pattern.
+    // Without its receiver's chain we cannot resolve a new selector.
+    if (ref.name!=='CallExpression' || budget<0 || inspected.has(ref.to)) return
+    const call = ref.node
+    if (call.firstChild?.name==='MemberExpression' && !preservesSelection.has(name(call))) uncertain = true
   }})
   return {values,uncertain}
 }

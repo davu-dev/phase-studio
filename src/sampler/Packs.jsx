@@ -54,6 +54,8 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   const [origins, review] = useState(host.origins)
   const pending = useRef()
   const input = useRef()
+  const reconnect = useRef()
+  const [connected, setConnected] = useState('')
   const locked = useMemo(()=>[...lockedRegistry(song).values()],[song.sampleLocks])
   const entries = host.list().length ? host.list() : locked
   const conflicts = entries.map(entry => entry.name).filter(name =>
@@ -74,6 +76,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
     pending.current = control
     setBusy(label)
     fail('')
+    setConnected('')
     try {
       await task(control.signal)
     } catch (cause) {
@@ -104,9 +107,19 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   }
   function choose(files) {
     try {
-      const {folder,handles} = sampleFolder(files)
+      const added = !reconnect.current && sampleFolder(files)
+      const previous = reconnect.current || (song.sampleLocks && packs.folders.find(f=>f.name===added.folder.name))
+      if (previous) return run('Checking folder',async signal=>{
+        await host.reconnectFolder(song,previous.id,files,signal)
+        setConnected(previous.name+' reconnected')
+      })
+      const {folder,handles} = added
       load({folders:[...packs.folders.filter(f => f.name !== folder.name),folder]},handles)
     } catch (cause) { fail(cause.message) }
+  }
+  function pick(folder) {
+    reconnect.current = folder
+    input.current.click()
   }
   return <div className="packs">
     <label className="dialog-line">
@@ -129,19 +142,20 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
     <small>Try local: for the sampler server or shabda/speech:the_drum for speech. Play code containing samples() to see its sounds here.</small>
     <div className="pack-form">
       <input type="file" hidden multiple webkitdirectory="" ref={input} onChange={e=>{
-        if (e.target.files.length) choose(e.target.files)
+        if (e.target.files.length) choose([...e.target.files])
         e.target.value = ''
       }} />
-      <button disabled={!!busy} className="secondary" onClick={()=>input.current.click()}><FolderOpen />Add folder</button>
+      <button disabled={!!busy} className="secondary" onClick={()=>pick()}><FolderOpen />Add folder</button>
       <button disabled={!!busy} className="secondary" onClick={()=>load()}>Reload maps</button>
     </div>
-    <small>Only selected audio loads. Pin it to keep it offline. Remote hosts must allow CORS. Reconnect unpinned folders after reopening.</small>
+    <small>Pin selected audio to keep it offline. Remote hosts must allow CORS. Reconnect a folder after reopening to load its unpinned sounds.</small>
     {packs.sources.map(source => <div className="dialog-line" key={source}>
       <span>{source}</span>
       <IconButton title={'Remove '+source} disabled={!!busy} onClick={()=>load({sources:packs.sources.filter(s=>s!==source)})}><Trash2/></IconButton>
     </div>)}
     {packs.folders.map(folder => <div className="dialog-line" key={folder.id}>
       <span>{folder.name} · folder</span>
+      <button className="secondary" disabled={!!busy} onClick={()=>pick(folder)}>Reconnect</button>
       <IconButton title={'Remove '+folder.name} disabled={!!busy} onClick={()=>load({folders:packs.folders.filter(s=>s!==folder)})}><Trash2/></IconButton>
     </div>)}
     {origins.map(origin => <div className="dialog-line" key={origin}>
@@ -153,6 +167,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       <button className="secondary" onClick={()=>pending.current.abort()}><Square/>Cancel</button>
     </div>}
     {error && <p className="failure" role="alert">{error}</p>}
+    {connected && <small role="status">{connected}</small>}
     <Dependencies song={song} host={host} readAsset={readAsset} update={update} run={run} busy={busy}>
       {pin=><>
         <div className="sample-toolbar">

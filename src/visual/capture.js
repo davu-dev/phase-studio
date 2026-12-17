@@ -1,4 +1,4 @@
-import { sampleContext, sampleControls } from './sample.js'
+import { localSettings, sampleContext, sampleControls } from './sample.js'
 import { resolveVoice, soundKey, eventGain, eventSpeed } from '../synthVoices.js'
 import { checkPhrase, phraseKind, pitch } from './code.js'
 
@@ -64,6 +64,7 @@ export function playedValue(value, patches = [], identity, context) {
 
 export function performanceTrace(patches = []) {
   const pending = [], played = []
+  const settings = new Map(patches.filter(p=>p.assetId).map(p=>[p.slug,localSettings(p)]))
   let truncated = false
   return {
     queue({ trackId, clipId, fileId, tick, durationTicks, gateLimit, value, sample, samplePlan, elapsed }, time, pass) {
@@ -73,7 +74,8 @@ export function performanceTrace(patches = []) {
         identity = { selector, bank, index, rootHz, targetHz, assetId, revision }
       } else if (samplePlan) {
         const { rootHz, targetHz, assetId } = samplePlan
-        identity = { selector:soundKey(value.s ?? value.sound), bank:'', index:0, rootHz, targetHz, assetId }
+        const selector = soundKey(value.s ?? value.sound)
+        identity = { selector, bank:'', index:0, rootHz, targetHz, assetId, settings:settings.get(selector) }
       }
       pending.push({ time, event: { trackId, clipId, fileId, tick, durationTicks, pass,
         ...(Number.isFinite(gateLimit) && { gateLimit }), value: musicalValue(value, patches, identity),

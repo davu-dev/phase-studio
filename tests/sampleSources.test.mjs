@@ -219,3 +219,39 @@ test('an empty registry rejects missing explicit banks and preserves modeled Pha
   await assert.rejects(play('bd','RolandTR909'),/RolandTR909_bd/)
   await assert.rejects(play('piano','TR909'),/TR909_piano/)
 })
+
+test('reconnecting folder slots is atomic on layout mismatch, cancellation and generation change', async()=>{
+  const {sampleFolder} = await import('../src/platform/sampleSources.js')
+  const file = (name,bytes)=>({name,size:bytes.length,webkitRelativePath:'Kit/'+name,arrayBuffer:async()=>bytes.buffer})
+  const files = [file('a.wav',wav),file('b.wav',wav)]
+  const {folder,handles} = sampleFolder(files)
+  const host = createSampleHost({decode})
+  const song = {id:'song',samplePacks:{version:1,defaults:false,sources:[],folders:[folder]}}
+  host.remember(handles)
+  const first = host.begin(song)
+  await first.setup()
+  await first.resolveSample('kit','',0)
+  song.sampleLocks = first.snapshot().sampleLocks
+  const replacement = wav.slice()
+  replacement[44] ^= 1
+  const changed = [files[0],file('b.wav',replacement)]
+  const connect = (selected,signal=new AbortController().signal)=>host.reconnectFolder(song,folder.id,selected,signal)
+  const readSecond = async()=>{
+    const run = host.begin(song)
+    await run.setup()
+    const second = await run.resolveSample('kit','',1)
+    run.commit()
+    return second.digest
+  }
+  await assert.rejects(connect(files.slice(0,1)),/folder changed/i)
+  await assert.rejects(connect(changed,AbortSignal.abort()),{name:'AbortError'})
+  const entered = Promise.withResolvers(),paused = Promise.withResolvers()
+  const pending = connect([{...files[0],arrayBuffer:()=>{entered.resolve();return paused.promise}},changed[1]])
+  await entered.promise
+  host.begin(song)
+  paused.resolve(wav.buffer)
+  await assert.rejects(pending,/playback changed/i)
+  assert.equal(await readSecond(),await sha256(wav))
+  await connect(changed)
+  assert.equal(await readSecond(),await sha256(replacement))
+})

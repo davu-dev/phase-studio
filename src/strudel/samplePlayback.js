@@ -4,6 +4,8 @@ import { eventFrequency, soundKey } from '../synthVoices.js'
 export const sampleRateRatio = (targetHz, rootHz, fineCents = 0) =>
   targetHz / rootHz * 2 ** (fineCents / 1200)
 
+export const minimumSampleRelease = .01
+
 function control(value, fallback) {
   const n = Number(value ?? fallback)
   if (!Number.isFinite(n)) throw Error('Invalid sample control. Check slice bounds, speed and envelope.')
@@ -15,7 +17,7 @@ function sampleEnvelope(value, defaults) {
     attack: Math.max(.001, control(value.attack, defaults?.attack ?? 0)),
     decay: Math.max(.001, control(value.decay, defaults?.decay ?? 0)),
     sustain: Math.min(1, control(value.sustain, defaults?.sustain ?? (value.decay ? .001 : 1))),
-    release: Math.max(.01, control(value.release, defaults?.release ?? 0)),
+    release: Math.max(minimumSampleRelease, control(value.release, defaults?.release ?? 0)),
   }
 }
 

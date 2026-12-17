@@ -65,8 +65,7 @@ function decodeAudio(bytes, ctx) {
   return context.decodeAudioData(bytes.slice().buffer)
 }
 
-export function sampleFolder(files) {
-  const id = crypto.randomUUID()
+export function sampleFolder(files, id = crypto.randomUUID()) {
   const map = Object.create(null), handles = new Map()
   let name
   for (const file of [...files].sort((a,b) => a.name.localeCompare(b.name))) {
@@ -347,11 +346,46 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       currentContext = ctx
       reserve = reserveMemory
     }
-    return { generation, registry, buffers, registerSamples, resolveSample, resetLoadedSounds, setup, commit, attach, snapshot, verifyRegistry }
+    // Include registrations made by code, without retaining the maps or
+    // copying decoded audio into the Live capture log.
+    const mapSignature = () => JSON.stringify(order.map(r=>[r.sourceId,r.base,r.role,sources.get(r.sourceId).revision]))
+    return { generation, registry, buffers, registerSamples, resolveSample, resetLoadedSounds, setup, commit, attach, snapshot, verifyRegistry, mapSignature }
   }
   function snapshot(options) {
     if (!active) throw Error('Play or load samples first.')
     return active.snapshot(options)
+  }
+  function remember(handles) {
+    for (const [url,file] of handles) files.set(url,file)
+  }
+  // Reopen the same per-project slots. Never swap in even one handle
+  // until the entire layout and every pinned original have been checked.
+  async function reconnectFolder(song, id, selected, signal) {
+    const generation = serial
+    const saved = song.samplePacks?.folders.find(f=>f.id===id)
+    const {folder,handles} = sampleFolder(selected,id)
+    if (!saved || saved.name!==folder.name || JSON.stringify(saved.map)!==JSON.stringify(folder.map))
+      throw Error('Sample folder changed. Select the original folder with the same sounds and variant order.')
+    if (projectId && projectId!==song.id) throw Error('Sample host belongs to a different project.')
+    await verifyLocks(song)
+    const sourceId = 'folder:'+id
+    const pinned = new Set()
+    for (const hit of song.sampleLocks?.hits ?? []) {
+      if (hit.sourceId!==sourceId || pinned.has(hit.url)) continue
+      const file = handles.get(hit.url)
+      if (!file || file.size!==hit.byteLength ||
+          await bounded(signal,async()=>sha256(new Uint8Array(await file.arrayBuffer())),20000,'Reading sample timed out.')!==hit.digest)
+        throw Error('Sample checksum changed for '+hit.selector+':'+hit.index+'. Select the original folder.')
+      pinned.add(hit.url)
+    }
+    signal.throwIfAborted()
+    if (generation!==serial) throw Error('Playback changed. Reconnect the folder again.')
+    projectId = song.id
+    // An unpinned slot may now contain a different file. The next
+    // playback must read that file instead of reusing an old hit.
+    for (const [key,hit] of active?.hits ?? [])
+      if (hit.sourceId===sourceId && !pinned.has(hit.url)) active.hits.delete(key)
+    remember(handles)
   }
   return {
     begin, snapshot,
@@ -364,7 +398,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       grants.delete(origin)
       if (origin === new URL(shabda).origin) speechGrants.clear()
     },
-    remember: handles => { for (const [url,file] of handles) files.set(url,file) },
+    remember, reconnectFolder,
   }
 }
 
