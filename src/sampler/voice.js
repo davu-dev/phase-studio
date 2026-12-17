@@ -72,16 +72,25 @@ function groupOutput(ctx, groups, source, input, start, plan) {
     for (const fade of voices.fades) fade(voices.start === start ? onset : start)
     voices = null
   }
-  if (!voices) {
-    voices = { onset, start, fades:new Set() }
-    groups.set(cutGroup, voices)
-  }
   function choke(at) {
     const end = Math.max(start, at + .01)
     output.gain.setValueAtTime(Math.max(0, Math.min(1, (end - start) / .01)), Math.max(at, start))
     output.gain.linearRampToValueAtTime(0, end)
     plan.remaining = Math.min(remaining, end - start)
-    source.stop(start + plan.remaining)
+    // On a partial fade Firefox can retire the last node before the
+    // mix compressor emits its lookahead. Hold zero through that tail.
+    const flush = at < start ? .01 : 0
+    if (flush) output.gain.setValueAtTime(0, end + flush)
+    source.stop(start + Math.min(remaining, plan.remaining + flush))
+  }
+  if (plan.chokeElapsed != null) {
+    choke(start - plan.chokeElapsed)
+    if (!voices) groups.delete(cutGroup)
+    return output
+  }
+  if (!voices) {
+    voices = { onset, start, fades:new Set() }
+    groups.set(cutGroup, voices)
   }
   voices.fades.add(choke)
   source.addEventListener('ended', () => {

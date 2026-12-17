@@ -119,23 +119,29 @@ export async function compositionReport(input, signal) {
 // Resume onsets are in score order, oldest first. A short hit can already
 // have ended at a seek while still cutting off an earlier, longer voice.
 function pruneResumedSamples(events) {
-  const next = new Map()
+  const groups = new Map()
   let start
-  for (let i = events.length - 1; i >= 0; i--) {
-    const event = events[i]
+  for (const event of events) {
     if (!event.elapsed || !event.canChoke) continue
-    const group = event.value.cut ?? event.value.scut
-    if (group == null) continue
     if (event.start !== start) {
       start = event.start
-      next.clear()
+      groups.clear()
     }
-    const later = next.get(group)
-    if (later?.elapsed >= .01 && (later.value.cut != null || later.elapsed !== event.elapsed)) {
-      event.samplePlan = undefined
-    } else {
-      next.set(group, event)
+    const group = event.value.cut ?? event.value.scut
+    let held = groups.get(group)
+    if (held && (event.value.cut != null || held[0].elapsed !== event.elapsed)) {
+      for (const earlier of held) {
+        if (event.elapsed >= .01) earlier.samplePlan = undefined
+        // A finished trigger has no new voice to schedule the rest of
+        // its fade. Restore it on every member of the previous stack.
+        else if (!event.samplePlan) earlier.samplePlan.chokeElapsed = event.elapsed
+      }
+      groups.delete(group)
+      held = null
     }
+    if (!event.samplePlan) continue
+    if (held) held.push(event)
+    else groups.set(group, [event])
   }
 }
 

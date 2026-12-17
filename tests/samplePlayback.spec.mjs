@@ -283,3 +283,28 @@ test('live active events retire at the audible end of the cut fade', async ({pag
   },song(setup+'s("x*4").cut(0).speed(.25)'))
   expect(result).toEqual({ticks:[1920],audible:true})
 })
+
+test('seek 6.25 ms after a short retrigger preserves the last 3.75 ms of the choke fade', async ({page})=>{
+  const range = {start:972,end:1440}
+  const durations = await page.evaluate(async ({song,range,setup})=>{
+    const {decodeWav} = await import('/src/platform/media.js')
+    const clip = (id,trackId,start,length) => ({id,patternId:'p',trackId,start,length,offset:0})
+    song.mode = 'arrange'
+    song.tracks.push({id:'other',volume:1})
+    song.clips = [clip('A','bus',0,3840),clip('B','other',960,10)]
+    const duration = async () => {
+      const wav = await window.engine.renderSong(song,{sampleHost:window.sampleHost,range})
+      const {channelData:[pcm],sampleRate} = decodeWav(new Uint8Array(await wav.arrayBuffer()))
+      // Ignore the mix compressor's lookahead and sub-0.02% filter tail.
+      const audible = x => Math.abs(x) > .0002
+      return (pcm.findLastIndex(audible) - pcm.findIndex(audible) + 1) / sampleRate
+    }
+    const acrossClips = await duration()
+    song.clips.pop()
+    song.patterns[0].source = setup+'s("x x ~ ~").cut(0).begin("0 .999 0 0")'
+    const insideClip = await duration()
+    song.patterns[0].source = setup+'stack(s("x ~ ~ ~"),s("x ~ ~ ~"),s("~ x ~ ~").begin(.999)).stackCut(0)'
+    return [acrossClips,insideClip,await duration()]
+  },{song:song(setup+'s("x").cut(0)'),range,setup})
+  for (const duration of durations) expect(duration).toBeCloseTo(.00375,4)
+})
