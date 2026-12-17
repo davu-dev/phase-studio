@@ -6,6 +6,8 @@ The hosted studio runs in the browser. Click **Play** to hear a four-bar instrum
 
 Projects stay in your browser. To move work from another browser or an earlier edition, choose **Export → Project backup** there, then **Import** the `.phase.json` file on GitHub Pages. Phase does not upload projects to GitHub.
 
+On iPhone and iPad, open the studio in Safari and tap **Play** or a Sound Lab key. Phase requests media playback when the browser supports it. If the timer advances but you hear nothing, check the speaker icon in Phase, raise media volume during playback, and try switching off Silent Mode.
+
 ## Write and mix
 
 Use the project name at the top left to create, switch, rename, duplicate or delete projects. Use **+** next to Patterns to create a file. Right-click a file or use its **…** menu for more actions. You can use a new blank project to import an existing piece without layering it over the starter.

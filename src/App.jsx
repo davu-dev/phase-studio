@@ -59,6 +59,7 @@ import {
   clamp,
 } from './project'
 import { play, stop, setMix, setVolume, getActiveEvents } from './engine'
+import { recoverAudio } from './liveAudio'
 import { newPatch, previewNote, stopPreview, setPreviewVolume, patchSlug, waveSamples } from './synth'
 
 function MiniWave({ osc }) {
@@ -231,9 +232,15 @@ export default function App() {
       setPending(false)
     }
     window.addEventListener('pagehide', cleanup)
+    document.addEventListener('visibilitychange', recoverAudio)
+    document.addEventListener('pointerup', recoverAudio, true)
+    document.addEventListener('touchend', recoverAudio, true)
     return () => {
       cleanup()
       window.removeEventListener('pagehide', cleanup)
+      document.removeEventListener('visibilitychange', recoverAudio)
+      document.removeEventListener('pointerup', recoverAudio, true)
+      document.removeEventListener('touchend', recoverAudio, true)
     }
   }, [])
   useEffect(() => {

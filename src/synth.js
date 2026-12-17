@@ -1,5 +1,6 @@
 import { factoryPatches, clamp, number, periodicWave, validatePatch } from './synthPatches.js'
 import { drumNames, drumBuffer, randomSequence } from './synthDrums.js'
+import { liveContext, recoverAudio, releaseAudio } from './liveAudio.js'
 export {
   factoryPatches,
   newPatch,
@@ -651,8 +652,9 @@ export function setPreviewVolume(volume) {
 
 export function previewNote(rawPatch, note, velocity = 0.8) {
   const patch = validatePatch(rawPatch)
-  if (!previewContext || previewContext.state === 'closed') {
-    previewContext = new AudioContext({ latencyHint: 'interactive' })
+  const live = liveContext('preview')
+  if (previewContext !== live) {
+    previewContext = live
     previewOutput = gain(previewContext, previewVolume)
     previewCompressor = previewContext.createDynamicsCompressor()
     previewCompressor.threshold.value = -9
@@ -664,12 +666,13 @@ export function previewNote(rawPatch, note, velocity = 0.8) {
     previewSynth = null
     window.addEventListener('blur', stopPreview)
   }
-  if (previewContext.state !== 'running') previewContext.resume()
+  recoverAudio()
   previewSynth ??= createSynth(previewContext, previewCompressor)
   const voice = previewSynth.trigger({ note, velocity }, previewContext.currentTime, Infinity, 0.5, patch)
   heldKeys.add(voice)
   return () => {
     if (heldKeys.delete(voice)) voice.release()
+    if (!heldKeys.size) releaseAudio('preview', 1500 + patch.release * 1000)
   }
 }
 
@@ -683,4 +686,5 @@ export function stopPreview() {
   previewSynth?.stop()
   previewSynth = null
   heldKeys.clear()
+  releaseAudio('preview')
 }

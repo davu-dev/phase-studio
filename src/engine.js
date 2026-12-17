@@ -1,4 +1,5 @@
 import { createSynth, supportsSound } from './synth.js'
+import { liveContext, releaseAudio, startTransport } from './liveAudio.js'
 
 // A program handles one request at a time. If user JavaScript stalls, kill
 // only that worker. A new edit never overwrites a working live program until
@@ -115,9 +116,10 @@ let volume = 0.8
 let current = null
 let pending = null
 
-function enableAudio() {
-  if (!context || context.state === 'closed') {
-    context = new AudioContext()
+function enableAudio(signal) {
+  const live = liveContext('transport')
+  if (context !== live) {
+    context = live
     monitor = null
     analyser = context.createAnalyser()
     analyser.fftSize = 2048
@@ -129,7 +131,7 @@ function enableAudio() {
     monitor.gain.value = volume
     monitor.connect(analyser)
   }
-  return context.resume()
+  return startTransport(context, signal)
 }
 
 export function getAnalyser() {
@@ -167,6 +169,7 @@ export function stop() {
   pending = null
   retire(current)
   current = null
+  releaseAudio('transport')
   // Also silence a previous generation waiting for its scheduled handoff.
   if (monitor) {
     const output = monitor
@@ -195,6 +198,7 @@ async function pump(session) {
     if (session !== current) return
     retire(session)
     current = null
+    if (!pending) releaseAudio('transport')
     session.onError?.(error)
   } finally {
     session.busy = false
@@ -209,7 +213,7 @@ export async function play({ files, patches = [], bpm = 120, onError, onWarning 
   let graph
   try {
     const program = openProgram(control.signal)
-    const [tempo] = await Promise.all([program.compile(files, bpm), enableAudio()])
+    const [, tempo] = await Promise.all([enableAudio(control.signal), program.compile(files, bpm)])
     const cps = tempo / 240
     // Schedule aligned to the next sixteenth during live edits. Use exact
     // subdivisions for query edges to keep adjacent pattern windows disjoint.
@@ -235,6 +239,7 @@ export async function play({ files, patches = [], bpm = 120, onError, onWarning 
     throw error
   } finally {
     if (pending?.control === control) pending = null
+    if (!pending && !current) releaseAudio('transport')
   }
 }
 
