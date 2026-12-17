@@ -206,3 +206,106 @@ test('aliased samples registration waits for the selected audio and discloses es
   await expect(page.locator('.workspace')).toContainText('denied')
   expect(requests).toHaveLength(2)
 })
+
+test('handoff after a wrap cannot enter an unprepared part of an unlooped candidate', async ({page}) => {
+  await open(page)
+  await page.locator('.cm-content').click()
+  const result = await page.evaluate(async () => {
+    const engine = await import('/src/engine.js')
+    const { createSampleHost } = await import('/src/platform/sampleSources.js')
+    const { encodeStereo } = await import('/src/engine-encoding.js')
+    const left = new Float32Array(800).fill(.125)
+    const wav = encodeStereo({ left, right:left, rate:8000, format:'wav' },()=>{})
+    const sampleHost = createSampleHost({ask:()=>true, fetch:async url=>{
+      if (url.endsWith('broken.wav')) return new Response(null,{status:404})
+      while (engine.getTick() > 7680) await new Promise(resolve=>setTimeout(resolve,20))
+      return new Response(wav)
+    }})
+    const song = {
+      id:'loop', mode:'arrange', bpm:120, tracks:[{id:'bus',volume:1}],
+      patterns:[{id:'src',kind:'code',name:'p',source:'s("hh*4")'}],
+      clips:[{id:'a',patternId:'src',trackId:'bus',start:0,length:15360,offset:0}],
+      loop:{start:0,end:15360},
+    }
+    try {
+      await engine.playSong(song,{sampleHost,from:12960})
+      const candidate = structuredClone(song)
+      candidate.loop = null
+      candidate.patterns[0].source = "samples({slow:'https://slow.test/tone.wav',broken:'https://slow.test/broken.wav'})\nstack(s('slow*16'),s('<bd bd broken bd>'))"
+      let error
+      try { await engine.playSong(candidate,{sampleHost}) } catch(e) { error=e.message }
+      return { error, playing:engine.isPlaying(), committed:sampleHost.list().length }
+    } finally { engine.stop() }
+  })
+  expect(result).toEqual({error:expect.stringMatching(/still playing|broken.*404/),playing:true,committed:0})
+})
+
+test('stateful onsets stay consecutive across scheduler windows, with packs and without', async ({page}) => {
+  await open(page)
+  await page.locator('.cm-content').click()
+  const counts = await page.evaluate(async () => {
+    const engine = await import('/src/engine.js')
+    const song = source=>({
+      id:'song', mode:'live', bpm:240, tracks:[{id:'bus',volume:1}],
+      patterns:[{id:'src',homeTrackId:'bus',kind:'code',name:'p',source}],
+    })
+    const output = []
+    try {
+      await engine.playSong(song("s('bd')"))
+      for (const setup of ['', "samples({unused:'https://unused.test/one.wav'})\n"]) {
+        await engine.playSong(song(setup+"let counter=0; s('hh*16').withValue(v=>({...v,n:++counter}))"))
+        async function hit(after) {
+          for (let i=0; i<150; i++) {
+            const event = engine.getActiveEvents().find(e=>e.start>=after)
+            if (event) return event
+            await new Promise(resolve=>setTimeout(resolve,20))
+          }
+          throw Error('Expected another sounding note')
+        }
+        const first = await hit(0)
+        const later = await hit(1)
+        output.push([later.value.n-first.value.n,(later.tick-first.tick)/240])
+      }
+      return output
+    } finally { engine.stop() }
+  })
+  for (const [increments,steps] of counts) expect(increments).toBe(steps)
+})
+
+test('a slow pack handoff inside the prepared range resumes at the original counter and rejects excess queue length', async ({page}) => {
+  await open(page)
+  await page.locator('.cm-content').click()
+  const result = await page.evaluate(async () => {
+    const engine = await import('/src/engine.js')
+    const song = {
+      id:'song', mode:'arrange', bpm:240, tracks:[{id:'bus',volume:1}],
+      patterns:[{id:'src',kind:'code',name:'p',source:"s('bd')"}],
+      clips:[{id:'a',patternId:'src',trackId:'bus',start:0,length:3840*8,offset:0}],
+    }
+    try {
+      await engine.playSong(song)
+      const candidate = structuredClone(song)
+      candidate.patterns[0].source = `samples({unused:'https://unused.test/one.wav'})
+        let count = 0
+        s('hh*16').withValue(v=>{
+          if (!count) {
+            const until = performance.now() + 300
+            while (performance.now() < until) {}
+          }
+          return {...v,n:++count}
+        })`
+      await engine.playSong(candidate)
+      const start = engine.getTick()
+      await new Promise(resolve => setTimeout(resolve,600))
+      const hit = engine.getActiveEvents().find(event=>event.value.s==='hh')
+      candidate.clips[0].length = 3840*4112
+      let error
+      try { await engine.playSong(candidate) } catch(e) { error=e.message }
+      return { start, count:hit.value.n, tick:hit.tick, error, playing:engine.isPlaying() }
+    } finally { engine.stop() }
+  })
+  expect(result.start).toBeGreaterThanOrEqual(960)
+  expect(result.count).toBe(1 + result.tick/240)
+  expect(result.error).toContain('4,096 windows')
+  expect(result.playing).toBe(true)
+})

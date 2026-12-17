@@ -1,5 +1,6 @@
 import { createSampleHost } from './platform/sampleSources.js'
 import { sampleLibrary } from './sampler/buffers.js'
+import { resolveVoice, soundKey } from './synthVoices.js'
 import { createSynth, supportsSound } from './synth.js'
 import { regionAt, scheduleRegion } from './sampler/regions.js'
 import { mixLevel, mixTracks } from './project.js'
@@ -447,9 +448,17 @@ async function pump(session) {
   try {
     // A suspended tab skips the backlog rather than scheduling every missed wrap.
     const from = Math.max(session.until, cursor)
-    const until = Math.min(from + session.step, plan.length)
-    const events = await program.query(plan, from, until, from > session.until)
-    await media.preload(events)
+    const queue = session.prepared
+    // Consume each checked window exactly once. If a suspended tab skipped
+    // some, the mixer can still recover any ongoing audio regions in them.
+    while (queue.length && queue[0].until <= from) {
+      const missed = queue.shift()
+      if (queue.length) graph.schedule(missed.events.filter(e => e.sourceFrame != null), origin, plan.bpm)
+    }
+    const ready = queue.shift()
+    const until = ready?.until ?? Math.min(from + session.step, plan.length)
+    const events = ready?.events ?? await program.query(plan, from, until, from > session.until)
+    if (!ready) await media.preload(events)
     if (session !== current) return
     graph.schedule(events, origin, plan.bpm, session.trace)
     session.events = session.events
@@ -477,6 +486,47 @@ export async function seek(tick) {
   const { song, options, levels } = source
   stop()
   return start(song, { ...options, from: tick, resume: true }, levels)
+}
+
+// A slow pack load can move the handoff. Trim elapsed output from the
+// existing queue instead of re-running stateful pattern callbacks. The old
+// loop may have wrapped into an unchecked part of a different arrangement.
+function rebasePrepared(queue, original, plan, media) {
+  const tick = plan.tickAt(0)
+  const delta = tick - original.tickAt(0)
+  if (delta < 0 || delta >= queue.at(-1).until)
+    throw Error('Update moved outside the prepared sample range. The previous performance is still playing. Retry Update.')
+  if (!delta) return
+  const offset = secondsAt(delta, plan.bpm)
+  const held = []
+  for (const window of queue) {
+    window.until -= delta
+    window.events = window.events.filter(event => {
+      event.start -= offset
+      if (event.start >= -1e-9) {
+        event.start = Math.max(0, event.start)
+        return true
+      }
+      const age = -event.start
+      if (age >= event.gateLimit) return false
+      if (event.sourceFrame == null) {
+        const value = event.value
+        const key = soundKey(value.s ?? value.sound)
+        const instrument = media.instruments.get(key)
+        const voice = resolveVoice(value, key, instrument ?? event.sample)
+        if (!voice || voice.drum) return false
+        const natural = (event.sample || instrument?.mode === 'one-shot') && value.clip == null && value.duration == null
+        if (!natural && age >= event.duration) return false
+      }
+      const duration = Math.max(0, event.duration - age)
+      held.push({ ...event, start: 0, tick, duration, durationTicks: ticksAt(duration, plan.bpm),
+        elapsed: (event.elapsed ?? 0) + age, gateLimit: event.gateLimit - age })
+      return false
+    })
+  }
+  while (queue[0].until <= 0) queue.shift()
+  if (held.length + queue[0].events.length > 2048) throw Error('Too many simultaneous events. Reduce pattern density.')
+  queue[0].events.unshift(...held)
 }
 
 async function start(song, options, levels) {
@@ -516,46 +566,61 @@ async function start(song, options, levels) {
         if (!buffer) throw Error('Relink ' + asset.name + ' in Sample library before playing this arrangement.')
       }
     }
-    // Before a handoff, check remaining placements and the part of a loop
-    // before the entry tick. Live has no end: check its next cycle(s) only.
-    // Later generated names still resolve in pump with normal diagnostics.
-    async function preflight(plan, from) {
-      if (!previous && !samples.registry.size) return
-      const cycle = loop === undefined ? song.loop : loop
-      const entry = plan.tickAt(0)
-      const end = song.mode === 'live'
-        ? Math.min(song.loopCycles ?? 4, 8) * ticksPerCycle
-        : plan.end - Math.min(entry, cycle?.start ?? entry)
-      while (from < end) {
-        control.signal.throwIfAborted()
-        const until = Math.min(from + step, end)
-        const events = await program.query(plan, from, until)
-        await media.preload(events.filter(event => event.sourceFrame == null))
-        from = until
-      }
-    }
-    async function prepare(lead) {
+    const prepared = []
+    const cycle = song.mode === 'live' ? null : loop === undefined ? song.loop : loop
+    function entryPoint(lead) {
       const replacement = previous && handoff(previous, elapsed(previous), lead)
       const plan = playback(song, bpm, {
         from: replacement?.from ?? options.from, loop, resume: !!replacement || options.resume,
       })
+      return { plan, time: replacement?.time }
+    }
+    // Live is unbounded. Check its next few cycles or one reachable Arrange
+    // traversal, retaining normal query cadence even in the final window.
+    // Songs without a pack retain the original single-window startup.
+    async function prepare({ plan }) {
       if (song.mode === 'arrange') await preloadRegions(plan)
-      const until = Math.min(step, plan.length)
-      const events = await program.query(plan, 0, until)
-      await media.preload(events)
-      control.signal.throwIfAborted()
-      return { plan, until, events, time: replacement?.time }
+      const entry = plan.tickAt(0)
+      const end = !samples.registry.size ? step : song.mode === 'live'
+        ? Math.min(song.loopCycles ?? 4, 8) * ticksPerCycle
+        : plan.end - Math.min(entry, cycle?.start ?? entry)
+      if (Math.ceil(Math.min(end, plan.length) / step) > 4096)
+        throw Error('Sample preflight exceeds 4,096 windows. Shorten the range.')
+      let count = 0, bytes = 0
+      for (let from = 0; from < Math.min(end, plan.length);) {
+        control.signal.throwIfAborted()
+        const until = Math.min(from + step, plan.length)
+        const events = await program.query(plan, from, until)
+        await media.preload(events)
+        if (samples.registry.size) {
+          count += events.length
+          bytes += JSON.stringify(events).length * 2
+          if (count > 65536 || bytes > 32 * 1024 * 1024)
+            throw Error('Sample preflight exceeds 65,536 events or 32 MiB. Shorten the range or reduce density.')
+        }
+        prepared.push({ until, events })
+        from = until
+      }
     }
     // A late query must not move a stale tick forward in audio time. Retry
     // once with a wider lead, keeping the previous performance on failure.
     const started = context.currentTime
-    let batch = await prepare(0.06)
-    await preflight(batch.plan, batch.until)
+    let batch = entryPoint(0.06)
+    await prepare(batch)
     control.signal.throwIfAborted()
     if (previous && batch.time < context.currentTime + 0.035) {
-      batch = await prepare(Math.min(0.35, context.currentTime - started + 0.06))
+      const retry = entryPoint(Math.min(0.35, context.currentTime - started + 0.06))
+      if (samples.registry.size) {
+        rebasePrepared(prepared, batch.plan, retry.plan, media)
+      } else {
+        prepared.length = 0
+        await prepare(retry)
+        control.signal.throwIfAborted()
+      }
+      batch = retry
     }
-    const { plan, until, events, time } = batch
+    const { plan, time } = batch
+    const { until, events } = prepared.shift()
     checkSession(song, bpm)
     const trace = performanceTrace([...(song.patches ?? []), ...media.instruments.values()])
     const channels = mixTracks(song)
@@ -572,7 +637,7 @@ async function start(song, options, levels) {
     samples.commit()
     retire(current, origin)
     const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
-    const session = { control, detach, program, graph, media, origin, plan, until, step, events, song, options, levels, trace, tracks }
+    const session = { control, detach, program, graph, media, origin, plan, until, step, events, prepared, song, options, levels, trace, tracks }
     transitions.push(session)
     current = session
     session.timer = setInterval(() => pump(session), 50)
