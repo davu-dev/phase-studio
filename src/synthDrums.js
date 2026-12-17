@@ -34,7 +34,7 @@ export const drumNames = {
   shaker: 'shaker',
   maracas: 'shaker',
 }
-const lengths = {
+export const drumLengths = {
   bd: 0.72,
   sd: 0.42,
   hh: 0.18,
@@ -65,7 +65,7 @@ export function randomSequence(seed) {
 
 function renderDrum(ctx, drum, index, bank) {
   const rate = ctx.sampleRate
-  const duration = lengths[drum]
+  const duration = drumLengths[drum]
   const buffer = ctx.createBuffer(1, Math.ceil(rate * duration), rate)
   const data = buffer.getChannelData(0)
   const noise = randomSequence(48007 + index)

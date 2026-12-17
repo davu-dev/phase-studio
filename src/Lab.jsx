@@ -389,32 +389,15 @@ function Keyboard({ patch, modal }) {
 export default function Lab({
   patch: p,
   patches,
-  change,
+  change: edit,
   selectSound,
   createSound,
   useSound,
   soundMenu,
   modal,
+  projectHistory,
 }) {
-  const history = useRef({ undo: [], redo: [], last: 0, key: '' }).current
   useEffect(() => updatePreview(p), [p])
-  function edit(fields) {
-    const key = JSON.stringify(Object.keys(fields))
-    if (key !== history.key || Date.now() - history.last > 350) {
-      history.undo.push(p)
-      if (history.undo.length > 100) history.undo.shift()
-    }
-    history.key = key
-    history.last = Date.now()
-    history.redo = []
-    change({ ...p, ...fields })
-  }
-  const navigate = (from, to) => {
-    if (!from.length) return
-    to.push(p)
-    history.key = ''
-    change({ ...from.pop(), name: p.name })
-  }
   const knob = (key, label, params = {}) => (
     <Knob
       key={key}
@@ -478,16 +461,16 @@ export default function Lab({
         <code title="Pattern selector">.s("{p.slug}")</code>
         <div className="spacer" />
         <IconButton
-          title="Undo sound edit"
-          disabled={!history.undo.length}
-          onClick={() => navigate(history.undo, history.redo)}
+          title="Undo project edit"
+          disabled={!projectHistory.canUndo}
+          onClick={() => projectHistory.travel('undo')}
         >
           <Undo2 />
         </IconButton>
         <IconButton
-          title="Redo sound edit"
-          disabled={!history.redo.length}
-          onClick={() => navigate(history.redo, history.undo)}
+          title="Redo project edit"
+          disabled={!projectHistory.canRedo}
+          onClick={() => projectHistory.travel('redo')}
         >
           <Redo2 />
         </IconButton>

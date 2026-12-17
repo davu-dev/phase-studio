@@ -1,0 +1,92 @@
+import { resolveVoice, soundKey, eventGain, eventSpeed } from '../synthVoices.js'
+import { checkPhrase, phraseKind, pitch } from './code.js'
+
+// Project only the musical fields. Never retain the surrounding program,
+// source spans, buffers or arbitrary effect values in the performance log.
+function musicalValue(value, patches) {
+  const result = {}
+  for (const key of ['note', 's', 'sound', 'gain', 'velocity', 'n', 'freq', 'clip', 'duration',
+    'speed', 'amp', 'postgain', 'distortvol', 'penv', 'vib', 'tremolo', 'fmi', 'dry', 'bank']) {
+    const v = value[key]
+    if (v !== undefined) result[key] = typeof v === 'number' || (typeof v === 'string' && v.length <= 128) ? v : null
+  }
+  if (result.n != null) {
+    const key = soundKey(result.s ?? result.sound)
+    if (resolveVoice(result, key, patches.some(p => p.slug === key))?.instrument) {
+      result.note ??= result.n
+      delete result.n
+    }
+  }
+  return result
+}
+
+// Both played-code export and Capture selection use this projection.
+// Never redraw a pitched or modulated hit as an unrelated plain note.
+export function playedValue(value, patches = []) {
+  const v = musicalValue(value, patches)
+  const sound = v.s ?? v.sound ?? 'triangle'
+  if (v.n != null) throw Error('Cannot capture an indexed drum sound “' + sound + '”.')
+  if (Object.values(v).includes(null)) throw Error('Capture needs literal note or sound values.')
+  for (const key of ['freq', 'bank', 'penv', 'vib', 'tremolo', 'fmi', 'dry']) {
+    if (v[key] != null) throw Error('Cannot capture the ' + key + ' control.')
+  }
+  const gain = eventGain(v)
+  if (gain > 4) throw Error('Combined gain exceeds the portable range.')
+  const speed = eventSpeed(v)
+  const key = soundKey(sound)
+  const voice = resolveVoice(v, key, patches.some(p => p.slug === key))
+  if (voice?.drum && (v.clip != null || v.duration != null))
+    throw Error('Cannot capture an explicit drum gate on “' + sound + '”.')
+  let note = v.note == null ? undefined : pitch(v.note)
+  if (note != null && (note < 0 || note > 135)) throw Error('Pitch is outside the portable range.')
+  if (speed !== 1) {
+    if (!speed || !voice?.instrument)
+      throw Error('Cannot capture speed changes for this sound.')
+    note = (note ?? 48) + 12 * Math.log2(speed)
+    if (note < 0 || note > 135) throw Error('Transposed pitch is outside the portable range.')
+  }
+  return { s: sound, gain, note }
+}
+
+export function performanceTrace(patches = []) {
+  const pending = [], played = []
+  let truncated = false
+  return {
+    queue({ trackId, clipId, fileId, tick, durationTicks, gateLimit, value }, time, pass) {
+      pending.push({ time, event: { trackId, clipId, fileId, tick, durationTicks, pass,
+        ...(Number.isFinite(gateLimit) && { gateLimit }), value: musicalValue(value, patches) } })
+    },
+    advance(now, levels) {
+      let count = 0
+      while (count < pending.length && pending[count].time <= now) {
+        const { event } = pending[count++]
+        if ((levels[event.trackId] ?? 1) > 0) played.push(event)
+      }
+      pending.splice(0, count)
+      if (played.length > 8192) {
+        truncated = true
+        played.splice(0, played.length - 8192)
+      }
+    },
+    events: () => played.slice(),
+    get truncated() { return truncated },
+  }
+}
+
+export function capture(events, range, patches = []) {
+  const { start, end } = range
+  if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start)
+    throw Error('Choose a positive range in whole ticks.')
+  const phrase = { length: end - start, events: [] }
+  for (const e of events) {
+    if (e.tick < start || e.tick >= end ||
+        ['pass', 'trackId', 'fileId', 'clipId'].some(k => range[k] != null && range[k] !== e[k])) continue
+    const { gain: velocity, s: sound, note } = playedValue(e.value, patches)
+    const tick = Math.round(e.tick) - start
+    const duration = Math.min(end, Math.round(e.tick + e.durationTicks)) - start - tick
+    const event = { tick, duration, sound, velocity }
+    if (note != null) event.midi = note
+    phrase.events.push(event)
+  }
+  return checkPhrase(phrase, phraseKind(phrase))
+}

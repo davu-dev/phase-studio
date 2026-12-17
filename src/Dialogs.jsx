@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import {
   Download,
   FileCode2,
@@ -11,8 +11,11 @@ import {
   SquareArrowOutUpRight,
 } from 'lucide-react'
 import { Modal } from './ui'
-import { download, exportProject, mixFiles, clamp } from './project'
-import { renderAudio } from './engine'
+import { download, exportProject, mixLevel, calculatedTempo, clamp } from './project'
+import { checkBackupLimits } from './studio/song'
+import { renderSong, compositionReport, getPerformanceTrace } from './engine'
+import { renderRange, sampleRate } from './studio/transport'
+import { secondsAt } from './studio/time'
 import { strToU8, zipSync } from 'fflate'
 import { builtInSounds } from './synth'
 
@@ -70,6 +73,10 @@ const shortcuts = [
   ['Undo / redo', '⌘ Z / ⌘ ⇧ Z'],
   ['Toggle explorer', '⌘ B'],
   ['Sound Lab keyboard', 'A – K, W E T Y U'],
+  ['Move notes or focus a drum step', 'Arrow keys'],
+  ['Resize notes', 'Shift + ← / →'],
+  ['Select notes in bar', '⌘ A'],
+  ['Remove notes or drum hit', 'Delete'],
 ]
 const snippets = [
   ['Rhythm', 's("bd ~ [sd bd] hh*2")'],
@@ -168,15 +175,36 @@ function Reference({ close, insert, patches }) {
     </Modal>
   )
 }
-function AudioExport({ project, close, bpm, notify }) {
+function audibleLayers(song, range) {
+  const patterns = song.patterns.filter(p => p.kind === 'code' ? p.source.trim() : p.phrase.events.length)
+  const destinations = new Set()
+  if (song.mode === 'live') {
+    for (const p of patterns) destinations.add(p.homeTrackId)
+  } else {
+    const sources = new Set(patterns.map(p => p.id))
+    for (const clip of song.clips) {
+      if (!clip.muted && sources.has(clip.patternId) && clip.start < range.end && clip.start + clip.length > range.start)
+        destinations.add(clip.trackId)
+    }
+  }
+  return song.tracks.filter(t => destinations.has(t.id) && mixLevel(t, song.tracks) > 0).length
+}
+function AudioExport({ song, close, bpm, notify, selection }) {
   const [format, setFormat] = useState('wav'),
-    [cycles, setCycles] = useState(project.loopCycles ?? 8),
+    [cycles, setCycles] = useState(song.loopCycles ?? 8),
+    [selected, setSelected] = useState(!!selection),
+    [resolved, setResolved] = useState(null),
     [progress, report] = useState(null),
     [error, fail] = useState('')
   const controller = useRef(null)
   const busy = progress !== null
-  const seconds = ((+cycles || 0) * 240) / bpm
-  const files = mixFiles(project)
+  const live = song.mode === 'live'
+  const range = selected ? selection : renderRange(song, +cycles)
+  const tempo = resolved?.bpm ?? bpm
+  const seconds = secondsAt(range.end - range.start, tempo)
+  const audible = audibleLayers(song, range)
+  const size = seconds * (format === 'wav' ? sampleRate * 4 : 24000) / 1e6
+  useEffect(() => () => controller.current?.abort(), [])
   function cancel() {
     controller.current?.abort()
     controller.current = null
@@ -184,27 +212,24 @@ function AudioExport({ project, close, bpm, notify }) {
   }
   async function start(e) {
     e.preventDefault()
-    if (!files.some((f) => f.volume > 0)) {
-      fail('Add a pattern and unmute at least one layer.')
-      return
-    }
     const c = (controller.current = new AbortController())
     report(0)
     fail('')
     try {
       const warnings = new Set()
-      const blob = await renderAudio({
-        files,
+      const blob = await renderSong(song, {
+        range, format,
         onWarning: (e) => warnings.add(e.message),
-        bpm: project.bpm,
-        patches: project.patches,
-        format,
-        cycles: +cycles,
+        onPlan: plan => {
+          setResolved(plan)
+          // Compile all referenced code first, even if the range has no active tracks.
+          if (!audible) throw Error('Add a pattern and unmute at least one layer in this range.')
+        },
         signal: c.signal,
         onProgress: (p) => report(clamp(p, 0, 1)),
       })
       if (c.signal.aborted) return
-      download(project.name + '.' + format, blob)
+      download(song.name + '.' + format, blob)
       close()
       notify(format.toUpperCase() + ' exported' + (warnings.size ? ' · ' + [...warnings][0] : ''))
     } catch (e) {
@@ -218,7 +243,7 @@ function AudioExport({ project, close, bpm, notify }) {
     <Modal title="Export audio" onClose={cancel}>
       <form onSubmit={start}>
         <p>
-          {project.name} · {files.filter((f) => f.volume > 0).length} audible layers
+          {song.name} · {audible} audible {audible === 1 ? 'layer' : 'layers'}
         </p>
         <div className="switcher">
           {['wav', 'mp3'].map((f) => (
@@ -234,7 +259,7 @@ function AudioExport({ project, close, bpm, notify }) {
           ))}
         </div>
         <p>Stereo · 44.1 kHz · {format === 'wav' ? '16-bit PCM' : '192 kbps'} · Peak normalized</p>
-        <div className="dialog-line">
+        {live ? <div className="dialog-line">
           <label htmlFor="cycles">Cycles</label>
           <input
             id="cycles"
@@ -246,12 +271,23 @@ function AudioExport({ project, close, bpm, notify }) {
             step="1"
             onChange={(e) => setCycles(e.target.value)}
           />
-        </div>
+        </div> : (
+          <label className="dialog-line">
+            Range
+            <select value={selected ? 'selection' : 'all'} disabled={busy}
+              onChange={e => setSelected(e.target.value === 'selection')}>
+              <option value="all">Full arrangement</option>
+              <option value="selection" disabled={!selection}>Selection · once</option>
+            </select>
+          </label>
+        )}
         <small>
-          About {Math.floor(seconds / 60)}:{String(Math.floor(seconds % 60)).padStart(2, '0')} at{' '}
-          {+bpm.toFixed(2)} BPM. Code can override tempo. Up to 10 minutes.
+          About {seconds.toFixed(2)} s · {size.toFixed(2)} MB at {+tempo.toFixed(2)} BPM.
+          {song.tempoSource === 'transport' ? ' Take tempo follows the transport.' :
+            calculatedTempo(song, resolved?.tempoFileId) ? ' Calculated in code.' : ' Code can override tempo.'}
+          {' '}Up to 10 minutes. Stereo buffer alone uses {(seconds * sampleRate * 8 / 1e6).toFixed(1)} MB.
         </small>
-        <p>Runs all project code from the start with current mix levels. Only export code you trust.</p>
+        <p>Runs {live ? 'all project' : 'placed pattern'} code with current mix levels. Only export code you trust.</p>
         {error && <p className="failure">{error}</p>}
         {busy && <progress value={progress} max="1" />}
         <footer>
@@ -267,21 +303,42 @@ function AudioExport({ project, close, bpm, notify }) {
     </Modal>
   )
 }
-function ImportDialog({ close, load }) {
-  const [error, fail] = useState(''),
-    [hover, setHover] = useState(false)
-  const input = useRef()
-  async function read(files) {
-    if (!files.length) return
+// File and IndexedDB reads may finish after dismissal or a newer choice.
+function useDialogRead(close) {
+  const request = useRef()
+  const [error, fail] = useState('')
+  function cancel() {
+    request.current?.abort()
+  }
+  useLayoutEffect(() => cancel, [])
+  async function read(action) {
+    cancel()
+    fail('')
+    const controller = new AbortController()
+    request.current = controller
     try {
-      await load([...files])
-      close()
+      await action(controller.signal)
+      if (!controller.signal.aborted) close()
     } catch (e) {
-      fail(e.message)
+      if (!controller.signal.aborted) fail(e.message)
     }
   }
+  function dismiss() {
+    cancel()
+    close()
+  }
+  return { read, error, dismiss }
+}
+
+function ImportDialog({ close, load }) {
+  const { read, error, dismiss } = useDialogRead(close)
+  const [hover, setHover] = useState(false)
+  const input = useRef()
+  function select(files) {
+    if (files.length) read(signal => load([...files], signal))
+  }
   return (
-    <Modal title="Import" onClose={close}>
+    <Modal title="Import" onClose={dismiss}>
       <input
         hidden
         ref={input}
@@ -289,7 +346,7 @@ function ImportDialog({ close, load }) {
         multiple
         accept=".strudel,.js,.mjs,.txt,.json,.zip"
         onChange={(e) => {
-          read(e.target.files)
+          select(e.target.files)
           e.target.value = ''
         }}
       />
@@ -304,7 +361,7 @@ function ImportDialog({ close, load }) {
         onDrop={(e) => {
           e.preventDefault()
           setHover(false)
-          read(e.dataTransfer.files)
+          select(e.dataTransfer.files)
         }}
       >
         <Upload size={24} /> Drop files or click to browse
@@ -323,27 +380,209 @@ function ImportDialog({ close, load }) {
     </Modal>
   )
 }
-export function ExportMenu({ project, active, sound, setDialog }) {
+function exportBackup(song) {
+  download(song.name + '.phase.json', JSON.stringify(exportProject(song)))
+}
+
+function BackupWarning({ song }) {
+  try {
+    checkBackupLimits(song)
+    return null
+  } catch (e) {
+    return <p className="failure">{e.message} This backup cannot be imported whole. Export it to keep your work.</p>
+  }
+}
+
+function Versions({ song, store, restore, close }) {
+  const { read, error, dismiss } = useDialogRead(close)
+  const [versions, setVersions] = useState()
+  const [historyError, fail] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    store.history(song.id).then(setVersions, e => fail(e.message))
+  }, [store, song.id])
+  function select(revision) {
+    setBusy(true)
+    read(async signal => {
+      try {
+        const copy = await store.restore(song.id, revision)
+        if (!signal.aborted) restore(copy)
+      } finally {
+        if (!signal.aborted) setBusy(false)
+      }
+    })
+  }
+  return (
+    <Modal title="Previous versions" onClose={dismiss}>
+      <p>Restore a saved version of “{song.name}” as a separate project.</p>
+      {(historyError || error) && <p className="failure">{historyError || error}</p>}
+      {!versions && !historyError && <p>Loading…</p>}
+      {versions?.map(({ revision, name, savedAt, bpm }) => (
+        <button key={revision} className="version-row" disabled={busy}
+          aria-label={'Restore revision ' + revision + ' as copy'} onClick={() => select(revision)}>
+          <strong>Revision {revision} · {name} · {bpm} BPM</strong>
+          <small>{new Date(savedAt).toLocaleString()} · Restore as copy</small>
+        </button>
+      ))}
+      {versions?.length === 0 && <p>No versions saved yet.</p>}
+    </Modal>
+  )
+}
+
+function Recovery({ song, conflictSong, pendingSongs, store, recovery, retry, resolveConflict, close }) {
+  const targets = pendingSongs.length ? pendingSongs : store && !conflictSong ? [] : [conflictSong || song]
+  return (
+    <Modal title="Unsaved changes" onClose={close}>
+      {!store && <p>Phase couldn’t open browser storage. This temporary session uses an older local copy or the starter. Export edits before reloading.</p>}
+      <p className="failure">{recovery.message}</p>
+      {conflictSong && <p>Save “{conflictSong.name}” separately to keep both versions. Reload after saving to see the original.</p>}
+      {targets.map(target => (
+        <div key={target.id}>
+          <div className="dialog-line recovery-song">
+            <strong>{target.name}</strong>
+            <button className="secondary" onClick={() => exportBackup(target)}>Export backup</button>
+          </div>
+          <BackupWarning song={target} />
+        </div>
+      ))}
+      <footer>
+        {recovery.conflict ? (
+          <button className="primary" onClick={() => { resolveConflict(); close() }}>
+            {conflictSong ? 'Save as copy' : 'Cancel deletion'}
+          </button>
+        ) : store && <button className="primary" onClick={() => { retry(); close() }}>Retry save</button>}
+      </footer>
+    </Modal>
+  )
+}
+
+function PerformanceReview({ dialog, close, createTake, discardTake, ...props }) {
+  const { take } = dialog
+  const versions = take.changes.filter(c => c.song).length
+  const [converting, setConverting] = useState(false)
+  const [error, fail] = useState('')
+  if (converting) return <Composition {...props} dialog={{ trace: take.trace }} close={() => setConverting(false)} />
+  return (
+    <Modal title="Review performance" width={510} onClose={close}>
+      <strong>{((take.end - take.start) / 3840).toFixed(2)} bars · {+take.bpm.toFixed(2)} BPM ·
+        {' '}{versions} played {versions === 1 ? 'version' : 'versions'}</strong>
+      <p>Create a separate take project with editable clips. Mutes and solos snap to sixteenths.
+        The original song and arrangement stay in place. Undo once in the take to clear the capture.</p>
+      <p>Fader moves and applied numeric Sound Lab knobs are saved as points for future automation.
+        Playback uses the captured tempo, static levels and initial patches. Procedural patterns may play differently.</p>
+      {!take.trace.events.length && <p className="failure">No played onsets. Unmute a track and play a longer section.</p>}
+      <small>This review stays in this tab until reload. Choose Review take to reopen it.</small>
+      {!!take.trace.events.length && <button className="secondary" onClick={() => setConverting(true)}>
+        Convert played events
+      </button>}
+      {error && <p className="failure" role="alert">{error}</p>}
+      <footer className="score-actions">
+        <button className="secondary" onClick={discardTake}>Discard</button>
+        <button disabled={!take.trace.events.length} className="primary" onClick={() => {
+          try { createTake(take) } catch (e) { fail(e.message) }
+        }}>Create take project</button>
+      </footer>
+    </Modal>
+  )
+}
+
+function exportFiles(project) {
+  download(project.name + ' - Code.zip',
+    zipSync(Object.fromEntries(project.files.map(f => [f.name, strToU8(f.code)]))), 'application/zip')
+}
+
+function Composition({ song, project, selection, close, dialog }) {
+  const [trace] = useState(() => dialog.trace ?? getPerformanceTrace(song.id))
+  const passes = [...new Set(trace?.events.map(e => e.pass))].reverse()
+  const [pass, setPass] = useState(passes[0])
+  const [played, convert] = useState(!!dialog.trace)
+  const [scope, select] = useState(selection ? 'selection' : 'all')
+  const [cycles, setCycles] = useState(song.loopCycles ?? 8)
+  const [report, setReport] = useState(null)
+  const [error, fail] = useState('')
+  const live = song.mode === 'live'
+  const available = !!trace?.events.length
+  const range = played ? {
+    pass, start: pass ? trace.loop.start : trace.from, end: pass === trace.pass ? trace.end : trace.loop.end,
+  } : scope === 'selection' ? selection : scope === 'loop' ? song.loop : renderRange(song, +cycles)
+  useLayoutEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    setReport(null)
+    fail('')
+    compositionReport(played ? { trace, range } : { song, range }, signal)
+      .then(data => { if (!signal.aborted) setReport(data) }, e => { if (!signal.aborted) fail(e.message) })
+    return () => controller.abort()
+  }, [played, trace, song, range.start, range.end, pass])
+  return (
+    <Modal title="Export composition code" width={570} onClose={close}>
+      <p>{song.name} · {played ? 'Played events' : live ? 'Live' : 'Arrange'} · Ticks {range.start}–{range.end}</p>
+      {!played && (live ?
+        <label className="dialog-line">Cycles<input type="number" min="1" step="1" value={cycles}
+          onChange={e => setCycles(e.target.value)} /></label> :
+        <label className="dialog-line">Range<select value={scope} onChange={e => select(e.target.value)}>
+          <option value="all">Full arrangement</option>
+          <option value="selection" disabled={!selection}>Selection · once</option>
+          <option value="loop" disabled={!song.loop}>Loop · once</option>
+        </select></label>)}
+      {played && passes.length > 1 && <label className="dialog-line">Played pass
+        <select value={pass} onChange={e => setPass(+e.target.value)}>
+          {passes.map(p => <option key={p} value={p}>Pass {p + 1}</option>)}
+        </select></label>}
+      <p>One traversal repeats as Strudel. Chance outcomes are fixed. Track levels, effects, automation and
+        patch settings stay in the project.</p>
+      {!report && !error && <p role="status">Checking timing and notes…</p>}
+      {error && <p className="failure" role="alert">{error}</p>}
+      {report && <>
+        <strong>{report.count ? report.count + ' verified events · ' + +report.bpm.toFixed(3) + ' BPM' : 'No portable events in this range'}</strong>
+        {report.computed && <p>Computed code was skipped.
+          {song.tempoSource !== 'transport' && ' It may override the tempo during playback.'}</p>}
+        {!played && song.tempoSource === 'transport' && <p>Take tempo follows the transport.</p>}
+        {!!report.dependencies.length && <p>Requires matching sounds · {report.dependencies.join(', ')}</p>}
+        {!!report.omissions.length && <div className="score-omissions">
+          <strong>Omitted · {report.omissions.length}</strong>
+          {report.omissions.map((item, i) => <div key={i}>
+            {song.patterns.find(p => p.id === item.fileId)?.name ?? 'Source'}
+            {item.clipId && ' · Clip ' + (song.clips.findIndex(c => c.id === item.clipId) + 1)} — {item.reason}
+          </div>)}
+        </div>}
+      </>}
+      {available ? <>
+        <p>{dialog.trace ? 'Whole Live take' : 'Last playback · revision ' + trace.revision} ·
+          Convert audible onsets only, rounded to ticks. This freezes procedural music without rerunning it.</p>
+        {trace.truncated && <p className="failure">Only the last 8,192 onsets remain.</p>}
+        {!dialog.trace && <button className="secondary" onClick={() => convert(!played)}>
+          {played ? 'Use current score' : 'Convert played events'}
+        </button>}
+      </> : <p>Play a procedural part first to convert the events you heard.</p>}
+      <footer className="score-actions">
+        <button className="secondary" onClick={() => exportFiles(project)}>Original files</button>
+        <button className="secondary" onClick={() => exportBackup(song)}>Project backup</button>
+        <button disabled={!report?.code} className="primary"
+          onClick={() => download(song.name.slice(0, 48) + ' - Composition.strudel', report.code, 'text/plain')}>
+          <Download />Download composition
+        </button>
+      </footer>
+    </Modal>
+  )
+}
+
+export function ExportMenu({ project, song, active, sound, setDialog }) {
   return (
     <>
       <button onClick={() => setDialog({ kind: 'audio' })}>
         <Music2 /> Export audio <small>WAV / MP3</small>
       </button>
       <hr />
+      <button onClick={() => setDialog({ kind: 'composition' })}>
+        <FileCode2 /> Export composition code
+      </button>
       {active && (
         <button onClick={() => download(active.name, active.code, 'text/plain')}>
           <FileCode2 /> Current file <small>.{active.name.split('.').pop()}</small>
         </button>
       )}
-      <button
-        onClick={() =>
-          download(
-            project.name + ' - Code.zip',
-            zipSync(Object.fromEntries(project.files.map((f) => [f.name, strToU8(f.code)]))),
-            'application/zip',
-          )
-        }
-      >
+      <button onClick={() => exportFiles(project)}>
         <FolderArchive /> All code <small>.zip</small>
       </button>
       {sound && (
@@ -352,20 +591,29 @@ export function ExportMenu({ project, active, sound, setDialog }) {
         </button>
       )}
       <hr />
-      <button
-        onClick={() =>
-          download(project.name + '.phase.json', JSON.stringify(exportProject(project), null, 2))
-        }
-      >
+      <button onClick={() => exportBackup(song)}>
         <FolderOpen /> Project backup <small>.phase.json</small>
       </button>
+      <BackupWarning song={song} />
     </>
   )
 }
 export default function Dialogs(props) {
   const { dialog: d, close, prefs, setPrefs } = props
   if (!d) return null
+  if (d.kind === 'unsupported') return (
+    <Modal title="Cannot make a visual copy" onClose={close}>
+      <p className="failure">{d.reason}</p>
+      <p>Use literal notes or drums with rests, stacks, sound, gain and duration. For generative code,
+        play it first and use Capture selection. Your original text stays intact.</p>
+      <footer><button className="secondary" onClick={close}>Cancel</button></footer>
+    </Modal>
+  )
+  if (d.kind === 'versions') return <Versions {...props} />
+  if (d.kind === 'recovery') return <Recovery {...props} />
   if (d.kind === 'import') return <ImportDialog {...props} />
+  if (d.kind === 'performance') return <PerformanceReview {...props} />
+  if (d.kind === 'composition') return <Composition {...props} />
   if (d.kind === 'audio') return <AudioExport {...props} />
   if (d.kind === 'reference') return <Reference {...props} />
   if (d.kind === 'shortcuts')

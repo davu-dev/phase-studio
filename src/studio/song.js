@@ -1,0 +1,96 @@
+import { patternCode } from '../visual/code.js'
+import { resolveSong } from './references.js'
+
+export const maxCodeBytes = 4_000_000
+export const maxCodeFiles = 256
+// A one-byte control character can expand to six bytes in JSON. Leave
+// room for the rest of the project even at that worst-case expansion.
+export const maxBackupBytes = 32_000_000
+
+export function checkCodeLimits(sources) {
+  if (sources.length > maxCodeFiles) throw Error('A project can import up to 256 code files in total.')
+  const encoder = new TextEncoder()
+  let bytes = 0
+  for (const source of sources) {
+    if (typeof source !== 'string') throw Error('Invalid file in project.')
+    bytes += encoder.encode(source).byteLength
+    if (bytes > maxCodeBytes) throw Error('A project can import up to 4 MB of code in total.')
+  }
+}
+
+export function checkBackupLimits(song) {
+  checkCodeLimits(song.patterns.map(patternCode))
+  const json = JSON.stringify({ type: 'phase-project', version: 2, project: song })
+  if (new TextEncoder().encode(json).byteLength > maxBackupBytes)
+    throw Error('Project backups can contain up to 32 MB of JSON.')
+}
+
+function migrateProject(project, newId) {
+  if (project.version !== undefined && project.version !== 1) throw Error('Unsupported project version.')
+  const tracks = project.files.map(({ name, color, muted, solo, volume }) => ({
+    id: newId(), name, color, muted, solo, volume, pan: 0, outputId: 'master',
+  }))
+  const patterns = project.files.map(({ id, name, code }, i) => ({
+    id, name, kind: 'code', source: code, homeTrackId: tracks[i].id,
+  }))
+  const { files, ...metadata } = project
+  return resolveSong({
+    ...metadata, version: 2, revision: 0, mode: 'live', tracks, patterns, buses: [],
+    master: { id: 'master' }, clips: [], assets: [], instruments: [], markers: [],
+    lanes: [], takes: [], loop: null,
+  })
+}
+
+export function upgradeStudio(raw, newId) {
+  if (![undefined, 1, 2].includes(raw?.version)) throw Error('Unsupported studio version.')
+  if (!Array.isArray(raw?.projects) || !raw.projects.some(p => p.id === raw.current))
+    throw Error('Invalid current project.')
+  if (new Set(raw.projects.map(p => p.id)).size !== raw.projects.length) throw Error('Duplicate project ID.')
+  const projects = raw.projects.map(p => raw.version === 2 ? resolveSong(p) : migrateProject(p, newId))
+  return { ...raw, version: 2, projects }
+}
+
+export function copySong(song, newId) {
+  if (typeof newId !== 'function') throw Error('Copy requires an ID generator.')
+  const copy = resolveSong(song, newId)
+  copy.revision = 0
+  return copy
+}
+
+export function liveFiles(song) {
+  const tracks = new Map(song.tracks.map(track => [track.id, track]))
+  return song.patterns.map(p => {
+    const { muted, solo, volume, color } = tracks.get(p.homeTrackId)
+    return { id: p.id, name: p.name, code: patternCode(p), ...(p.kind !== 'code' && { kind: p.kind }), muted, solo, volume, color }
+  })
+}
+
+export function exportProjectV2(song) {
+  return { type: 'phase-project', version: 2, project: resolveSong(song) }
+}
+
+export function restoreProjectV2(data, newId) {
+  if (data?.type !== 'phase-project' || data.version !== 2) throw Error('Unsupported project backup version.')
+  const copy = copySong(data.project, newId)
+  if (copy.mode === 'live' && !copy.patterns.length)
+    throw Error('The Live editor requires a pattern.')
+  checkBackupLimits(copy)
+  return copy
+}
+
+// Only the fields used to compile and query music cross the worker boundary.
+// In particular, never clone sample bytes, patches or recording data.
+export function scoreInput({ mode, bpm, tempoSource, patterns, clips = [], assets = [], patches = [] }) {
+  return {
+    mode, bpm, ...(tempoSource && { tempoSource }),
+    patchSlugs: patches.map(p => p.slug),
+    patterns: patterns.map(({ id, name, kind, source, phrase, homeTrackId }) => ({
+      id, name, kind, homeTrackId, ...(kind === 'code' ? { source } : { phrase }),
+    })),
+    clips: mode === 'live' ? [] : clips.map(({ id, trackId, patternId, assetId, start, length, offset, clock, muted }) => ({
+      id, trackId, patternId, assetId, start, length, offset,
+      clock: clock === 'song' ? 'song' : 'local', muted: Boolean(muted),
+    })),
+    assets: mode === 'live' ? [] : assets.map(({ id, frames, sampleRate }) => ({ id, frames, sampleRate })),
+  }
+}

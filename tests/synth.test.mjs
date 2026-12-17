@@ -11,6 +11,12 @@ import {
   waveTables,
 } from '../src/synth.js'
 import { drumBuffer, drumNames } from '../src/synthDrums.js'
+import { colors, instruments } from '../src/synthVoices.js'
+
+test('the score selector list matches every instrument rendered by the synth', () => {
+  const rendered = builtInSounds.filter(key => !Object.hasOwn(drumNames, key) && !colors.includes(key))
+  assert.deepEqual(new Set(instruments), new Set(rendered))
+})
 
 test('factory patches survive JSON export/import and resolve in Strudel selectors', () => {
   for (const patch of factoryPatches) {

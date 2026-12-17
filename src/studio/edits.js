@@ -1,0 +1,193 @@
+import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkTempo, checkTrack, validateSong } from './references.js'
+
+const controls = [
+  'oscA', 'oscB', 'filter', 'cutoff', 'resonance', 'envAmount', 'attack', 'decay', 'sustain',
+  'release', 'lfoShape', 'lfoRate', 'lfoAmount', 'lfoTarget', 'drive', 'delay', 'reverb', 'width', 'volume',
+]
+const oscillator = ['table', 'position', 'octave', 'semitone', 'fine', 'level', 'enabled']
+
+function fields(payload, allowed, required = []) {
+  if (!payload || Object.getPrototypeOf(payload) !== Object.prototype ||
+      !Object.keys(payload).length || Object.keys(payload).some(key => !allowed.includes(key)) ||
+      required.some(key => !Object.hasOwn(payload, key))) throw Error('Invalid edit payload.')
+}
+
+function checkOscillators(payload) {
+  for (const key of ['oscA', 'oscB']) {
+    if (Object.hasOwn(payload, key)) fields(payload[key], oscillator)
+  }
+}
+
+function add(song, payload) {
+  if (payload.lane) {
+    fields(payload, ['lane'])
+    checkPerformanceLane(payload.lane, song)
+    song.lanes = [...song.lanes, payload.lane]
+    return
+  }
+  if (payload.clip) {
+    fields(payload, ['clip'])
+    const keys = ['id', 'trackId', 'patternId', 'clock', 'start', 'length', 'offset', 'muted']
+    fields(payload.clip, keys, keys)
+    song.clips = [...song.clips, payload.clip]
+    return
+  }
+  if (payload.marker) {
+    fields(payload, ['marker'])
+    fields(payload.marker, ['id', 'name', 'tick'], ['id', 'name', 'tick'])
+    song.markers = [...song.markers, payload.marker]
+    return
+  }
+  if (payload.patch) {
+    fields(payload, ['patch'])
+    fields(payload.patch, ['id', 'name', 'slug', ...controls])
+    checkOscillators(payload.patch)
+    checkPatch(payload.patch)
+    if (song.patches.some(p => p.slug === payload.patch.slug)) throw Error('Duplicate patch selector.')
+    song.patches = [...song.patches, payload.patch]
+    return
+  }
+  fields(payload, ['pattern', 'track'], ['pattern', 'track'])
+  const { pattern, track } = payload
+  fields(pattern, ['id', 'name', 'kind', pattern.kind === 'code' ? 'source' : 'phrase', 'homeTrackId'])
+  fields(track, ['id', 'name', 'color', 'outputId', 'volume', 'pan', 'solo', 'muted'])
+  if (pattern.homeTrackId !== track.id) throw Error('Invalid Live pattern.')
+  checkPattern(pattern)
+  checkName(pattern.name)
+  checkTrack(track)
+  song.patterns = [...song.patterns, pattern]
+  song.tracks = [...song.tracks, track]
+}
+
+function remove(song, pattern, patch) {
+  if (patch) {
+    song.lanes = song.lanes.filter(l => l.targetId !== patch.id)
+    song.patches = song.patches.filter(p => p !== patch)
+    if (song.sound === patch.id) song.sound = song.patches[0]?.id ?? null
+    return
+  }
+  if (!pattern) throw Error('Invalid remove target.')
+  if (song.clips.some(c => c.patternId === pattern.id || c.trackId === pattern.homeTrackId))
+    throw Error('Remove or move the arrangement clips using this pattern or track first.')
+  song.patterns = song.patterns.filter(p => p !== pattern)
+  if (!song.patterns.some(p => p.homeTrackId === pattern.homeTrackId)) {
+    song.tracks = song.tracks.filter(t => t.id !== pattern.homeTrackId)
+    song.lanes = song.lanes.filter(l => l.targetId !== pattern.homeTrackId)
+  }
+  song.open = song.open.filter(id => id !== pattern.id)
+  if (song.active === pattern.id) song.active = song.open.at(-1) ?? null
+}
+
+function apply(song, { type, targetId, payload }) {
+  const project = targetId === song.id
+  const match = row => row.id === targetId
+  const track = song.tracks.find(match)
+  const clip = song.clips.find(match)
+  const marker = song.markers.find(match)
+  const patch = song.patches.find(match)
+  const pattern = song.patterns.find(match)
+  function replace(group, next) {
+    song[group] = song[group].map(row => match(row) ? next : row)
+  }
+  switch (type) {
+    case 'add':
+      if (project) return add(song, structuredClone(payload))
+      break
+    case 'remove':
+      if (payload !== undefined) throw Error('Unexpected remove payload.')
+      if (clip) return void (song.clips = song.clips.filter(c => c !== clip))
+      if (marker) return void (song.markers = song.markers.filter(m => m !== marker))
+      return remove(song, pattern, patch)
+    case 'mode':
+      if (!project) break
+      fields(payload, ['mode'])
+      song.mode = payload.mode
+      return
+    case 'loop':
+      if (!project) break
+      if (payload !== null) fields(payload, ['start', 'end'], ['start', 'end'])
+      song.loop = structuredClone(payload)
+      return
+    case 'clip':
+      if (!clip) break
+      fields(payload, ['trackId', 'patternId', 'clock', 'start', 'length', 'offset', 'muted'])
+      replace('clips', { ...clip, ...payload })
+      return
+    case 'marker':
+      if (!marker) break
+      fields(payload, ['name', 'tick'])
+      replace('markers', { ...marker, ...payload })
+      return
+    case 'rename': {
+      const item = project ? song : pattern || patch || track
+      if (!item) break
+      fields(payload, ['name'])
+      checkName(payload.name)
+      if (project) song.name = payload.name
+      else replace(pattern ? 'patterns' : patch ? 'patches' : 'tracks', { ...item, name: payload.name })
+      return
+    }
+    case 'phrase': {
+      if (!pattern || pattern.kind === 'code') break
+      fields(payload, ['phrase', 'kind'], ['phrase'])
+      const next = { ...pattern, ...structuredClone(payload) }
+      checkPattern(next)
+      replace('patterns', next)
+      return
+    }
+    case 'code':
+      if (pattern?.kind !== 'code') break
+      fields(payload, ['source'])
+      if (typeof payload.source !== 'string') throw Error('Invalid code source.')
+      replace('patterns', { ...pattern, source: payload.source })
+      return
+    case 'tempo':
+      if (!project) break
+      fields(payload, ['bpm', 'tempoSource'])
+      checkTempo(payload.bpm)
+      if ('tempoSource' in payload) song.tempoSource = payload.tempoSource
+      song.bpm = payload.bpm
+      return
+    case 'mix': {
+      if (!track) break
+      fields(payload, ['muted', 'solo', 'volume', 'pan'])
+      const next = { ...track, ...payload }
+      checkTrack(next)
+      replace('tracks', next)
+      return
+    }
+    case 'patch': {
+      if (!patch) break
+      fields(payload, controls)
+      checkOscillators(payload)
+      const next = { ...patch, ...payload }
+      for (const key of ['oscA', 'oscB'])
+        if (Object.hasOwn(payload, key)) next[key] = { ...patch[key], ...payload[key] }
+      checkPatch(next)
+      replace('patches', next)
+      return
+    }
+    default:
+      throw Error('Unknown edit type.')
+  }
+  throw Error('Invalid edit target.')
+}
+
+export function select(song, selection) {
+  fields(selection, ['active', 'open', 'sound'])
+  return validateSong({ ...song, ...structuredClone(selection) })
+}
+
+// Copy changed rows only. Check each edit's values immediately, but wait
+// for the whole batch before checking links and the final Live layout.
+export function applyBatch(song, { projectId, revision, edits, selection }) {
+  if (projectId !== song.id) throw Error('Wrong project.')
+  if (revision !== song.revision) throw Error('Stale revision.')
+  if (!Array.isArray(edits) || !edits.length) throw Error('Expected edits.')
+  const next = { ...song }
+  for (const edit of edits) apply(next, edit)
+  if (next.mode === 'live' && !next.patterns.length)
+    throw Error('Expected a Live pattern.')
+  next.revision++
+  return selection ? select(next, selection) : validateSong(next)
+}

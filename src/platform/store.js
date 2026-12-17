@@ -1,0 +1,177 @@
+import { checkLive, copySong, loadStudio, uid, upgradeStudio } from '../project.js'
+import { validateSong } from '../studio/references.js'
+import { indexedDb } from './indexedDb.js'
+
+function conflict(id) {
+  throw Object.assign(Error('Save conflict. Another tab changed this project or its draft.'), { conflict: id })
+}
+
+function checkDraft(song, draft) {
+  if (!song || typeof draft.token !== 'string' || !draft.token || draft.projectId !== song.id || draft.revision !== song.revision ||
+      typeof draft.source !== 'string' || !song.patterns.some(p => p.id === draft.targetId && p.kind === 'code'))
+    throw Error('Invalid or outdated draft.')
+}
+
+async function checkAssets(assets) {
+  return Promise.all(assets.map(async ({ id, bytes }) => {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+    if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !== id)
+      throw Error('Asset hash mismatch.')
+    return { id, bytes }
+  }))
+}
+
+async function checkpoint(tx, song) {
+  validateSong(song)
+  for (const asset of song.assets)
+    if (!await tx.get('assets', asset.id)) throw Error('Missing asset bytes.')
+  await tx.put('projects', song.id, song)
+  const key = [song.id, song.revision]
+  await tx.put('revisions', key, { song, savedAt: Date.now() })
+  const keys = await tx.revisions(song.id)
+  for (const old of keys.slice(0, -10)) await tx.remove('revisions', old)
+  // No asset collection here. Undo, takes and other projects can still use them.
+}
+
+function checkMetadata(meta) {
+  if (meta?.version !== 2 || !Array.isArray(meta.ids) || !meta.ids.includes(meta.current) ||
+      new Set(meta.ids).size !== meta.ids.length) throw Error('Invalid project index.')
+  return meta
+}
+
+async function readVersion(tx, id, revision) {
+  const row = await tx.get('revisions', [id, revision])
+  if (row?.song?.id !== id || row.song.revision !== revision) throw Error('Missing checkpoint.')
+  validateSong(row.song)
+  return row
+}
+
+// Compare the plain document without serializing potentially large sources.
+function sameValue(a, b) {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b))
+    return false
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]))
+}
+
+function content({ active, open, sound, ...song }) {
+  return song
+}
+
+async function verifyCheckpoint(tx, song) {
+  const row = await readVersion(tx, song.id, song.revision)
+  if (!sameValue(content(song), content(row.song))) throw Error('Project differs from its saved checkpoint.')
+}
+
+async function readStudio(tx) {
+  const { current, starterVersion, ids } = checkMetadata(await tx.get('metadata', 'studio'))
+  const rows = await tx.all('projects')
+  const songs = new Map(rows.map(song => [song.id, validateSong(song)]))
+  if (rows.length !== ids.length || ids.some(id => !songs.has(id))) throw Error('Incomplete project storage.')
+  for (const song of rows) await verifyCheckpoint(tx, song)
+  const drafts = await tx.all('drafts')
+  for (const draft of drafts) {
+    const song = songs.get(draft.projectId)
+    checkDraft(song, draft)
+    // A different tab may have selected a different file at the same revision.
+    song.active = draft.targetId
+    if (!song.open.includes(song.active)) song.open.push(song.active)
+  }
+  const studio = { version: 2, current, starterVersion, projects: ids.map(id => songs.get(id)) }
+  return { studio, drafts }
+}
+
+async function applyChange(tx, meta, change) {
+  const { id, previousRevision, previousToken, song, selection, draft, remove } = change
+  const before = await tx.get('projects', id)
+  if (before?.revision !== previousRevision || !!before !== meta.ids.includes(id)) conflict(id)
+  if (before && validateSong(before).id !== id) throw Error('Invalid project storage key.')
+  const pending = await tx.get('drafts', id)
+  if (pending) checkDraft(before, pending)
+  if (pending?.token !== previousToken) conflict(id)
+  if (before && (song || selection || remove)) await verifyCheckpoint(tx, before)
+  if (remove) {
+    if (!before) conflict(id)
+    meta.ids = meta.ids.filter(key => key !== id)
+    for (const key of await tx.revisions(id)) await tx.remove('revisions', key)
+    await tx.remove('projects', id)
+  } else if (song) {
+    if (song.id !== id || (before && song.revision <= previousRevision)) throw Error('Invalid save revision.')
+    await checkpoint(tx, song)
+    if (!before) meta.ids.push(id)
+  } else if (selection) {
+    const { active, open, sound } = selection
+    await tx.put('projects', id, validateSong({ ...before, active, open, sound }))
+  }
+  if (draft) {
+    checkDraft(song || before, draft)
+    await tx.put('drafts', id, draft)
+  } else if (pending && (remove || song || draft === null)) {
+    await tx.remove('drafts', id)
+  }
+}
+
+export function createStore(db) {
+  async function start(legacy = loadStudio) {
+    // Check and install inside the same exclusive transaction across all tabs.
+    await db.write(async tx => {
+      if (await tx.get('metadata', 'studio') !== undefined) return
+      for (const table of ['metadata', 'projects', 'drafts', 'revisions', 'assets'])
+        if ((await tx.keys(table)).length) throw Error('Missing migration marker.')
+      const raw = legacy()
+      const { projects, current, starterVersion } = upgradeStudio(raw, uid)
+      if (raw.version !== 2) projects.forEach(checkLive)
+      for (const song of projects) await checkpoint(tx, song)
+      await tx.put('metadata', 'studio', { version: 2, current, starterVersion, ids: projects.map(p => p.id) })
+    })
+    return db.read(readStudio)
+  }
+
+  // Reserve order before hashing. Copy the bytes immediately so a caller
+  // may reuse its buffer while earlier saves are still pending.
+  let tail = Promise.resolve()
+  async function write(changes, current, assets = []) {
+    const copies = assets.map(({ id, bytes }) => ({ id, bytes: new Uint8Array(bytes).slice() }))
+    const result = tail.then(() => persist(changes, current, copies))
+    tail = result.catch(() => {})
+    return result
+  }
+
+  async function persist(changes, current, assets) {
+    const checked = assets.length ? await checkAssets(assets) : []
+    return db.write(async tx => {
+      const meta = checkMetadata(await tx.get('metadata', 'studio'))
+      for (const asset of checked) await tx.put('assets', asset.id, asset.bytes)
+      const oldCurrent = meta.current
+      for (const change of changes) await applyChange(tx, meta, change)
+      if (current !== undefined) {
+        if (!meta.ids.includes(current)) conflict(current)
+        meta.current = current
+      }
+      if (meta.current !== oldCurrent || changes.some(c => c.remove || c.previousRevision === undefined))
+        await tx.put('metadata', 'studio', checkMetadata(meta))
+    })
+  }
+
+  return {
+    start, write, close: db.close,
+    load: id => db.read(tx => tx.get('projects', id)),
+    list: () => db.read(tx => tx.all('projects')),
+    save: (song, previousRevision, assets) => write([{ id: song.id, previousRevision, song }], undefined, assets),
+    readAsset: hash => db.read(tx => tx.get('assets', hash)),
+    history: id => db.read(async tx => {
+      const versions = []
+      for (const [, revision] of (await tx.revisions(id)).reverse()) {
+        const { song, savedAt } = await readVersion(tx, id, revision)
+        versions.push({ revision, savedAt, name: song.name, bpm: song.bpm })
+      }
+      return versions
+    }),
+    restore: (id, revision) => db.read(async tx => copySong((await readVersion(tx, id, revision)).song, uid)),
+  }
+}
+
+export async function openStore() {
+  return createStore(await indexedDb())
+}

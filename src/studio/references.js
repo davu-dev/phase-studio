@@ -1,0 +1,222 @@
+import { checkPhrase } from '../visual/code.js'
+import { validatePatch } from '../synthPatches.js'
+
+export function cleanName(text) {
+  const name = String(text || '').trim()
+  if (!name || name.length > 72 || /[\x00-\x1f<>:"/\\|?*]/.test(name) || /^\.+$/.test(name))
+    throw Error('Choose a name up to 72 characters without path symbols.')
+  return name
+}
+// Index the complete document first so forward references and shared placements
+// are rewritten in one pass over a detached song.
+const groups = ['tracks', 'buses', 'patterns', 'clips', 'patches', 'assets', 'instruments', 'markers', 'lanes', 'takes']
+
+function checkId(id) {
+  if (typeof id !== 'string' || !id.trim()) throw Error('Invalid document ID.')
+}
+
+function position(value, label, min = 0) {
+  if (!Number.isSafeInteger(value) || value < min) throw Error('Invalid ' + label + '.')
+}
+
+export function checkName(value) {
+  if (typeof value !== 'string' || cleanName(value) !== value) throw Error('Invalid document name.')
+}
+
+function bounded(value, lo, hi) {
+  return Number.isFinite(value) && value >= lo && value <= hi
+}
+
+export function checkPatch(patch) {
+  checkName(patch.name)
+  if (typeof patch.slug !== 'string' || !/^[a-z0-9_]{1,96}$/.test(patch.slug))
+    throw Error('Invalid patch selector.')
+  // The legacy parser supplies defaults and clamps knobs. A v2 patch already
+  // carries resolved controls. Compare them without changing its name or ID.
+  const canonical = validatePatch({ ...patch, id: 'validate' })
+  for (const [key, value] of Object.entries(canonical)) {
+    if (['id', 'name', 'slug'].includes(key)) continue
+    if (key === 'oscA' || key === 'oscB') {
+      for (const [control, setting] of Object.entries(value))
+        if (patch[key][control] !== setting) throw Error('Invalid oscillator control: ' + control)
+    } else if (patch[key] !== value) throw Error('Invalid patch control: ' + key)
+  }
+}
+
+// Share the patch schema with the UI. Enumerate numeric controls only,
+// including oscillator knobs, never arbitrary imported properties.
+export function knobValues(patch) {
+  const values = {}
+  const canonical = validatePatch({ ...patch, id: 'patch' })
+  for (const [key, value] of Object.entries(canonical)) {
+    if (typeof value === 'number') values[key] = value
+    if (key === 'oscA' || key === 'oscB')
+      for (const [name, setting] of Object.entries(value))
+        if (typeof setting === 'number') values[key + '.' + name] = setting
+  }
+  return values
+}
+
+export function checkPerformanceLane(lane, song) {
+  const patch = song.patches.find(p => p.id === lane.targetId)
+  const track = song.tracks.find(t => t.id === lane.targetId)
+  const { parameter, points } = lane
+  const valid = patch ? Object.hasOwn(knobValues(patch), parameter) : track && parameter === 'volume'
+  if (!valid || typeof parameter !== 'string' || Object.keys(lane).length !== 4 ||
+      !Array.isArray(points) || !points.length || points[0]?.tick !== 0)
+    throw Error('Invalid performance lane.')
+  let last = -1
+  for (const p of points) {
+    if (!Number.isSafeInteger(p?.tick) || p.tick <= last || !Number.isFinite(p.value) ||
+        p.curve !== 'hold' || Object.keys(p).length !== 3) throw Error('Invalid performance point.')
+    last = p.tick
+    if (patch) {
+      const [key, sub] = parameter.split('.')
+      const next = { ...patch, [key]: sub ? { ...patch[key], [sub]: p.value } : p.value }
+      if (knobValues(next)[parameter] !== p.value) throw Error('Invalid knob setting.')
+    } else if (p.value < 0 || p.value > 1) throw Error('Invalid fader value.')
+  }
+}
+
+export function checkPattern(pattern) {
+  if (pattern.kind === 'code') {
+    if (typeof pattern.source !== 'string' || 'phrase' in pattern) throw Error('Invalid code pattern.')
+  } else {
+    const keys = ['id', 'name', 'kind', 'homeTrackId', 'phrase', 'instrumentId']
+    if (!['notes', 'drums'].includes(pattern.kind) || Object.keys(pattern).some(k => !keys.includes(k)))
+      throw Error('Invalid visual pattern.')
+    checkPhrase(pattern.phrase, pattern.kind)
+  }
+}
+
+export function checkTrack(track) {
+  checkName(track.name)
+  if (!bounded(track.volume, 0, 1) || !bounded(track.pan, -1, 1) ||
+      typeof track.muted !== 'boolean' || typeof track.solo !== 'boolean' || typeof track.color !== 'string')
+    throw Error('Invalid track mix.')
+}
+
+export function checkTempo(bpm) {
+  if (!bounded(bpm, 30, 320)) throw Error('Invalid tempo.')
+}
+
+export function resolveSong(input, newId) {
+  return inspectSong(structuredClone(input), newId)
+}
+
+// Edit history shares unchanged rows. Only remap links in a detached copy.
+export function validateSong(song) {
+  return inspectSong(song)
+}
+
+function inspectSong(song, newId) {
+  if (song?.version !== 2) throw Error('Unsupported song version.')
+  checkName(song.name)
+  if (!['live', 'arrange'].includes(song.mode)) throw Error('Invalid mode.')
+  checkTempo(song.bpm)
+  if ('tempoSource' in song && song.tempoSource !== 'transport') throw Error('Invalid tempo source.')
+  position(song.revision, 'revision')
+  if (song.loopCycles !== undefined) position(song.loopCycles, 'export cycles', 1)
+  if (song.loop != null) {
+    position(song.loop.start, 'loop start')
+    position(song.loop.end, 'loop end', song.loop.start + 1)
+  }
+
+  const entries = new Map()
+  function register(row, group) {
+    checkId(row.id)
+    if (entries.has(row.id)) throw Error('Duplicate document ID: ' + row.id)
+    entries.set(row.id, { row, group, id: row.id })
+  }
+  register(song, 'song')
+  if (song.master?.id !== 'master') throw Error('Missing master output.')
+  register(song.master, 'master')
+  for (const group of groups) {
+    if (!Array.isArray(song[group])) throw Error('Missing song collection: ' + group)
+    for (const row of song[group]) register(row, group)
+  }
+  if (newId) {
+    const used = new Set(entries.keys())
+    for (const entry of entries.values()) {
+      if (entry.group === 'master' || entry.group === 'assets') continue
+      const id = newId()
+      checkId(id)
+      if (used.has(id)) throw Error('Expected a fresh document ID.')
+      used.add(id)
+      entry.row.id = entry.id = id
+    }
+  }
+  function link(row, key, ...allowed) {
+    const id = row[key]
+    const target = entries.get(id)
+    if (!target || !allowed.includes(target.group)) throw Error('Invalid document reference: ' + id)
+    if (newId) row[key] = target.id
+  }
+  function instrument(row) {
+    if (row.instrumentId != null) link(row, 'instrumentId', 'instruments', 'patches')
+  }
+
+  for (const patch of song.patches) checkPatch(patch)
+  for (const track of song.tracks) checkTrack(track)
+  if (song.active != null) link(song, 'active', 'patterns')
+  if (!Array.isArray(song.open)) throw Error('Invalid open tabs.')
+  for (let i = 0; i < song.open.length; i++) link(song.open, i, 'patterns')
+  if (song.sound != null) link(song, 'sound', 'patches', 'instruments')
+  for (const channel of [...song.tracks, ...song.buses]) {
+    link(channel, 'outputId', 'buses', 'master')
+    instrument(channel)
+  }
+  for (const pattern of song.patterns) {
+    checkName(pattern.name)
+    link(pattern, 'homeTrackId', 'tracks')
+    instrument(pattern)
+    checkPattern(pattern)
+  }
+  for (const clip of song.clips) {
+    link(clip, 'trackId', 'tracks')
+    if ((clip.patternId != null) === (clip.assetId != null)) throw Error('Expected one clip source.')
+    if (clip.patternId != null) link(clip, 'patternId', 'patterns')
+    else link(clip, 'assetId', 'assets')
+    position(clip.start, 'clip start')
+    position(clip.length, 'clip length', 1)
+    position(clip.offset, 'clip offset')
+    position(clip.start + clip.length, 'clip end')
+    if (clip.patternId != null) {
+      if (!['local', 'song'].includes(clip.clock) || typeof clip.muted !== 'boolean')
+        throw Error('Invalid clip clock or mute state.')
+      position(clip.offset + clip.length + (clip.clock === 'song' ? clip.start : 0), 'clip source end')
+    }
+  }
+  for (const take of song.takes) {
+    link(take, 'trackId', 'tracks')
+    link(take, 'assetId', 'assets')
+    position(take.start, 'take start')
+    position(take.offsetFrames, 'take offset')
+    position(take.frames, 'take frames')
+  }
+  for (const sampler of song.instruments) {
+    link(sampler, 'assetId', 'assets')
+    for (const range of [sampler.trimFrames, sampler.loopFrames]) {
+      if (range != null) {
+        position(range.start, 'region start')
+        position(range.end, 'region end', range.start + 1)
+      }
+    }
+    if (sampler.crossfadeFrames != null) position(sampler.crossfadeFrames, 'crossfade')
+  }
+  for (const asset of song.assets) {
+    if (!/^[a-f0-9]{64}$/.test(asset.id)) throw Error('Invalid asset hash.')
+    position(asset.frames, 'asset frames')
+    position(asset.sampleRate, 'sample rate', 1)
+    position(asset.channels, 'channel count', 1)
+  }
+  for (const marker of song.markers) {
+    position(marker.tick, 'marker tick')
+    checkName(marker.name)
+  }
+  for (const lane of song.lanes) {
+    link(lane, 'targetId', 'tracks', 'buses', 'master', 'patches')
+    for (const point of lane.points) position(point.tick, 'automation tick')
+  }
+  return song
+}

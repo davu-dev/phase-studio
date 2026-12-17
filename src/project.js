@@ -1,17 +1,15 @@
+import { checkPerformanceLane, cleanName } from './studio/references.js'
+import { checkBackupLimits, checkCodeLimits, liveFiles, upgradeStudio, restoreProjectV2, exportProjectV2 } from './studio/song.js'
 import { starterBpm, starterParts, starterPatches, starterTitle, starterVersion } from './language.js'
 import { factoryPatches, validatePatch, patchSlug, builtInSounds } from './synth.js'
+export { cleanName, liveFiles }
+export { copySong, exportProjectV2, restoreProjectV2, upgradeStudio } from './studio/song.js'
 export const storageKey = 'phase.projects.1'
 export const uid = () => crypto.randomUUID()
 export const colors = ['#ffcb69', '#bfa0ff', '#6bd5bf', '#f78f9f', '#7dbaff', '#f6a66e']
 export const soundColors = ['#c2a1ff', '#64d9c4', '#ff9289', '#80b6fa', '#ffca5d']
 export const clamp = (v, lo, hi, fallback = lo) =>
   Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : fallback
-export function cleanName(text) {
-  const name = String(text || '').trim()
-  if (!name || name.length > 72 || /[\x00-\x1f<>:"/\\|?*]/.test(name) || /^\.+$/.test(name))
-    throw Error('Choose a name up to 72 characters without path symbols.')
-  return name
-}
 export const fileName = (name) => {
   const text = cleanName(name)
   return cleanName(/\.(strudel|js|mjs|txt)$/i.test(text) ? text : text + '.strudel')
@@ -76,12 +74,43 @@ export function withStarter(data = { projects: [] }) {
 }
 export function loadStudio() {
   const raw = localStorage.getItem(storageKey)
-  if (!raw) return withStarter()
+  if (raw == null) return withStarter()
   const data = JSON.parse(raw)
   if (!data.projects?.some((p) => p.id === data.current)) throw Error('Invalid project storage')
-  return withStarter(data)
+  return { ...withStarter(data), current: data.current }
 }
+// The portable model also represents visual patterns and routed songs. The
+// editor currently supports one independent channel per pattern.
+export function checkLive(song) {
+  const { patterns, tracks, patches, open, active } = song
+  if (!['live', 'arrange'].includes(song.mode) || !patterns.length || 'files' in song ||
+      ['assets', 'instruments', 'takes', 'buses'].some(key => song[key].length) ||
+      patterns.some(p => p.instrumentId != null) ||
+      tracks.some(t => t.pan !== 0 || t.instrumentId != null) ||
+      tracks.length !== patterns.length || new Set(patterns.map(p => p.homeTrackId)).size !== tracks.length)
+    throw Error('This editor supports Live and Arrange projects with one channel per pattern.')
+  for (const lane of song.lanes) checkPerformanceLane(lane, song)
+  if (new Set(open).size !== open.length || (open.length ? !open.includes(active) : active != null))
+    throw Error('Invalid Live editor tabs.')
+  if (new Set(patterns.map(p => p.name.toLowerCase())).size !== patterns.length ||
+      new Set(patches.map(p => p.slug)).size !== patches.length || patches.some(p => builtInSounds.includes(p.slug)))
+    throw Error('Duplicate pattern name or sound selector.')
+  return song
+}
+
+export function restoreLive(data, others = []) {
+  if (data?.version === 2) {
+    const song = checkLive(restoreProjectV2(data, uid))
+    return { ...song, name: unique(song.name, others) }
+  }
+  const old = restoreProject(data, others)
+  const song = checkLive(upgradeStudio({ projects: [old], current: old.id }, uid).projects[0])
+  checkBackupLimits(song)
+  return song
+}
+
 export function exportProject(project) {
+  if (project.version === 2) return exportProjectV2(project)
   return { type: 'phase-project', version: 1, project }
 }
 export function restoreProject(data, others = []) {
@@ -89,10 +118,10 @@ export function restoreProject(data, others = []) {
   const p = data.project
   if (!Array.isArray(p?.files) || !p.files.length || !Array.isArray(p.patches))
     throw Error('Incomplete project.')
+  checkCodeLimits(p.files.map(f => f?.code))
   const files = [],
     patches = []
   for (const f of p.files) {
-    if (typeof f.code !== 'string') throw Error('Invalid file in project.')
     const file = newFile(unique(fileName(f.name), files, true), f.code, files.length)
     files.push({
       ...file,
@@ -121,8 +150,10 @@ export function restoreProject(data, others = []) {
   }
 }
 export const mixLevel = (f, files) => (f.muted || (!f.solo && files.some((x) => x.solo)) ? 0 : f.volume)
-export const mixFiles = (project) =>
-  project.files.filter((f) => f.code.trim()).map((f) => ({ ...f, volume: mixLevel(f, project.files) }))
+export function mixFiles(project) {
+  const files = project.version === 2 ? liveFiles(project) : project.files
+  return files.filter((f) => f.code.trim()).map((f) => ({ ...f, volume: mixLevel(f, files) }))
+}
 export function download(name, data, type = 'application/json') {
   const blob = data instanceof Blob ? data : new Blob([data], { type })
   const a = document.createElement('a')
@@ -131,13 +162,25 @@ export function download(name, data, type = 'application/json') {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 30000)
 }
+const tempoLiteral = /^(\s*setcpm\s*\(\s*)\d+(?:\.\d+)?(\s*\/\s*4\s*\))/gm
+
+export function calculatedTempo(song, tempoFileId) {
+  const file = song.patterns.find(pattern => pattern.id === tempoFileId)
+  if (!file) return false
+  // Only the literal form handled by replaceTempo follows the BPM field.
+  const last = [...file.source.matchAll(/\bsetcp[ms]\s*\(/g)].at(-1)
+  const literal = [...file.source.matchAll(tempoLiteral)].at(-1)
+  return !literal || !last || last.index >= literal.index + literal[0].length
+}
+
 export function replaceTempo(project, bpm) {
+  if (project.tempoSource === 'transport') return { bpm, files: project.files }
   return {
     bpm,
     files: project.files.map((f) => ({
       ...f,
       code: f.code.replace(
-        /^(\s*setcpm\s*\(\s*)\d+(?:\.\d+)?(\s*\/\s*4\s*\))/gm,
+        tempoLiteral,
         (_, before, after) => before + bpm + after,
       ),
     })),

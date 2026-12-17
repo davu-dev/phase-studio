@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
   AudioLines,
+  ScanLine,
+  Piano,
   BookOpen,
   Check,
   CheckCheck,
@@ -34,17 +36,29 @@ import {
 } from 'lucide-react'
 import { unzipSync, strFromU8 } from 'fflate'
 import Editor from './Editor'
+import PianoRoll from './visual/PianoRoll'
+import DrumGrid from './visual/DrumGrid'
+import { VisualEditor } from './visual/EditorTools'
+import { defaultKit, stepsToPhrase } from './visual/phraseEdits'
+import { ticksPerCycle } from './studio/time'
+import CodePreview, { PatternIcon } from './visual/CodePreview'
+import CaptureDialog from './visual/CaptureDialog'
+import { phraseKind, readPhrase } from './visual/code'
+import { addClip, newClip } from './arrange/placements'
+import Timeline from './arrange/Timeline'
 import Lab from './Lab'
 import Bottom, { Transport } from './Console'
 import Dialogs, { ExportMenu } from './Dialogs'
 import { IconButton, MenuButton, Popover, Logo } from './ui'
 import {
-  storageKey,
+  upgradeStudio,
+  checkLive,
+  uid,
+  copySong,
   loadStudio,
   withStarter,
   createProject,
-  restoreProject,
-  exportProject,
+  restoreLive,
   unique,
   cleanName,
   newFile,
@@ -52,13 +66,21 @@ import {
   baseName,
   soundColors,
   mixLevel,
-  mixFiles,
+  calculatedTempo,
   replaceTempo,
   download,
   addSound,
   clamp,
 } from './project'
-import { play, stop, setMix, setVolume, getActiveEvents } from './engine'
+import { openStore } from './platform/store'
+import { recordPerformance } from './arrange/performance'
+import { applyBatch } from './studio/edits'
+import { checkBackupLimits, maxBackupBytes, maxCodeBytes, maxCodeFiles } from './studio/song'
+import { useStudio } from './studio/useStudio'
+import {
+  playSong, seek, getTick, isPlaying, stop, setMix, setVolume, getActiveEvents,
+  clearPerformanceTrace, getPerformanceTrace, beginPerformance, finishPerformance,
+} from './engine'
 import { recoverAudio } from './liveAudio'
 import { newPatch, previewNote, stopPreview, setPreviewVolume, patchSlug, waveSamples } from './synth'
 
@@ -121,12 +143,30 @@ function Minimap({ code, go }) {
     </button>
   )
 }
-const signature = (p) => JSON.stringify([p.files.map((f) => [f.id, f.code]), p.bpm, p.patches])
-function initialStudio() {
+// A display name or live mixer adjustment never requires recompilation.
+const signature = (p) => JSON.stringify([
+  p.patterns.map(f => [f.id, f.homeTrackId, f.source ?? f.phrase]), p.bpm, p.tempoSource, p.patches.map(({ name, ...sound }) => sound),
+  p.mode, p.mode === 'arrange' && [p.clips, p.loop],
+])
+async function openSession() {
+  let store
   try {
-    return loadStudio()
-  } catch {
-    return { ...withStarter(), recovery: true }
+    store = await openStore()
+    const initial = await store.start()
+    initial.studio.projects.forEach(checkLive)
+    return { initial, store }
+  } catch (error) {
+    store?.close()
+    // This session never writes. The original database and legacy key remain
+    // available for recovery even when neither can be opened right now.
+    let studio
+    try {
+      studio = upgradeStudio(loadStudio(), uid)
+      studio.projects.forEach(checkLive)
+    } catch {
+      studio = upgradeStudio(withStarter(), uid)
+    }
+    return { initial: { error, studio, drafts: [] } }
   }
 }
 function initialPrefs() {
@@ -137,43 +177,69 @@ function initialPrefs() {
   return { wrap: innerWidth <= 820, font: 16, minimap: true, volume: 0.8, ...data }
 }
 export default function App() {
-  const [studio, setStudio] = useState(initialStudio),
-    [prefs, setPrefs] = useState(initialPrefs)
-  const project = studio.projects.find((p) => p.id === studio.current)
+  const [session, setSession] = useState()
+  useEffect(() => {
+    const opening = openSession()
+    opening.then(setSession)
+    return () => { opening.then(session => session.store?.close()) }
+  }, [])
+  if (!session) return <div className="storage-loading" role="status">Opening projects…</div>
+  return <StudioView {...session} />
+}
+
+function StudioView({ initial, store }) {
+  const state = useStudio(initial, store)
+  const { studio, project, update, history } = state
+  const [prefs, setPrefs] = useState(initialPrefs)
   const { files, patches, active, open } = project
   const file = files.find((f) => f.id === active)
   const sound = patches.find((p) => p.id === project.sound) || patches[0]
-  const [view, setView] = useState('editor'),
+  const [view, setView] = useState(project.mode === 'arrange' ? 'timeline' : 'editor'),
     [explorer, showExplorer] = useState(innerWidth > 820),
     [collapsed, collapse] = useState({})
   const [dialog, setDialog] = useState(null),
     [menu, setMenu] = useState(null),
-    [toast, showToast] = useState(''),
-    [saved, setSaved] = useState(true)
+    [toast, showToast] = useState('')
   const [cursor, setCursor] = useState({ line: 1, col: 1 }),
     [err, setError] = useState(null),
     [logs, setLogs] = useState([])
-  const [panel, setPanel] = useState('Visualizer'),
+  const [panel, setPanel] = useState(project.mode === 'arrange' ? '' : 'Visualizer'),
     [expanded, setExpanded] = useState(false),
     [height, setHeight] = useState(Math.round(Math.min(295, innerHeight * 0.292)))
-  const [performance, setPerformance] = useState(null),
+  const arrange = project.mode === 'arrange'
+  const [recording, setRecording] = useState(false)
+  const [reviewTake, setReviewTake] = useState(null)
+  const [position, setPosition] = useState(0),
+    [selection, setSelection] = useState(null),
+    [pausedPerformance, setPausedPerformance] = useState(null),
+    [performance, setPerformance] = useState(null),
     [pending, setPending] = useState(false)
   const ed = useRef(),
     toastTimer = useRef(),
     generation = useRef(0),
     panelRef = useRef()
-  const playing = !!performance,
+  const paused = !!pausedPerformance,
+    playing = !!performance,
     dirty = playing && performance.key !== signature(project)
-  const bpm = performance?.bpm || project.bpm
-  const update = (changes) =>
-    setStudio((prev) => ({
-      ...prev,
-      projects: prev.projects.map((p) =>
-        p.id === project.id ? { ...p, ...(typeof changes === 'function' ? changes(p) : changes) } : p,
-      ),
-    }))
-  const changeFile = (id, changes) =>
-    update((p) => ({ files: p.files.map((f) => (f.id === id ? { ...f, ...changes } : f)) }))
+  const resolved = performance ?? (paused && pausedPerformance.key === signature(project) ? pausedPerformance : null)
+  const bpm = resolved?.bpm ?? project.bpm
+  function changeFile(id, changes) {
+    const edits = []
+    const trackId = project.patterns.find(p => p.id === id).homeTrackId
+    if ('code' in changes) edits.push({ type: 'code', targetId: id, payload: { source: changes.code } })
+    else if ('name' in changes) {
+      edits.push({ type: 'rename', targetId: id, payload: changes })
+      edits.push({ type: 'rename', targetId: trackId, payload: changes })
+    } else edits.push({ type: 'mix', targetId: trackId, payload: changes })
+    update(undefined, edits)
+  }
+  function travel(direction) {
+    const next = state.travel(direction)
+    if (next && next.mode !== project.mode) switchMode(next.mode, false)
+    else if (view === 'lab' && next && !next.patches.length) setView('editor')
+    setError(null)
+    setMenu(null)
+  }
   const notify = (message) => {
     showToast(message)
     clearTimeout(toastTimer.current)
@@ -190,20 +256,6 @@ export default function App() {
         line: details.line,
       },
     ])
-  function save(manual = false) {
-    try {
-      if (studio.recovery) throw Error('Storage unavailable')
-      localStorage.setItem(storageKey, JSON.stringify(studio))
-      setSaved(true)
-      if (manual) notify('Saved on this device')
-    } catch {
-      setSaved(false)
-      if (manual) notify('Storage unavailable. Export a project backup.')
-    }
-  }
-  useEffect(() => {
-    save()
-  }, [studio])
   useEffect(() => {
     try {
       localStorage.setItem('phase.prefs', JSON.stringify(prefs))
@@ -221,15 +273,15 @@ export default function App() {
     return () => mq.removeEventListener('change', handle)
   }, [])
   useEffect(() => {
-    const levels = Object.fromEntries(files.map((f) => [f.id, mixLevel(f, files)]))
-    setMix(levels)
-  }, [files])
+    const levels = Object.fromEntries(project.tracks.map(t => [t.id, mixLevel(t, project.tracks)]))
+    setMix(levels, project.tracks)
+  }, [project.tracks])
   useEffect(() => {
     const cleanup = () => {
+      endCapture(false)
+      resetPlayback()
       stop()
       stopPreview()
-      setPerformance(null)
-      setPending(false)
     }
     window.addEventListener('pagehide', cleanup)
     document.addEventListener('visibilitychange', recoverAudio)
@@ -244,6 +296,9 @@ export default function App() {
     }
   }, [])
   useEffect(() => {
+    if (file?.kind && view === 'editor') setPanel(p => p === 'Visualizer' ? '' : p)
+  }, [file?.kind, active, view, project.id])
+  useEffect(() => {
     document.querySelector('.file-tab.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [active, view])
   useEffect(() => {
@@ -257,25 +312,95 @@ export default function App() {
       }
       if (!(e.ctrlKey || e.metaKey)) return
       const key = e.key.toLowerCase()
-      if (key === 'enter') run()
+      if (key === 'z' || key === 'y') {
+        if (e.target.closest?.('textarea,input:not([type=range]),[contenteditable=true]')) return
+        travel(e.shiftKey || key === 'y' ? 'redo' : 'undo')
+      } else if (key === 'enter') run()
       else if (key === '.') halt()
-      else if (key === 's') save(true)
+      else if (key === 's') state.commit(true)
       else if (key === 'b') showExplorer(!explorer)
       else if (key === 'n' && e.shiftKey) createFile()
-      else if (key === 'f' && view === 'editor' && file) ed.current?.find()
+      else if (key === 'f' && view === 'editor' && file && !file.kind) ed.current?.find()
       else return
       e.preventDefault()
     }
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
   })
-  function halt() {
+  function resetPlayback() {
     generation.current++
-    stop()
-    stopPreview()
     setPerformance(null)
     setPending(false)
+    setPosition(0)
+    setPausedPerformance(null)
+  }
+  function endCapture(review = true) {
+    const take = finishPerformance()
+    setRecording(false)
+    if (take && review) {
+      setReviewTake(take)
+      setDialog({ kind: 'performance', take })
+    }
+  }
+  function toggleCapture() {
+    if (reviewTake) return setDialog({ kind: 'performance', take: reviewTake })
+    if (recording) return halt()
+    if (bpm < 30 || bpm > 320) return notify('Capture requires 30–320 BPM.')
+    beginPerformance()
+    setRecording(true)
+    notify('Capturing Live changes · Update to apply edits · No microphone')
+    if (!playing) run()
+  }
+  function createTake(take) {
+    const first = take.changes[0].song
+    const name = unique(first.name.slice(0, 54) + ' take', studio.projects)
+    const base = copySong({ ...first, mode: 'arrange', bpm: take.bpm, name,
+      clips: [], lanes: [], loop: null, markers: [] }, uid)
+    const edits = recordPerformance({ ...take, base, newId: uid }, take.changes)
+    const result = checkLive(applyBatch(base, { projectId: base.id, revision: 0, edits }))
+    if (!result.clips.length) throw Error('No audible placements. Unmute a track and play a longer section.')
+    checkBackupLimits(result)
+    changeProject(base, { edits })
+    setReviewTake(null)
+    setDialog(null)
+    notify('Take opened · Undo once to clear captured placements and gestures')
+  }
+  function halt() {
+    endCapture()
+    resetPlayback()
+    stop()
+    stopPreview()
     if (playing || pending) log('Playback stopped.')
+  }
+  function pause() {
+    const tick = getTick()
+    halt()
+    setPosition(tick)
+    // Only edits made after Pause should invalidate the displayed tempo.
+    setPausedPerformance({ bpm, calculated: performance.calculated, key: signature(project) })
+  }
+  async function locate(tick) {
+    setPosition(tick)
+    if (!playing) {
+      if (pending) {
+        generation.current++
+        stop()
+        setPending(false)
+      }
+      return
+    }
+    const n = ++generation.current
+    setPending(true)
+    try {
+      await seek(tick)
+    } catch (e) {
+      if (n === generation.current) {
+        setPerformance(null)
+        if (e.name !== 'AbortError') reportError(e)
+      }
+    } finally {
+      if (n === generation.current) setPending(false)
+    }
   }
   function reportError(e) {
     setError(e)
@@ -285,16 +410,19 @@ export default function App() {
     log(e.message, 'error', e)
     if (e.fileId) openFile(e.fileId, e.line)
   }
-  async function run(p = project) {
+  async function run(p) {
+    state.commit()
+    p ??= history.current
     const n = ++generation.current
     setPending(true)
     try {
-      const result = await play({
-        files: mixFiles(p),
-        bpm: p.bpm,
-        patches: p.patches,
+      const result = await playSong(p, {
+        from: playing ? undefined : position,
+        resume: paused,
+        onEnd: resetPlayback,
         onError: (e) => {
-          setPerformance(null)
+          endCapture()
+          resetPlayback()
           reportError(e)
         },
         onWarning: (e) => {
@@ -304,21 +432,32 @@ export default function App() {
       })
       if (n !== generation.current) return
       setError(null)
-      setPerformance({ bpm: result.bpm, key: signature(p) })
+      setPausedPerformance(null)
+      setPerformance({ ...result, calculated: calculatedTempo(p, result.tempoFileId), key: signature(p) })
       log(
         (playing ? 'Updated' : 'Playing') + ' ' + p.name + ' · ' + Number(result.bpm.toFixed(2)) + ' BPM',
         'success',
       )
     } catch (e) {
-      if (n === generation.current && e.name !== 'AbortError') reportError(e)
+      if (n !== generation.current) return
+      // A keyboard update may supersede a seek that already released its graph.
+      if (!isPlaying()) {
+        endCapture()
+        setPerformance(null)
+      }
+      if (e.name !== 'AbortError') reportError(e)
     } finally {
       if (n === generation.current) setPending(false)
     }
   }
   function setTempo(bpm) {
     const changes = replaceTempo(project, bpm)
-    update(changes)
-    if (playing && !dirty) run({ ...project, ...changes })
+    const edits = [{ type: 'tempo', targetId: project.id, payload: { bpm } }]
+    changes.files.forEach((f, i) => {
+      if (f.code !== files[i].code) edits.push({ type: 'code', targetId: f.id, payload: { source: f.code } })
+    })
+    update(undefined, edits)
+    if (playing && !dirty) run(history.current)
     else if (playing) notify('Update to apply this tempo with your edits.')
   }
   function toggleView(next) {
@@ -329,15 +468,33 @@ export default function App() {
     setView(next)
     if (innerWidth <= 820) showExplorer(false)
   }
+  function switchMode(mode, edit = true) {
+    if (mode !== project.mode) {
+      halt()
+      setSelection(null)
+      setError(null)
+      if (edit) update(undefined, [{ type: 'mode', targetId: project.id, payload: { mode } }])
+      setPanel(mode === 'arrange' ? '' : 'Visualizer')
+    }
+    setExpanded(false)
+    toggleView(mode === 'arrange' ? 'timeline' : 'editor')
+  }
   function changeProject(p, extra = {}) {
+    if (!extra.edits && (recording || reviewTake)) {
+      notify(recording ? 'Finish capture before changing projects.' : 'Review your take and create a project or discard it first.')
+      return
+    }
     halt()
+    clearPerformanceTrace()
+    setSelection(null)
     setLogs([])
     setError(null)
     setExpanded(false)
-    setPanel('Visualizer')
-    setView('editor')
+    setPanel(p.mode === 'arrange' ? '' : 'Visualizer')
+    setView(p.mode === 'arrange' ? 'timeline' : 'editor')
     collapse({})
-    setStudio({ ...studio, ...extra, current: p.id })
+    state.changeProject(p, extra.projects, extra.leaveId, extra.edits)
+    return true
   }
   function nameAvailable(text, items, ignore) {
     const name = cleanName(text)
@@ -345,8 +502,19 @@ export default function App() {
       throw Error('That name is already in use.')
     return name
   }
-  function addProject(p) {
-    changeProject(p, { projects: [...studio.projects, p] })
+  function resolveConflict() {
+    const leaveId = state.status.error.conflict
+    const original = state.conflictSong
+    const projects = studio.projects.filter(p => p.id !== leaveId)
+    if (original) {
+      const name = unique(original.name.slice(0, 67) + ' copy', studio.projects)
+      const copy = { ...copySong(original, uid), name }
+      projects.push(copy)
+      changeProject(copy, { projects, leaveId })
+    } else {
+      // A stale delete was rejected. Keep the other tab's project on disk.
+      changeProject(project, { projects, leaveId })
+    }
   }
   function projectDialog(kind) {
     const copy = kind === 'Duplicate',
@@ -354,7 +522,7 @@ export default function App() {
       removing = kind === 'Delete'
     setDialog({
       title: kind + ' project',
-      value: rename ? project.name : unique(copy ? project.name + ' copy' : 'Untitled', studio.projects),
+      value: rename ? project.name : unique(copy ? project.name.slice(0, 67) + ' copy' : 'Untitled', studio.projects),
       action: removing ? 'Delete' : rename ? 'Rename' : 'Create',
       remove: removing,
       hint: removing
@@ -370,43 +538,115 @@ export default function App() {
           return
         }
         const name = nameAvailable(value, studio.projects, rename ? project.id : null)
-        if (rename) update({ name })
-        else addProject(copy ? { ...restoreProject(exportProject(project)), name } : createProject(name))
+        if (rename) update(undefined, [{ type: 'rename', targetId: project.id, payload: { name } }])
+        else if (copy) changeProject({ ...copySong(state.documentSong, uid), name })
+        else changeProject(createProject(name))
       },
     })
   }
   function openFile(id, line) {
-    update((p) => ({ active: id, open: p.open.includes(id) ? p.open : [...p.open, id] }))
+    const current = history.current
+    if (!current.patterns.some(p => p.id === id)) return
+    update({ active: id, open: current.open.includes(id) ? current.open : [...current.open, id] })
     setExpanded(false)
     toggleView('editor')
     if (line) requestAnimationFrame(() => ed.current?.goToLine(line))
   }
+  function addFileEdit({ id, name, code, ...mix }) {
+    const homeTrackId = uid()
+    return {
+      type: 'add', targetId: project.id, payload: {
+        pattern: { id, name, kind: 'code', source: code, homeTrackId },
+        track: { id: homeTrackId, name, pan: 0, outputId: 'master', ...mix },
+      },
+    }
+  }
   function closeFile(id, remove = false) {
+    const edits = []
     const next = open.filter((k) => k !== id)
     const changes = {
       open: next,
       active: id === active ? next[open.indexOf(id)] || next.at(-1) || null : active,
     }
     if (remove) {
-      halt()
-      changes.files = files.filter((f) => f.id !== id)
-      if (!changes.files.length) {
+      edits.push({ type: 'remove', targetId: id })
+      if (files.length === 1) {
         const blank = newFile('main.strudel')
-        changes.files = [blank]
+        edits.push(addFileEdit(blank))
         changes.open = [blank.id]
         changes.active = blank.id
       }
     }
-    update(changes)
+    update(changes, edits)
+    if (remove) halt()
   }
-  function appendFiles(list) {
+  function appendFiles(list, sounds = [], apply = update) {
     if (!list.length) throw Error('No Strudel files found.')
     const active = list[0].id
-    update({ active, open: [...open, ...list.map((f) => f.id)], files: [...files, ...list] })
+    apply({
+      active, open: [...open, ...list.map((f) => f.id)],
+      ...(sounds.length ? { sound: sounds[0].id } : {}),
+    }, [...list.map(addFileEdit), ...sounds.map(addPatchEdit)])
     collapse({ ...collapsed, files: false })
     toggleView('editor')
     setExpanded(false)
     requestAnimationFrame(() => ed.current?.focus())
+  }
+  function changePhrase(payload) {
+    const edits = [{ type: 'phrase', targetId: active, payload }]
+    const song = state.documentSong
+    checkBackupLimits(applyBatch(song, { projectId: song.id, revision: song.revision, edits }))
+    update(undefined, edits)
+  }
+  function newVisual(kind) {
+    const notes = kind === 'notes'
+    const name = unique(notes ? 'Piano.strudel' : 'Drums.strudel', files, true)
+    const phrase = notes ? { length: ticksPerCycle, events: [] } : stepsToPhrase(defaultKit, [])
+    try {
+      copyLayer(null, { kind, phrase }, '', playing ? getTick() : position, name, false)
+    } catch (e) { notify(e.message) }
+  }
+  const patternMenu = (
+    <MenuButton title="New pattern" aria-label="New pattern" className="new-pattern" align="right" menu={<>
+      <button onClick={() => newVisual('notes')}><Piano /> Piano Roll</button>
+      <button onClick={() => newVisual('drums')}><PatternIcon kind="drums" /> Drums</button>
+      <button onClick={() => createFile()}><CodeXml /> Code file <small>⌘ ⇧ N</small></button>
+    </>}>
+      <Plus /><span>New pattern</span>
+    </MenuButton>
+  )
+  function copyLayer(original, content, label, start, name, muted = true) {
+    name ??= unique(baseName(original).slice(0, 48) + ' ' + label + '.strudel', files, true)
+    const fresh = newFile(name, '', files.length)
+    const edit = addFileEdit({ ...fresh, muted })
+    const { id, homeTrackId } = edit.payload.pattern
+    edit.payload.pattern = { id, name, homeTrackId, ...content }
+    const edits = [edit]
+    if (arrange && start != null) edits.push(addClip(project,
+      newClip(uid(), id, homeTrackId, start, content.phrase?.length)))
+    const selection = { active: id, open: [...open, id] }
+    const song = state.documentSong
+    checkBackupLimits(applyBatch(song, { projectId: song.id, revision: song.revision, edits, selection }))
+    update(selection, edits)
+    collapse({ ...collapsed, files: false })
+    setExpanded(false)
+    toggleView('editor')
+    if (muted) notify(name + ' added muted · Unmute in Mixer')
+    else if (arrange) notify(name + ' placed at the playhead')
+  }
+  function visualCopy() {
+    const parsed = readPhrase(file.code, patches)
+    if (!parsed.ok) {
+      setDialog({ kind: 'unsupported', reason: parsed.reason })
+      return
+    }
+    try {
+      copyLayer(file.name, { kind: phraseKind(parsed.phrase), phrase: parsed.phrase },
+        'visual', playing ? getTick() : position)
+    } catch (e) { notify(e.message) }
+  }
+  function openCapture(clipId) {
+    setDialog({ kind: 'capture', trace: getPerformanceTrace(project.id), clipId })
   }
   function createFile(source) {
     const suggestion = source ? baseName(source.name) + ' copy.strudel' : 'pattern.strudel'
@@ -416,9 +656,16 @@ export default function App() {
       label: 'File name',
       action: 'Create',
       confirm: (value) => {
-        appendFiles([newFile(nameAvailable(fileName(value), files), source?.code, files.length)])
+        const name = nameAvailable(fileName(value), files)
+        if (source?.kind) {
+          const { kind, phrase } = project.patterns.find(p => p.id === source.id)
+          copyLayer(source.name, { kind, phrase }, 'copy', null, name)
+        } else appendFiles([newFile(name, source?.code, files.length)])
       },
     })
+  }
+  function addPatchEdit(patch) {
+    return { type: 'add', targetId: project.id, payload: { patch } }
   }
   function createSound(source) {
     setDialog({
@@ -428,7 +675,7 @@ export default function App() {
       confirm: (value) => {
         const name = nameAvailable(value, patches)
         const patch = addSound(source ? { ...source, name, slug: patchSlug(name) } : newPatch(name), patches)
-        update({ patches: [...patches, patch], sound: patch.id })
+        update({ sound: patch.id }, [addPatchEdit(patch)])
         collapse({ ...collapsed, sounds: false })
         setView('lab')
         if (innerWidth <= 820) showExplorer(false)
@@ -440,7 +687,7 @@ export default function App() {
     toggleView('lab')
   }
   function insert(text) {
-    if (!file) {
+    if (!file || file.kind) {
       appendFiles([newFile(unique('pattern.strudel', files, true), text, files.length)])
       return
     }
@@ -450,7 +697,7 @@ export default function App() {
   }
   function useSound(patch) {
     const text = '$: note("c4 eb4 g4 bb4").s("' + patch.slug + '")'
-    if (!file) {
+    if (!file || file.kind) {
       insert(text)
       return
     }
@@ -503,7 +750,7 @@ export default function App() {
           onClick={() =>
             setDialog({
               title: 'Delete file',
-              hint: 'Delete “' + f.name + '” from this project? This cannot be undone.',
+              hint: 'Delete “' + f.name + '” from this project?',
               remove: true,
               action: 'Delete',
               confirm: () => closeFile(f.id, true),
@@ -537,12 +784,11 @@ export default function App() {
               title: 'Rename sound',
               value: s.name,
               hint: 'The code name “' + s.slug + '” will stay the same so existing patterns keep playing.',
-              confirm: (v) =>
-                update({
-                  patches: patches.map((p) =>
-                    p.id === s.id ? { ...s, name: nameAvailable(v, patches, s.id) } : p,
-                  ),
-                }),
+              confirm: (v) => {
+                const name = nameAvailable(v, patches, s.id)
+                update(undefined,
+                  [{ type: 'rename', targetId: s.id, payload: { name } }])
+              },
             })
           }
         >
@@ -567,7 +813,8 @@ export default function App() {
               action: 'Delete',
               confirm: () => {
                 const rest = patches.filter((p) => p.id !== s.id)
-                update({ patches: rest, sound: s.id === sound?.id ? rest[0]?.id : sound?.id })
+                update({ sound: s.id === sound?.id ? rest[0]?.id ?? null : sound?.id ?? null },
+                  [{ type: 'remove', targetId: s.id }])
                 if (!rest.length) setView('editor')
               },
             })
@@ -578,15 +825,29 @@ export default function App() {
       </>
     )
   }
-  async function load(list) {
-    if (list.reduce((a, f) => a + f.size, 0) > 4000000)
-      throw Error('Choose less than 4 MB of code or sound files at a time.')
+  async function load(list, signal) {
+    const revision = history.current.revision
+    function checkTarget() {
+      signal.throwIfAborted()
+      if (!state.isCurrent() || revision !== history.current.revision)
+        throw Error('The project changed during import. Please retry.')
+    }
+    function applyImport(selection, edits) {
+      const song = state.documentSong
+      checkBackupLimits(applyBatch(song, { projectId: song.id, revision, selection, edits }))
+      update(selection, edits)
+    }
+    const size = list.reduce((a, f) => a + f.size, 0)
+    const json = list.length === 1 && /\.json$/i.test(list[0].name)
+    const tooLarge = 'Choose up to 4 MB of code or sound files at a time.'
+    if (json && size > maxBackupBytes) throw Error('Project backups can contain up to 32 MB of JSON.')
+    if (!json && size > maxCodeBytes) throw Error(tooLarge)
     const incoming = [],
       sounds = []
     let total = 0,
       entries = 0
     function readCode(name, code) {
-      if (incoming.length >= 256) throw Error('Import up to 256 pattern files at once.')
+      if (incoming.length >= maxCodeFiles) throw Error('Import up to 256 pattern files at once.')
       if (!/\.(strudel|m?js|txt)$/i.test(name))
         throw Error('Choose a .strudel, .js, .txt, .zip or Phase JSON file.')
       if (code.includes('\0')) throw Error('Expected plain text code.')
@@ -595,38 +856,44 @@ export default function App() {
       )
     }
     for (const f of list) {
+      checkTarget()
       if (/\.json$/i.test(f.name)) {
-        const data = JSON.parse(await f.text())
+        const text = await f.text()
+        checkTarget()
+        const data = JSON.parse(text)
         if (data.type === 'phase-project') {
           if (list.length !== 1) throw Error('Import one project backup at a time.')
-          const restored = restoreProject(data, studio.projects)
-          addProject(restored)
-          notify('Project restored')
+          const restored = restoreLive(data, studio.projects)
+          if (changeProject(restored)) notify('Project restored')
           return
         }
+        if (size > maxCodeBytes) throw Error(tooLarge)
         sounds.push(addSound(data, [...patches, ...sounds]))
       } else if (/\.zip$/i.test(f.name)) {
-        const archive = unzipSync(new Uint8Array(await f.arrayBuffer()), {
+        const bytes = await f.arrayBuffer()
+        checkTarget()
+        const archive = unzipSync(new Uint8Array(bytes), {
           filter: (entry) => {
             if (!/\.(strudel|m?js|txt)$/i.test(entry.name) || entry.name.startsWith('__MACOSX')) return false
-            if (++entries > 256) throw Error('Import up to 256 pattern files at once.')
+            if (++entries > maxCodeFiles) throw Error('Import up to 256 pattern files at once.')
             total += entry.originalSize
-            if (total > 4000000) throw Error('This archive exceeds the 4 MB import limit.')
+            if (total > maxCodeBytes) throw Error('This archive exceeds the 4 MB import limit.')
             return true
           },
         })
         for (const [name, bytes] of Object.entries(archive)) readCode(name.split('/').pop(), strFromU8(bytes))
       } else readCode(f.name, await f.text())
     }
+    checkTarget()
     if (!incoming.length && !sounds.length) throw Error('No supported files found.')
-    halt()
-    if (sounds.length) {
-      update({ patches: [...patches, ...sounds], sound: sounds[0].id })
+    if (incoming.length) appendFiles(incoming, sounds, applyImport)
+    else if (sounds.length) {
+      applyImport({ sound: sounds[0].id }, sounds.map(addPatchEdit))
       setView('lab')
       collapse({})
       if (innerWidth <= 820) showExplorer(false)
     }
-    if (incoming.length) appendFiles(incoming)
+    halt()
     notify(
       'Imported ' +
         (incoming.length + sounds.length) +
@@ -658,6 +925,14 @@ export default function App() {
         <Plus /> New project
       </button>
       <hr />
+      <button onClick={() => state.commit(true)}>
+        <CheckCheck /> Save project
+      </button>
+      {store && (
+        <button onClick={() => setDialog({ kind: 'versions' })}>
+          <Undo2 /> Previous versions
+        </button>
+      )}
       <button onClick={() => projectDialog('Rename')}>
         <Pencil /> Rename project
       </button>
@@ -707,7 +982,7 @@ export default function App() {
     </div>
   )
   return (
-    <div className="app">
+    <div className="app" {...state.gestureEvents}>
       <header className="app-header">
         <div className="brand">
           <Logo />
@@ -744,7 +1019,7 @@ export default function App() {
           align="right"
           className="secondary export"
           title="Export"
-          menu={<ExportMenu project={project} active={file} sound={sound} setDialog={setDialog} />}
+          menu={<ExportMenu song={state.documentSong} project={project} active={file} sound={sound} setDialog={setDialog} />}
         >
           <Download />
           <span>Export</span>
@@ -778,7 +1053,7 @@ export default function App() {
                       onContextMenu={(e) => contextMenu(e, fileMenu(f))}
                     >
                       <button className="tree-item" onClick={() => openFile(f.id)}>
-                        <FileCode2 />
+                        {f.kind ? <PatternIcon kind={f.kind} /> : <FileCode2 />}
                         <span>{f.name}</span>
                         {f.solo ? (
                           <small>S</small>
@@ -851,20 +1126,34 @@ export default function App() {
               <PanelLeft />
             </IconButton>
             <Transport
+              recording={recording} review={!!reviewTake} toggleCapture={toggleCapture}
               playing={playing}
               dirty={dirty}
               pending={pending}
               run={() => run()}
               halt={halt}
+              pause={pause}
+              paused={paused}
+              arrange={arrange}
+              switchMode={switchMode}
+              position={position}
+              locate={locate}
+              fixedTempo={project.tempoSource === 'transport'} calculated={resolved?.calculated}
               bpm={bpm}
-              tempo={project.bpm}
               setTempo={setTempo}
               volume={prefs.volume}
               setVolume={(volume) => setPrefs({ ...prefs, volume })}
             />
           </div>
-          <div className={'code-view ' + (view !== 'editor' ? 'hidden' : '')}>
-            <div className={'editor-space ' + (expanded ? 'hidden' : '')}>
+          <div className={'code-view ' + (view === 'lab' ? 'hidden' : '')}>
+            {arrange && (
+              <Timeline key={project.id} song={state.documentSong} visible={view === 'timeline' && !expanded}
+                playing={playing} bpm={bpm} position={position} locate={locate}
+                selection={selection} setSelection={setSelection}
+                history={history} travel={travel} update={update} notify={notify}
+                openFile={openFile} setDialog={setDialog} openCapture={openCapture} patternMenu={patternMenu} />
+            )}
+            <div className={'editor-space ' + (expanded || view !== 'editor' ? 'hidden' : '')}>
               <div className="tabs">
                 <div className="tab-scroll">
                   {open.map((id) => {
@@ -878,7 +1167,7 @@ export default function App() {
                         onContextMenu={(e) => contextMenu(e, fileMenu(f))}
                       >
                         <button title={f.name} onClick={() => openFile(id)}>
-                          <FileCode2 />
+                          {f.kind ? <PatternIcon kind={f.kind} /> : <FileCode2 />}
                           {f.name}
                         </button>
                         <IconButton title={'Close ' + f.name} onClick={() => closeFile(id)}>
@@ -887,15 +1176,19 @@ export default function App() {
                       </div>
                     )
                   })}
-                  <IconButton className="new-tab" title="New pattern (⌘ ⇧ N)" onClick={() => createFile()}>
-                    <Plus />
-                  </IconButton>
                 </div>
+                {patternMenu}
                 {file && (
                   <div className="tab-tools">
-                    <IconButton title="Find and replace (⌘ F)" onClick={() => ed.current.find()}>
+                    {!file.kind && <button className="phrase-action" aria-label="Make visual copy" title="Make visual copy" onClick={visualCopy}>
+                      <Piano /><span>Make visual copy</span>
+                    </button>}
+                    <button className="phrase-action" aria-label="Capture selection" title="Capture selection" onClick={() => openCapture()}>
+                      <ScanLine /><span>Capture selection</span>
+                    </button>
+                    {!file.kind && <IconButton title="Find and replace (⌘ F)" onClick={() => ed.current.find()}>
                       <Search />
-                    </IconButton>
+                    </IconButton>}
                     <MenuButton
                       title="Editor options"
                       aria-label="Editor options"
@@ -903,10 +1196,10 @@ export default function App() {
                       className="icon"
                       menu={
                         <>
-                          <button onClick={() => ed.current.undo()}>
+                          <button onClick={() => travel('undo')}>
                             <Undo2 /> Undo
                           </button>
-                          <button onClick={() => ed.current.redo()}>
+                          <button onClick={() => travel('redo')}>
                             <Redo2 /> Redo
                           </button>
                           <button onClick={() => setPrefs({ ...prefs, wrap: !prefs.wrap })}>
@@ -923,28 +1216,38 @@ export default function App() {
                   </div>
                 )}
               </div>
-              <div className={'edit-region ' + (!file ? 'hidden' : '')}>
+              {file?.kind && <VisualEditor key={project.id + active + file.kind} file={file} project={project}
+                editor={file.kind === 'notes' ? PianoRoll : DrumGrid} history={history} travel={travel}
+                playing={playing} position={position} visible={view === 'editor' && !expanded}
+                back={arrange ? () => switchMode('arrange') : null} update={changePhrase} notify={notify}
+                preview={() => setDialog({ kind: 'preview' })}
+                unmute={() => changeFile(active, { muted: false })} />}
+              <div className={'edit-region ' + (!file || file.kind ? 'hidden' : '')}>
                 <Editor
-                  file={file || files[0]}
+                  key={project.id}
+                  file={file}
+                  onCommit={state.commitTyping}
+                  onTravel={travel}
+                  drafting={state.drafting}
                   onChange={(code) => {
-                    if (file) {
-                      changeFile(file.id, { code })
+                    if (file && !file.kind) {
+                      state.type(file.id, code)
                       if (err?.fileId === file.id) setError(null)
                     }
                   }}
                   onCursor={setCursor}
                   onRun={() => run()}
                   onStop={halt}
-                  onSave={() => save(true)}
+                  onSave={() => state.commit(true)}
                   patches={patches}
                   fontSize={prefs.font}
                   wrap={prefs.wrap}
                   error={err?.fileId === file?.id ? err : null}
                   ref={ed}
-                  playing={playing && view === 'editor' && !expanded && !!file}
+                  playing={playing && view === 'editor' && !expanded && !!file && !file.kind}
                   getActiveEvents={getActiveEvents}
                 />
-                {prefs.minimap && file && <Minimap code={file.code} go={(n) => ed.current?.goToLine(n)} />}
+                {prefs.minimap && file && !file.kind && <Minimap code={file.code} go={(n) => ed.current?.goToLine(n)} />}
               </div>
               {!file && (
                 <div className="empty-editor">
@@ -970,7 +1273,8 @@ export default function App() {
               logs={logs}
               clear={() => setLogs([])}
               files={files}
-              onMix={(f, changes) => changeFile(f.id, changes)}
+              tracks={project.tracks}
+              onMix={(track, changes) => update(undefined, [{ type: 'mix', targetId: track.id, payload: changes }])}
               playing={playing}
               goToFile={openFile}
             />
@@ -985,9 +1289,8 @@ export default function App() {
               useSound={useSound}
               soundMenu={soundMenu}
               modal={!!dialog}
-              change={(next) =>
-                update((p) => ({ patches: p.patches.map((s) => (s.id === sound.id ? next : s)) }))
-              }
+              projectHistory={{ canUndo: history.canUndo, canRedo: history.canRedo, travel }}
+              change={fields => update(undefined, [{ type: 'patch', targetId: sound.id, payload: fields }])}
             />
           )}
         </div>
@@ -1003,15 +1306,23 @@ export default function App() {
                 : 'Playing'
               : err
                 ? 'Pattern error'
-                : 'Ready'}
+                : paused ? 'Paused' : 'Ready'}
         </span>
         <b className="divide" />
-        <span className={!saved ? 'failure' : ''}>
-          <CheckCheck />
-          {saved ? 'Saved in this browser' : 'Storage unavailable · Export a backup'}
-        </span>
+        {state.status.error ? (
+          <button className="storage-warning" onClick={() => setDialog({ kind: 'recovery' })}>
+            Unsaved changes
+          </button>
+        ) : (
+          <span>
+            <CheckCheck />
+            {!state.status.saved ? 'Saving…' : state.draft ? 'Draft saved' : 'Saved in this browser'}
+          </span>
+        )}
         <div className="spacer" />
-        {view === 'editor' && file ? (
+        {view === 'timeline' ? <span>{project.tracks.length} tracks · {project.clips.length} clips</span>
+        : view === 'editor' && file?.kind ? <span>Visual · {file.kind}</span>
+        : view === 'editor' && file ? (
           <>
             <span>
               Ln {cursor.line}, Col {cursor.col}
@@ -1031,8 +1342,24 @@ export default function App() {
           </span>
         )}
       </footer>
+      {dialog?.kind === 'preview' ? <CodePreview file={file} project={project} close={() => setDialog(null)}
+        apply={changePhrase}
+        detach={source => copyLayer(file.name, { kind: 'code', source }, 'code', playing ? getTick() : position)} /> :
+      dialog?.kind === 'capture' ? <CaptureDialog song={project} trace={dialog.trace} clipId={dialog.clipId}
+        selection={arrange ? selection : null} close={() => setDialog(null)}
+        save={(name, phrase, start) => copyLayer(name, { kind: phraseKind(phrase), phrase }, 'capture', start)} /> :
       <Dialogs
+        createTake={createTake} discardTake={() => { setReviewTake(null); setDialog(null) }}
         dialog={dialog}
+        store={store}
+        recovery={state.status.error}
+        conflictSong={state.conflictSong}
+        pendingSongs={state.pendingSongs}
+        resolveConflict={resolveConflict}
+        retry={() => state.commit(true)}
+        song={state.documentSong}
+        selection={arrange ? selection : null}
+        restore={song => changeProject({ ...checkLive(song), name: unique(song.name.slice(0, 63) + ' restored', studio.projects) })}
         close={() => setDialog(null)}
         project={project}
         load={load}
@@ -1042,7 +1369,7 @@ export default function App() {
         setPrefs={setPrefs}
         bpm={bpm}
         notify={notify}
-      />
+      />}
       {menu && (
         <Popover point={menu} onClose={() => setMenu(null)}>
           {menu.items}

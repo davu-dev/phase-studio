@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   createProject,
+  uid,
+  upgradeStudio,
   withStarter,
   restoreProject,
   exportProject,
@@ -21,6 +23,10 @@ test('Language plays its four-bar hook and all five parts at 128 BPM', async () 
   assert.equal(project.loopCycles, 4)
   assert.equal(score.bpm, 128)
   const events = score.query(0, 4)
+  const migrated = upgradeStudio({ current: project.id, projects: [project] }, uid)
+  const after = await compilePatterns(mixFiles(migrated.projects[0]), migrated.projects[0].bpm)
+  assert.deepEqual(after.query(0, 4), events)
+  assert.equal(new Set(events.filter(e => e.locations.length).map(e => e.fileId)).size, 5)
   const lead = events.filter((e) => e.value.s === 'sky_lead')
   assert.equal(lead.length, 32)
   assert.deepEqual(
@@ -121,4 +127,13 @@ test('a user project with the same name remains selected and a new project is bl
   assert.equal(song.files[0].code, '')
   assert.equal(song.bpm, 120)
   assert.equal(song.loopCycles, undefined)
+})
+
+test('migration preserves legacy backup names at the length limit, including duplicate restores', () => {
+  const original = createProject('a'.repeat(72))
+  const restored = restoreProject(exportProject(original), [original])
+  assert.equal(restored.name, 'a'.repeat(62) + ' 2')
+  const studio = upgradeStudio({ current: restored.id, projects: [original, restored] }, uid)
+  assert.deepEqual(studio.projects.map(song => song.name), [original.name, restored.name])
+  assert.equal(studio.current, restored.id)
 })

@@ -204,7 +204,7 @@ function syncDocument(view, code) {
   })
 }
 
-function documentState(latest) {
+function documentState(latest, selection) {
   const bindings = {
     Enter: () => latest.current.onRun?.(),
     '.': () => latest.current.onStop?.(),
@@ -224,8 +224,24 @@ function documentState(latest) {
   )
   return EditorState.create({
     doc: latest.current.file.code,
+    selection,
     extensions: [
       basicSetup,
+      Prec.highest(EditorView.domEventHandlers({
+        blur() { latest.current.onCommit() },
+        keydown(event, view) {
+          if (!(event.ctrlKey || event.metaKey) || event.altKey) return false
+          const key = event.key.toLowerCase()
+          if (key !== 'z' && key !== 'y') return false
+          const forward = key === 'y' || event.shiftKey
+          event.preventDefault()
+          if (latest.current.drafting) {
+            if (forward) redo(view)
+            else if (!undo(view)) latest.current.onTravel('undo')
+          } else latest.current.onTravel(forward ? 'redo' : 'undo')
+          return true
+        },
+      })),
       javascript(),
       EditorState.tabSize.of(2),
       search({ top: true }),
@@ -239,7 +255,7 @@ function documentState(latest) {
         autocapitalize: 'off',
       }),
       javascriptLanguage.data.of({ autocomplete: (ctx) => completions(ctx, latest.current.patches ?? []) }),
-      wrapMode.of([]),
+      wrapMode.of(latest.current.wrap ? EditorView.lineWrapping : []),
       Prec.highest(keymap.of(commands)),
       keymap.of([indentWithTab]),
       EditorView.updateListener.of((update) => {
@@ -253,15 +269,19 @@ function documentState(latest) {
 }
 
 const Editor = forwardRef(function Editor(props, ref) {
-  const { file, wrap = false, fontSize = 15, error, playing, getActiveEvents } = props
+  // Keep the CodeMirror instance and raw tab cursors across visual tabs,
+  // without ever opening a generated expression as editable project text.
+  const file = props.file?.kind || !props.file ? { id: null, code: '' } : props.file
+  const { wrap = false, fontSize = 15, error, playing, getActiveEvents } = props
   const container = useRef(null)
   const editor = useRef(null)
   const latest = useRef(props)
   const documents = useRef(new Map())
   const activeId = useRef(file.id)
+  const wasDraft = useRef(false)
 
   useLayoutEffect(() => {
-    latest.current = props
+    latest.current = { ...props, file }
   })
 
   useLayoutEffect(() => {
@@ -277,15 +297,26 @@ const Editor = forwardRef(function Editor(props, ref) {
     const view = editor.current
     if (activeId.current !== file.id) {
       closeCompletion(view)
-      documents.current.set(activeId.current, { state: view.state, scroll: view.scrollSnapshot() })
+      if (activeId.current && !wasDraft.current)
+        documents.current.set(activeId.current, { state: view.state, scroll: view.scrollSnapshot() })
       const saved = documents.current.get(file.id)
       documents.current.delete(file.id)
       activeId.current = file.id
       view.setState(saved?.state ?? documentState(latest))
       view.dispatch({ effects: saved?.scroll ?? EditorView.scrollIntoView(0, { y: 'start' }) })
     }
+    const reset = !props.drafting &&
+      (wasDraft.current || view.state.doc.toString() !== file.code)
     syncDocument(view, file.code)
-  }, [file.id, file.code])
+    if (reset) {
+      // The committed edit now belongs to the project history. Start a
+      // fresh typing session without moving the caret or viewport.
+      const scroll = view.scrollSnapshot()
+      view.setState(documentState(latest, view.state.selection))
+      view.dispatch({ effects: scroll })
+    }
+    wasDraft.current = props.drafting
+  }, [file.id, file.code, props.drafting])
 
   useLayoutEffect(() => {
     reportCursor(editor.current.state, latest)
@@ -324,8 +355,6 @@ const Editor = forwardRef(function Editor(props, ref) {
     () => ({
       focus: () => editor.current.focus(),
       find: () => openSearchPanel(editor.current),
-      undo: () => undo(editor.current),
-      redo: () => redo(editor.current),
       insert(text) {
         const view = editor.current
         view.dispatch({ ...view.state.replaceSelection(text), scrollIntoView: true, userEvent: 'input' })

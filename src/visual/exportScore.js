@@ -1,0 +1,165 @@
+import { playedValue } from './capture.js'
+import { compileScore } from '../studio/score.js'
+import { checkCodeLimits } from '../studio/song.js'
+import { secondsAt, ticksAt, ticksPerCycle } from '../studio/time.js'
+import { renderPlan, scheduleWindow } from '../studio/transport.js'
+import { resolveVoice, supportsSound } from '../synthVoices.js'
+import { drumLengths } from '../synthDrums.js'
+import { patternCode, phraseKind, pitch, readPhrase } from './code.js'
+
+// Read data only. Neither original JS nor a substring of it is evaluated.
+// Preserve the last literal tempo even if its placement is outside the range.
+function portableSources(song, referenced) {
+  let bpm = song.bpm
+  const patterns = new Map(), reasons = new Map()
+  for (const p of song.patterns) {
+    if (!referenced.has(p.id)) continue
+    if (p.kind !== 'code') {
+      patterns.set(p.id, p)
+      continue
+    }
+    const tempo = p.source.match(/^\s*setcp([ms])\(\s*((?:0|[1-9]\d*)(?:\.\d+)?)\s*(\/\s*4)?\s*\)\s*(?:;|\n)/)
+    if (tempo && song.tempoSource !== 'transport') bpm = +tempo[2] * (tempo[1] === 's' ? 240 : 4) / (tempo[3] ? 4 : 1)
+    const parsed = readPhrase(p.source.slice(tempo?.[0].length ?? 0), song.patches)
+    if (!parsed.ok) reasons.set(p.id, parsed.reason)
+    else patterns.set(p.id, { id: p.id, name: p.name, homeTrackId: p.homeTrackId,
+      kind: phraseKind(parsed.phrase), phrase: parsed.phrase })
+  }
+  return { patterns, reasons, bpm }
+}
+
+function checkRange({ start, end }, bpm) {
+  if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start)
+    throw Error('Choose a positive range in whole ticks.')
+  if (!Number.isFinite(bpm) || bpm <= 0) throw Error('Use a positive tempo.')
+  if (secondsAt(end - start, bpm) > 600) throw Error('Choose up to 10 minutes of music.')
+}
+
+async function traversal(song, range) {
+  const score = await compileScore(song)
+  const plan = renderPlan(song, score.bpm, range)
+  const result = []
+  for (let offset = 0; offset < plan.length; offset += ticksPerCycle) {
+    const [window] = plan.windows(offset, offset + ticksPerCycle)
+    result.push(...scheduleWindow(plan, window, score.events(window.range, window.resume)))
+    if (result.length > 8192) throw Error('Select a shorter section with up to 8192 events.')
+  }
+  return result
+}
+
+// Selectors and scalar controls are the only data interpolated into JS.
+// A unit of 1/840 tick represents all subdivisions from 1–8 drum strikes.
+function musicalEvent({ tick, durationTicks, value }, { start, end }, played) {
+  const s = value.s ?? value.sound ?? 'triangle'
+  const note = value.note == null ? undefined : pitch(value.note)
+  const gain = (value.gain ?? 1) * (value.velocity ?? 1)
+  if (typeof s !== 'string' || !/^[a-z_][a-z0-9_]{0,95}$/.test(s) || !Number.isFinite(gain) ||
+      (note != null && !Number.isFinite(note)) || 'n' in value || 'freq' in value ||
+      Object.values(value).includes(null)) throw Error('Unsupported sound, pitch or gain.')
+  const quantize = v => played ? Math.round(v) : Math.round(v * 840) / 840
+  const at = quantize(tick - start)
+  const until = quantize(Math.min(end, tick + durationTicks) - start)
+  if (!(at >= 0 && until > at && until <= end - start)) throw Error('Unsupported gate or timing.')
+  return { at, until, s, note, gain, clipped: value.clip === 1 }
+}
+
+// A drum can ring past its step. Live has no placement boundary, so
+// encode an explicit gate only when the boundary cuts the natural tail.
+function portableEvent(event, range, bpm, patches, played) {
+  const result = musicalEvent(event, range, played)
+  const { s, at } = result
+  const drum = resolveVoice(event.value, s, patches.some(p => p.slug === s))?.drum
+  if (!drum) return result
+  const limit = Math.min(event.gateLimit ?? Infinity, secondsAt(range.end - event.tick, bpm))
+  if (limit >= drumLengths[drum]) return result
+  const until = Math.round(event.tick - range.start + ticksAt(limit, bpm))
+  if (secondsAt(until - at, bpm) < 0.001)
+    throw Error('Drum cutoff on “' + s + '” is shorter than the 1 ms minimum gate.')
+  return { ...result, until, clipped: true }
+}
+
+function expression(events, length, bpm) {
+  const lines = ['setcpm(' + bpm + '/4)', '']
+  const parts = []
+  // Keep stack order at equal onsets. Pad both sides so every voice repeats
+  // at the same period even when a selection begins or ends in silence.
+  for (const { at, until, s, note, gain, clipped } of events) {
+    const unit = Number.isInteger(at) && Number.isInteger(until) ? 1 : 840
+    const weight = n => Math.round(n * unit)
+    const value = (note == null ? '' : 'note: ' + note + ', ') + "s: '" + s + "', gain: " + gain +
+      (clipped ? ', clip: 1' : '')
+    const lane = []
+    if (at) lane.push('[' + weight(at) + ', silence]')
+    lane.push('[' + weight(until - at) + ', pure({' + value + '})]')
+    if (until < length) lane.push('[' + weight(length - until) + ', silence]')
+    const name = 'part' + (parts.length + 1)
+    lines.push('const ' + name + ' = timeCat(' + lane.join(', ') + ')')
+    parts.push(name)
+  }
+  lines.push('', 'stack(\n  ' + parts.join(',\n  ') + '\n).slow(' + length + '/' + ticksPerCycle + ')')
+  return lines.join('\n') + '\n'
+}
+
+async function finish(report, source, range, patches = [], played = false) {
+  const { bpm } = report
+  const length = range.end - range.start
+  const events = []
+  for (const e of source) {
+    try {
+      const event = played ? { ...e, value: playedValue(e.value, patches) } : e
+      events.push(portableEvent(event, range, bpm, patches, played))
+    } catch (error) {
+      report.omissions.push({ clipId: e.clipId, fileId: e.fileId, reason: error.message })
+    }
+  }
+  const dependencies = new Set()
+  for (const { s } of events)
+    if (!supportsSound(s) || patches.some(p => p.slug === s)) dependencies.add(s)
+  report.dependencies = [...dependencies]
+  report.count = events.length
+  report.code = ''
+  if (!events.length) return report
+  const code = expression(events, length, bpm)
+  checkCodeLimits([code])
+  const output = { start: 0, end: length }
+  const score = { mode: 'live', bpm, patterns: [{ id: 'music', name: 'Composition', kind: 'code', source: code }] }
+  const verified = (await traversal(score, output)).map(e => musicalEvent(e, output, false))
+  if (JSON.stringify(verified) !== JSON.stringify(events))
+    throw Error('Cannot preserve this timing. Try a shorter selection or convert played events.')
+  report.code = code
+  return report
+}
+
+export async function exportScore(song, range) {
+  const live = song.mode === 'live'
+  const candidates = live ? song.patterns.map(p => ({
+    patternId: p.id, trackId: p.homeTrackId, start: 0, length: range.end, offset: 0,
+  })) : song.clips
+  const { patterns, reasons, bpm } = portableSources(song, new Set(candidates.map(c => c.patternId)))
+  checkRange(range, bpm)
+  const files = song.patterns.map(p => ({ name: p.name, code: patternCode(p) }))
+  const tracks = new Map(song.tracks.map(t => [t.id, t]))
+  const solo = song.tracks.some(t => t.solo)
+  const clips = [], omissions = []
+  for (const c of candidates) {
+    if (c.start >= range.end || c.start + c.length <= range.start) continue
+    const track = tracks.get(c.trackId)
+    const reason = c.assetId ? 'Recorded audio needs the project and media.' :
+      c.muted || track?.muted || track?.volume === 0 || (solo && !track?.solo) ? 'Muted or silent destination.' :
+      reasons.get(c.patternId)
+    if (reason) omissions.push({ clipId: c.id, fileId: c.patternId, reason })
+    else clips.push(c)
+  }
+  const active = new Set(clips.map(c => c.patternId))
+  const supported = [...patterns.values()].filter(p => active.has(p.id))
+  const input = { mode: song.mode, bpm, clips, patterns: supported, patches: song.patches }
+  const events = supported.length ? await traversal(input, range) : []
+  return finish({ bpm, files, omissions, computed: reasons.size > 0 }, events, range, song.patches)
+}
+
+// Explicit conversion, using one already played pass of a single generation.
+export async function exportPlayed(trace, range) {
+  checkRange(range, trace.bpm)
+  const events = trace.events.filter(e => e.pass === range.pass && e.tick >= range.start && e.tick < range.end)
+  return finish({ bpm: trace.bpm, files: [], omissions: [] }, events, range, trace.patches, true)
+}

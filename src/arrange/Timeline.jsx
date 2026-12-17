@@ -1,0 +1,405 @@
+import React, { useEffect, useRef, useState } from 'react'
+import {
+  ScanLine, Copy, Flag, Link2, Plus, Redo2, Repeat2, Scissors, Trash2,
+  Undo2, Unlink, VolumeX, X, ZoomIn, ZoomOut, ListMusic, Repeat,
+} from 'lucide-react'
+import { PatternIcon } from '../visual/CodePreview'
+import { IconButton, MenuButton } from '../ui'
+import { uid, baseName, cleanName, mixLevel } from '../project'
+import { getTick } from '../engine'
+import { ticksPerBeat as beat, ticksPerCycle as bar } from '../studio/time'
+import { checkLoop, songEnd } from '../studio/transport'
+import { addClip, arrangeParts, clipEdit, makeIndependent, moveClip, newClip, splitClip } from './placements'
+import './timeline.css'
+
+const barAt = tick => Math.floor(tick / bar) + 1
+const beats = tick => +(tick / beat).toFixed(4)
+const title = p => baseName(p.name) || p.name
+const remove = item => ({ type: 'remove', targetId: item.id })
+const snaps = [[beat, '1/4'], [beat / 2, '1/8'], [beat / 4, '1/16'], [1, 'Free']]
+
+function NumberField({ name, label, value, min = 0, step = 1, onChange }) {
+  const [draft, set] = useState(null)
+  return (
+    <label>
+      {label}
+      <input type="number" inputMode={step === 1 ? 'numeric' : 'decimal'} aria-label={name}
+        min={min} step={step} value={draft ?? value} onChange={e => set(e.target.value)}
+        onFocus={e => e.target.select()} onBlur={() => {
+          if (draft && Number.isFinite(+draft) && +draft !== value) onChange(+draft)
+          set(null)
+        }}
+        onKeyDown={e => {
+          if (e.key === 'Enter') e.target.blur()
+          if (e.key === 'Escape') set(null)
+        }} />
+    </label>
+  )
+}
+
+function Position({ tick, onChange, name, label = name + ' bar' }) {
+  return <>
+    <NumberField name={name + ' bar'} label={label} min={1} value={barAt(tick)}
+      onChange={v => onChange((Math.round(v) - 1) * bar + tick % bar)} />
+    <NumberField name={name + ' beat'} label="Beat" min={1} step={0.25} value={beats(beat + tick % bar)}
+      onChange={v => onChange(tick - tick % bar + Math.round((v - 1) * beat))} />
+  </>
+}
+
+function Playhead({ position, playing, span }) {
+  const line = useRef()
+  useEffect(() => {
+    let frame
+    function draw() {
+      const tick = playing ? getTick() : position
+      line.current.style.left = Math.min(100, 100 * tick / span) + '%'
+      if (playing) frame = requestAnimationFrame(draw)
+    }
+    draw()
+    return () => cancelAnimationFrame(frame)
+  }, [position, playing, span])
+  return <div className="playhead" ref={line} />
+}
+
+// Put overlaps on separate rails without changing document or playback order.
+function railsFor(clips) {
+  const ends = []
+  const items = clips.sort((a, b) => a.start - b.start).map(clip => {
+    let rail = ends.findIndex(end => end <= clip.start)
+    if (rail === -1) rail = ends.length
+    ends[rail] = clip.start + clip.length
+    return { clip, rail }
+  })
+  return { items, count: ends.length || 1 }
+}
+
+export default function Timeline({
+  song, visible, playing, bpm, position, locate, selection, setSelection,
+  history, travel, update, notify, openFile, setDialog, openCapture, patternMenu,
+}) {
+  const [snap, setSnap] = useState(beat / 4)
+  const [zoom, setZoom] = useState(1)
+  const [selected, select] = useState(null)
+  const [preview, setPreview] = useState(null)
+  const ruler = useRef()
+  const drag = useRef()
+  const { tracks, patterns, clips, loop, markers } = song
+  const links = new Map()
+  for (const c of clips) links.set(c.patternId, (links.get(c.patternId) || 0) + 1)
+  const byPattern = new Map(patterns.map(p => [p.id, p]))
+  const active = clips.find(c => c.id === selected)
+  const marker = markers.find(m => m.id === selected)
+  const current = preview?.clip ?? active
+  const range = preview?.range ?? selection
+  const cycle = preview?.loop ?? loop
+  const cursor = () => playing ? getTick() : position
+  const round = v => Math.max(0, Math.round(v / snap) * snap)
+  const end = Math.max(songEnd(song), loop?.end ?? 0, selection?.end ?? 0,
+    markers.reduce((last, m) => Math.max(last, m.tick + bar), 0))
+  // Limit rendered ruler labels and CSS dimensions even for distant imported clips.
+  const bars = Math.max(zoom < 1 ? 32 : 16, Math.ceil(end / (4 * bar)) * 4)
+  const stride = Math.ceil(bars / 512)
+  const span = bars * bar
+  const percent = tick => tick / span * 100 + '%'
+  const bounds = r => ({ left: percent(r.start), width: percent(r.end - r.start) })
+  const apply = (...edits) => {
+    try {
+      update(undefined, edits)
+      return true
+    } catch (e) { notify(e.message) }
+  }
+  function edit(payload) {
+    apply(clipEdit(active, payload))
+  }
+  function insert(clip) {
+    if (apply(addClip(song, clip))) select(clip.id)
+  }
+  function duplicate(repeat = false) {
+    const start = repeat ? active.start + active.length : round(cursor())
+    insert({ ...active, id: uid(), start })
+  }
+  function split() {
+    try {
+      const [first, second] = splitClip(active, round(cursor()), uid())
+      if (apply(clipEdit(active, { length: first.length }), addClip(song, second))) select(second.id)
+    } catch (e) { notify(e.message) }
+  }
+  function changeLoop(payload) {
+    try {
+      if (payload) checkLoop(payload, bpm)
+      apply({ type: 'loop', targetId: song.id, payload })
+    } catch (e) { notify(e.message) }
+  }
+  function changeMarker(item) {
+    const tick = round(cursor())
+    setDialog({
+      title: item ? 'Rename section' : 'Add section', value: item?.name ?? 'Section ' + (markers.length + 1),
+      confirm: value => {
+        const name = cleanName(value)
+        const id = item?.id ?? uid()
+        update(undefined, [item ? { type: 'marker', targetId: id, payload: { name } }
+          : { type: 'add', targetId: song.id, payload: { marker: { id, name, tick } } }])
+        select(id)
+      },
+    })
+  }
+  function keyDown(e) {
+    if (!active || e.target.closest('input,select,dialog,.popover') || e.altKey || e.metaKey || e.ctrlKey) return
+    const index = tracks.findIndex(t => t.id === active.trackId)
+    const delta = e.key === 'ArrowLeft' ? -snap : snap
+    switch (e.key.toLowerCase()) {
+      case 'arrowleft':
+      case 'arrowright':
+        edit(e.shiftKey ? { length: Math.max(1, active.length + delta) } : { start: Math.max(0, active.start + delta) })
+        break
+      case 'arrowup':
+      case 'arrowdown': {
+        const track = tracks[index + (e.key === 'ArrowUp' ? -1 : 1)]
+        if (track) {
+          e.currentTarget.focus({ preventScroll: true })
+          edit({ trackId: track.id })
+        }
+        break
+      }
+      case 'delete':
+      case 'backspace': apply(remove(active)); break
+      case 'd': duplicate(); break
+      case 'r': duplicate(true); break
+      case 's': split(); break
+      case 'm': edit({ muted: !active.muted }); break
+      case 'escape': select(null); break
+      default: return
+    }
+    e.preventDefault()
+  }
+
+  function begin(e, action, clip) {
+    if (e.button !== 0 || !e.isPrimary) return
+    const el = e.currentTarget
+    const box = ruler.current.getBoundingClientRect()
+    const tick = x => round((x - box.left) * span / box.width)
+    const start = tick(e.clientX)
+    const x = e.clientX
+    const y = e.clientY
+    if (clip) {
+      select(clip.id)
+      el.focus({ preventScroll: true })
+    }
+    // Capture on the stable grid after drag intent, so a click can still double-click.
+    const grid = el.closest('.song-grid')
+    e.target.setPointerCapture(e.pointerId)
+    drag.current = {
+      id: e.pointerId,
+      move(event) {
+        if (!grid.hasPointerCapture(event.pointerId)) {
+          if (Math.hypot(event.clientX - x, event.clientY - y) < 3) return
+          grid.setPointerCapture(event.pointerId)
+        }
+        const at = tick(event.clientX)
+        const delta = (event.clientX - x) * span / box.width
+        if (clip) {
+          const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-row]')
+          const trackId = row?.dataset.row ?? clip.trackId
+          const next = action === 'resize'
+            ? { ...clip, length: Math.max(snap, round(clip.length + delta)) }
+            : { ...clip, trackId, start: round(clip.start + delta) }
+          this.result = { clip: next }
+        } else if (action === 'ruler') {
+          this.result = { range: { start: Math.min(start, at), end: Math.max(start, at) } }
+        } else {
+          const [key, edge] = action.split('-')
+          const original = key === 'loop' ? loop : selection
+          const value = round(original[edge] + delta)
+          if (edge === 'start' ? value >= original.end : value <= original.start) return
+          this.result = { [key]: { ...original, [edge]: value } }
+        }
+        setPreview(this.result)
+      },
+      finish() {
+        const result = this.result
+        if (!result) {
+          if (action === 'ruler') locate(+(e.target.dataset.tick ?? start))
+        } else if (result.clip) {
+          const next = result.clip
+          if (action === 'resize') apply(clipEdit(clip, { length: next.length }))
+          else apply(moveClip(clip, next.trackId, next.start))
+        } else if (result.loop) changeLoop(result.loop)
+        else if (result.range.end > result.range.start) {
+          setSelection(result.range)
+          select('range')
+        }
+      },
+    }
+  }
+  function finish(e) {
+    if (drag.current?.id !== e.pointerId) return
+    // Touch implicitly captures the initial button. Ignore its capture loss
+    // during handoff to the grid, which remains mounted across track moves.
+    if (e.type === 'lostpointercapture' && e.currentTarget.hasPointerCapture(e.pointerId)) return
+    if (e.type === 'pointerup') drag.current.finish()
+    drag.current = null
+    setPreview(null)
+  }
+  function rangeStrip(key, interval) {
+    if (!interval) return null
+    return (
+      <div className={'interval ' + key + '-band'} style={bounds(interval)}>
+        {['start', 'end'].map(edge =>
+          <button key={edge} title={'Drag ' + key + ' ' + edge} className={edge}
+            onPointerDown={e => begin(e, key + '-' + edge)}
+            onClick={() => select(key)} />)}
+      </div>
+    )
+  }
+  const shown = preview?.clip ? clips.map(c => c.id === preview.clip.id ? preview.clip : c) : clips
+  const editingRange = selected === 'loop' ? cycle : range
+  function changeRange(change) {
+    const next = { ...editingRange, ...change }
+    if (!(Number.isSafeInteger(next.start) && Number.isSafeInteger(next.end) && next.start >= 0 && next.end > next.start))
+      return notify('Choose a positive range.')
+    if (selected === 'loop') changeLoop(next)
+    else setSelection(next)
+  }
+  return (
+    <section className={'timeline' + (visible ? '' : ' hidden')} onKeyDown={keyDown} aria-label="Timeline" tabIndex={-1}>
+      <div className="timeline-tools">
+        <IconButton title="Undo project edit" disabled={!history.canUndo} onClick={() => travel('undo')}><Undo2 /></IconButton>
+        <IconButton title="Redo project edit" disabled={!history.canRedo} onClick={() => travel('redo')}><Redo2 /></IconButton>
+        <b className="divide" />
+        <button title="Add section at playhead" aria-label="Add section" onClick={() => changeMarker()}><Flag /><span>Section</span></button>
+        <button title="Loop selection or entire arrangement" aria-label="Loop" aria-pressed={!!loop}
+          disabled={!loop && !clips.length} onClick={() => changeLoop(loop ? null : selection ?? { start: 0, end: songEnd(song) })}>
+          <Repeat /><span>Loop</span>
+        </button>
+        <button title="Capture selection" aria-label="Capture selection" onClick={() => openCapture(active?.id)}>
+          <ScanLine /><span>Capture selection</span>
+        </button>
+        {patternMenu}
+        <div className="spacer" />
+        <label><span>Snap</span><select aria-label="Snap" value={snap} onChange={e => setSnap(+e.target.value)}>
+          {snaps.map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+        </select></label>
+        <b className="divide" />
+        <IconButton title="Zoom out" disabled={zoom <= 0.5} onClick={() => setZoom(zoom / 2)}><ZoomOut /></IconButton>
+        <button title="Reset zoom" onClick={() => setZoom(1)}>{zoom * 100}%</button>
+        <IconButton title="Zoom in" disabled={zoom >= 8} onClick={() => setZoom(zoom * 2)}><ZoomIn /></IconButton>
+      </div>
+      {!clips.length && <div className="arrange-start">
+        <button className="primary" onClick={() => {
+          const edits = arrangeParts(song, 4, patterns.map(uid))
+          if (edits.length) apply(...edits)
+          else notify('Write a pattern before arranging current parts.')
+        }}><ListMusic /> Arrange current parts</button>
+        <span>Start with four bars of each pattern, or use + to place a single clip.</span>
+      </div>}
+      <div className="timeline-scroll">
+        <div className="song-grid" style={{
+          '--width': Math.ceil(bars / stride) * 36 * zoom + 'px', '--zoom': Math.min(32, bars / 16) * zoom,
+          '--unit': percent(bar * stride), '--beat': percent(beat * stride),
+        }} onPointerMove={e => {
+          if (drag.current?.id === e.pointerId) drag.current.move(e)
+        }} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}>
+          <div className="ruler-row">
+            <div className="rail-label">
+              <button title="Edit selection" onClick={() => {
+                if (!selection) setSelection({ start: round(cursor()), end: round(cursor()) + bar })
+                select('range')
+              }}>Range</button>
+              {loop && <button aria-label="Edit loop" title="Edit loop" onClick={() => select('loop')}>Loop</button>}
+            </div>
+            <div className="ruler" ref={ruler}>
+              <div className="sections">
+                {markers.map(m => <button key={m.id} title={m.name} style={{ left: percent(m.tick) }}
+                  onClick={() => { select(m.id); locate(m.tick) }}><Flag />{m.name}</button>)}
+              </div>
+              <div className="bars" title="Click to locate or drag to select" onPointerDown={e => begin(e, 'ruler')}>
+                {Array.from({ length: Math.ceil(bars / stride) }, (_, i) => (
+                  <button key={i} aria-label={'Bar ' + (i * stride + 1)} style={{ left: percent(i * stride * bar) }}
+                    data-tick={i * stride * bar} onClick={e => { if (!e.detail) locate(i * stride * bar) }}>
+                    {i * stride + 1}
+                  </button>
+                ))}
+              </div>
+              {rangeStrip('range', range)}
+              {rangeStrip('loop', cycle)}
+            </div>
+          </div>
+          {tracks.map(track => {
+            const { items, count } = railsFor(shown.filter(c => c.trackId === track.id))
+            const mix = payload => apply({ type: 'mix', targetId: track.id, payload })
+            return <div className="track-row" key={track.id} data-row={track.id}
+              style={{ '--track': track.color, '--rails': count }}>
+              <div className="rail-label">
+                <strong title={track.name}>{title(track)}</strong>
+                <button aria-label={'Mute track ' + track.name} aria-pressed={track.muted}
+                  onClick={() => mix({ muted: !track.muted, solo: false })}>M</button>
+                <button aria-label={'Solo track ' + track.name} aria-pressed={track.solo}
+                  onClick={() => mix({ solo: !track.solo, muted: false })}>S</button>
+                <MenuButton className="icon" title={'Add clip to ' + track.name} menu={<>
+                  <h4>Place at playhead</h4>
+                  {patterns.map(p => <button key={p.id}
+                    onClick={() => insert(newClip(uid(), p.id, track.id, round(cursor()), p.phrase?.length))}>{p.name}</button>)}
+                </>}><Plus /></MenuButton>
+              </div>
+              <div className={'track-lane' + (mixLevel(track, tracks) ? '' : ' quiet')}>
+                {items.map(({ clip, rail }) => {
+                  const pattern = byPattern.get(clip.patternId)
+                  return <button key={clip.id} className={'clip' + (clip.muted ? ' muted' : '')}
+                    title={pattern.name + ' · Double-click to edit source'} aria-pressed={selected === clip.id}
+                    style={{ left: percent(clip.start), width: percent(clip.length), '--rail': rail }}
+                    onPointerDown={e => begin(e, e.target.closest('.resize-edge') ? 'resize' : 'move', clip)}
+                    onClick={e => { select(clip.id); e.currentTarget.focus({ preventScroll: true }) }} onDoubleClick={() => openFile(clip.patternId)}>
+                    {clip.muted ? <VolumeX /> : links.get(clip.patternId) > 1 ? <Link2 /> : <PatternIcon kind={pattern.kind} />}<span>{title(pattern)}</span>
+                    <i className="resize-edge" title="Resize clip" />
+                  </button>
+                })}
+              </div>
+            </div>
+          })}
+          <div className="time-overlay">
+            {range && <div className="range-shade" style={bounds(range)} />}
+            <Playhead position={position} playing={playing && visible} span={span} />
+          </div>
+        </div>
+      </div>
+      <div className="inspector">
+        {current ? <>
+          <div className="clip-tools">
+            <button aria-label="Edit source" title="Edit source" onClick={() => openFile(current.patternId)}>
+              <PatternIcon kind={byPattern.get(current.patternId).kind} /><strong>{title(byPattern.get(current.patternId))}</strong>
+            </button>
+            <IconButton title="Make independent" onClick={() => apply(...makeIndependent(song, current, uid(), uid()))}><Unlink /></IconButton>
+            <div className="spacer" />
+            <button title="Repeat after clip (R)" aria-label="Repeat" onClick={() => duplicate(true)}><Repeat2 /><span>Repeat</span></button>
+            <button title="Duplicate at playhead (D)" aria-label="Duplicate" onClick={() => duplicate()}><Copy /><span>Duplicate</span></button>
+            <button title="Split at playhead (S)" aria-label="Split" onClick={split}><Scissors /><span>Split</span></button>
+            <IconButton title="Mute clip (M)" aria-pressed={current.muted} onClick={() => edit({ muted: !current.muted })}><VolumeX /></IconButton>
+            <IconButton title="Delete clip" onClick={() => apply(remove(current))}><Trash2 /></IconButton>
+          </div>
+          <div className="clip-fields clip-values" key={current.id}>
+            <Position name="Start" label="Bar" tick={current.start} onChange={start => edit({ start })} />
+            <NumberField name="Length in beats" label="Length (beats)" min={0.001} step={0.25} value={beats(current.length)}
+              onChange={v => edit({ length: Math.round(v * beat) })} />
+            <NumberField name="Offset in ticks" label="Offset (ticks)" value={current.offset} onChange={offset => edit({ offset })} />
+            <label>Track<select aria-label="Track" value={current.trackId} onChange={e => edit({ trackId: e.target.value })}>
+              {tracks.map(t => <option key={t.id} value={t.id}>{title(t)}</option>)}
+            </select></label>
+            <label>Clock<select aria-label="Clock" value={current.clock} onChange={e => edit({ clock: e.target.value })}>
+              <option value="local">Local</option><option value="song">Follow song</option>
+            </select></label>
+          </div>
+        </> : marker ? <div className="clip-fields">
+          <button title="Rename section" onClick={() => changeMarker(marker)}><Flag />{marker.name}</button>
+          <Position name="Start" tick={marker.tick}
+            onChange={tick => apply({ type: 'marker', targetId: marker.id, payload: { tick } })} />
+          <IconButton title="Delete section" onClick={() => apply(remove(marker))}><Trash2 /></IconButton>
+        </div> : editingRange ? <div className="clip-fields">
+          <strong>{selected === 'loop' ? 'Loop' : 'Range'}</strong>
+          <Position name="Start" tick={editingRange.start} onChange={start => changeRange({ start })} />
+          <Position name="End" tick={editingRange.end} onChange={end => changeRange({ end })} />
+          <IconButton title="Clear range" onClick={() => selected === 'loop' ? changeLoop(null) : setSelection(null)}><X /></IconButton>
+        </div> : <div className="timeline-hint">Select a clip to edit it · Click the ruler to locate or drag to select a range</div>}
+      </div>
+    </section>
+  )
+}

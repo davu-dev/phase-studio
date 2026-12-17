@@ -1292,3 +1292,69 @@ dialog::backdrop {
   background-position:right 9px center;
   background-size:16px;
 }
+.storage-loading {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--muted);
+}
+.storage-warning {
+  color: var(--gold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.recovery-song {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.recovery-song strong {
+  min-width: 0;
+}
+.version-row {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  padding: 10px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.version-row small {
+  color: var(--muted);
+}
+
+.readout {
+  display: grid;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.readout small,
+.readout button,
+.tempo small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.readout button {
+  background: none;
+  font-family: inherit;
+  padding: 0;
+  justify-content: start;
+}
+.tempo small {
+  display: block;
+  color: var(--gold);
+}
+
+.score-omissions {
+  overflow: auto;
+  max-height: 150px;
+  border-left: 2px solid #ffcb69;
+  padding: 6px 12px;
+  line-height: 1.6;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.dialog-content footer.score-actions {
+  flex-wrap: wrap;
+}

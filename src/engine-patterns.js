@@ -4,6 +4,21 @@ import * as core from '@strudel/core'
 import * as mini from '@strudel/mini'
 import * as tonal from '@strudel/tonal'
 import { transpiler } from '@strudel/transpiler'
+import { patternCode } from './visual/code.js'
+import { resolveVoice, soundKey } from './synthVoices.js'
+
+export function addWindowEvent(events, event) {
+  if (events.length >= 2048) {
+    throw Object.assign(new Error('Too many simultaneous events. Reduce pattern density.'), { fileId: event.fileId })
+  }
+  events.push(event)
+}
+
+function canResume(value, slugs) {
+  const key = soundKey(value.s ?? value.sound)
+  const voice = resolveVoice(value, key, slugs.has(key))
+  return voice && !voice.drum
+}
 
 function fileError(file, cause) {
   const message = cause?.message ?? String(cause)
@@ -31,7 +46,16 @@ async function installScope() {
   }
 }
 
-export async function compilePatterns(files, bpm, logTarget) {
+// Raw text and generated visual expressions share one REPL and source order.
+// Keep the same per-file coordinate system for spans and diagnostics.
+export async function compileSources(patterns, bpm, logTarget, patchSlugs, live, tempoSource) {
+  const files = patterns.map(p => ({ id: p.id, name: p.name, code: patternCode(p) }))
+  if (!live && !files.some(f => f.code.trim())) return null
+  return compilePatterns(files, bpm, logTarget, patchSlugs, tempoSource)
+}
+
+export async function compilePatterns(files, bpm, logTarget, patchSlugs = [], tempoSource) {
+  const slugs = new Set(patchSlugs)
   if (!files.some((file) => file.code.trim())) {
     throw new Error('Add a Strudel pattern to a playing file first.')
   }
@@ -39,19 +63,29 @@ export async function compilePatterns(files, bpm, logTarget) {
   let cursor = 0
   const repl = core.repl({ getTime: () => cursor / repl.scheduler.cps, transpiler })
   repl.setCps(bpm / 240)
-  const layers = []
+  // Both setcpm and setcps call this scheduler method. Observe actual calls
+  // (including expressions that resolve to the current BPM), not source text.
+  let tempoFileId
+  const setCps = repl.scheduler.setCps.bind(repl.scheduler)
+  const layers = new Map()
   for (const file of files) {
     if (!file.code.trim()) continue
     try {
+      repl.scheduler.setCps = (cps) => {
+        if (tempoSource === 'transport') return
+        tempoFileId = file.id
+        setCps(cps)
+      }
       const pattern = await repl.evaluate(file.code, false)
       if (!pattern) throw repl.state.evalError || new Error('Unable to evaluate pattern.')
       const tempo = Number(repl.scheduler.cps)
       if (!Number.isFinite(tempo) || tempo <= 0) throw new Error('Tempo must be positive.')
-      layers.push({ file, pattern })
+      layers.set(file.id, { file, pattern })
     } catch (error) {
       throw fileError(file, error)
     }
   }
+  repl.scheduler.setCps = setCps
   const cps = Number(repl.scheduler.cps)
   core.setTime(() => cursor)
 
@@ -64,46 +98,62 @@ export async function compilePatterns(files, bpm, logTarget) {
     }
   })
 
-  function query(from, to, resume = false) {
+  // Keep one entry point per placement for this compiled generation. Only
+  // prior held gates are reusable. Query new onsets afresh on every wrap.
+  const histories = new WeakMap()
+  function queryPattern(fileId, from, to, resume = false, placement) {
+    const layer = layers.get(fileId)
+    if (!layer || from >= to) return []
+    const { file, pattern } = layer
     cursor = from
     const events = []
-    for (const { file, pattern } of layers) {
-      try {
-        queryError = null
-        const haps = pattern.queryArc(from, to, { _cps: cps, cyclist: 'phase', propagateExceptions: true })
-        if (queryError) throw queryError
-        for (const hap of haps) {
-          // A live update may land halfway through a long chord. Restart its
-          // remaining gate once at the handoff, without re-hitting old drums.
-          const continuing =
-            resume &&
-            hap.whole &&
-            Number(hap.part.begin) === from &&
-            (hap.value?.note != null || hap.value?.freq != null)
-          if (!hap.hasOnset() && !continuing) continue
-          hap.ensureObjectValue()
-          if (hap.value.cps != null && Number(hap.value.cps) !== cps) {
-            throw new Error('Use setcpm or setcps for a single project tempo.')
-          }
-          const onset = Number(hap.whole.begin)
-          const start = Math.max(from, onset)
-          const duration = (Number(hap.duration) - (start - onset)) / cps
-          if (!(duration > 0 && Number.isFinite(duration))) continue
-          if (events.length >= 2048) throw new Error('Too many simultaneous events. Reduce pattern density.')
-          events.push({
-            fileId: file.id,
-            value: hap.value,
-            start: start / cps,
-            duration,
-            locations: hap.context.locations ?? [],
-          })
+    function collect(begin, end) {
+      queryError = null
+      const haps = pattern.queryArc(begin, end, { _cps: cps, cyclist: 'phase', propagateExceptions: true })
+      if (queryError) throw queryError
+      for (const hap of haps) {
+        if (!hap.hasOnset() && !(resume && hap.whole && Number(hap.part.begin) === 0)) continue
+        const held = hap.whole.begin < from
+        hap.ensureObjectValue()
+        if (held && (!resume || !canResume(hap.value, slugs))) continue
+        if (hap.value.cps != null && Number(hap.value.cps) !== cps) {
+          throw new Error('Use setcpm or setcps for a single project tempo.')
         }
-      } catch (error) {
-        throw fileError(file, error)
+        const start = held ? core.Fraction(from) : hap.whole.begin
+        const duration = held ? hap.endClipped.sub(start) : hap.duration
+        if (!(duration > 0 && Number.isFinite(Number(duration)))) continue
+        addWindowEvent(events, { fileId, value: hap.value, start, duration, locations: hap.context.locations ?? [] })
+      }
+    }
+    try {
+      // A .clip or .duration can extend beyond the nominal Strudel span.
+      // Only at a discontinuity, recover still-held onsets in bounded chunks.
+      if (resume && from > 0) {
+        const prior = histories.get(placement)
+        if (prior?.from === from) events.push(...prior.held)
+        else {
+          for (let cycle = 0; cycle < from; cycle += 8) collect(cycle, Math.min(from, cycle + 8))
+          if (placement) histories.set(placement, { from, held: events.slice() })
+        }
+      }
+      collect(from, to)
+      return events.sort((a, b) => a.start - b.start)
+    } catch (error) {
+      throw fileError(file, error)
+    }
+  }
+
+  // The original engine consumes seconds. Keep the worker score in cycles
+  // until its final conversion to absolute song ticks.
+  function query(from, to, resume = false) {
+    const events = []
+    for (const id of layers.keys()) {
+      for (const event of queryPattern(id, from, to, resume)) {
+        addWindowEvent(events, { ...event, start: event.start / cps, duration: event.duration / cps })
       }
     }
     return events.sort((a, b) => a.start - b.start)
   }
 
-  return { bpm: cps * 240, query }
+  return { bpm: cps * 240, tempoFileId, queryPattern, query }
 }

@@ -9,3 +9,9 @@ dist/
 .env.*
 *.phase.json
 *.patch.json
+
+/planning/
+/.superpowers/
+
+playwright-report/
+test-results/

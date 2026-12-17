@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
   Activity,
+  Circle,
   ChevronDown,
   ChevronUp,
   Maximize2,
@@ -11,12 +12,16 @@ import {
   Volume2,
   VolumeX,
   Play,
+  Pause,
   Square,
   AudioLines,
   Timer,
   RotateCw,
+  ListMusic,
+  Infinity as Live,
 } from 'lucide-react'
-import { getAnalyser, getPosition, getActiveEvents } from './engine'
+import { getAnalyser, getTick, getActiveEvents } from './engine'
+import { secondsAt, ticksPerCycle, ticksPerBeat } from './studio/time'
 import { clamp, mixLevel } from './project'
 import { IconButton, Range, Select } from './ui'
 
@@ -137,32 +142,43 @@ function Visualizer({ playing, mode }) {
     </div>
   )
 }
-function Time({ playing, bpm }) {
-  const [pos, set] = useState(0)
+function Time({ playing, bpm, arrange, position, locate }) {
+  const [tick, set] = useState(position)
   useEffect(() => {
-    if (!playing) {
-      set(0)
-      return
-    }
-    const tick = setInterval(() => set(Math.max(0, getPosition())), 40)
-    return () => clearInterval(tick)
+    if (!playing) return
+    const timer = setInterval(() => set(getTick()), 40)
+    return () => clearInterval(timer)
   }, [playing])
-  const two = (t) => String(Math.floor(t)).padStart(2, '0')
+  const cursor = playing ? tick : position
+  const pos = secondsAt(cursor, bpm)
+  const bar = Math.floor(cursor / ticksPerCycle) + 1
+  const beat = Math.floor(cursor % ticksPerCycle / ticksPerBeat) + 1
+  const two = t => String(Math.floor(t)).padStart(2, '0')
   return (
     <div className="time">
-      <span>
-        {two(pos / 60)}:{two(pos % 60)}
-        <span>.{two((pos * 100) % 100)}</span>
-      </span>
+      <div className="readout">
+        <span>
+          {two(pos / 60)}:{two(pos % 60)}
+          <span>.{two((pos * 100) % 100)}</span>
+        </span>
+        {arrange ? (
+          <button title="Locate start of bar" onClick={() => locate((bar - 1) * ticksPerCycle)}>
+            {bar} · {beat}
+          </button>
+        ) : <small title="Bar and beat">{bar} · {beat}</small>}
+      </div>
       <div className="pips" title="Beat in cycle">
-        {[0, 1, 2, 3].map((i) => (
-          <i key={i} className={playing && Math.floor((pos * bpm) / 60) % 4 === i ? 'lit' : ''} />
+        {[1, 2, 3, 4].map(i => (
+          <i key={i} className={playing && beat === i ? 'lit' : ''} />
         ))}
       </div>
     </div>
   )
 }
-export function Transport({ playing, pending, run, halt, bpm, tempo, setTempo, volume, setVolume, dirty }) {
+export function Transport({
+  playing, pending, run, halt, bpm, setTempo, volume, setVolume, dirty,
+  pause, paused, arrange, position, locate, calculated, fixedTempo, switchMode, recording, review, toggleCapture,
+}) {
   const previous = useRef(0.8)
   const [draft, setDraft] = useState(null)
   const commit = () => {
@@ -179,23 +195,30 @@ export function Transport({ playing, pending, run, halt, bpm, tempo, setTempo, v
         disabled={pending}
       >
         {playing ? <RotateCw size={15} /> : <Play fill="currentColor" size={15} />}{' '}
-        {pending ? 'Loading' : playing ? 'Update' : 'Play'}
+        {pending ? 'Loading' : playing ? 'Update' : paused ? 'Resume' : 'Play'}
         <kbd>⌘ ↵</kbd>
         {playing && dirty && <i className="dirty" />}
       </button>
+      {arrange && playing && (
+        <IconButton title="Pause" className="stop" onClick={pause}>
+          <Pause size={13} fill="currentColor" />
+        </IconButton>
+      )}
       <IconButton title="Stop (⌘ .)" className="stop" onClick={halt}>
         <Square size={13} fill="currentColor" />
       </IconButton>
       <b className="divide" />
-      <label className="tempo" title="Tempo in beats per minute. Code tempo commands take priority.">
+      <label className="tempo" title={fixedTempo ? 'Take tempo follows this control. Code tempo commands are ignored.' :
+        'Tempo in beats per minute. Code tempo commands take priority.'}>
         <Timer size={17} />
         <input
           type="number"
           min="30"
           max="320"
           aria-label="Tempo"
+          disabled={recording}
           onFocus={(e) => e.target.select()}
-          value={draft ?? (playing ? +bpm.toFixed(2) : tempo)}
+          value={draft ?? +bpm.toFixed(2)}
           onBlur={commit}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -206,11 +229,27 @@ export function Transport({ playing, pending, run, halt, bpm, tempo, setTempo, v
             }
           }}
         />
-        <span>BPM</span>
+        <span>BPM{fixedTempo && <small>Take</small>}{calculated && <small title="Calculated in code">Calculated</small>}</span>
       </label>
       <b className="divide" />
-      <Time playing={playing} bpm={bpm} />
+      <Time playing={playing} bpm={bpm} arrange={arrange} position={position} locate={locate} />
       <div className="spacer" />
+      <div className="switcher playback-mode">
+        <button className={arrange ? '' : 'active'} aria-pressed={!arrange}
+          title="Live · Play all patterns" onClick={() => switchMode('live')}><Live />Live</button>
+        <button className={arrange ? 'active' : ''} aria-pressed={arrange}
+          title="Arrange · Open timeline and play placed clips" onClick={() => switchMode('arrange')}>
+          <ListMusic />Arrange
+        </button>
+        {review ? <button className="capture-live" onClick={toggleCapture}>Review take</button> :
+          !arrange && <button className="capture-live" aria-pressed={recording}
+          aria-label={recording ? 'Finish capture' : 'Capture performance'}
+          disabled={pending && !recording} onClick={toggleCapture}
+          title={recording ? 'Finish capture and review take' : 'Capture Live pattern and mix changes · No microphone'}>
+          {recording ? <Square fill="currentColor" /> : <Circle fill="currentColor" />}
+          {recording ? 'Finish' : 'Capture'}
+        </button>}
+      </div>
       <div className="monitor">
         <IconButton
           title={volume ? 'Mute output' : 'Unmute output'}
@@ -240,7 +279,7 @@ function Mixer({ files, onMix, playing }) {
       for (const el of container.current.querySelectorAll('[data-track]')) {
         el.classList.toggle(
           'lit',
-          events.some((event) => event.fileId === el.dataset.track),
+          events.some((event) => event.trackId === el.dataset.track),
         )
       }
     }, 50)
@@ -281,6 +320,7 @@ export default function Bottom({
   logs,
   clear,
   files,
+  tracks,
   onMix,
   playing,
   expanded,
@@ -350,7 +390,7 @@ export default function Bottom({
         </IconButton>
       </header>
       {panel === 'Visualizer' && <Visualizer mode={mode} playing={playing} />}
-      {panel === 'Mixer' && <Mixer files={files} onMix={onMix} playing={playing} />}
+      {panel === 'Mixer' && <Mixer files={tracks} onMix={onMix} playing={playing} />}
       {panel === 'Console' && (
         <div className="log-list" ref={logList}>
           {logs.length === 0 && <p>No messages</p>}

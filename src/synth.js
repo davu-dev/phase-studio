@@ -1,6 +1,8 @@
 import { factoryPatches, clamp, number, periodicWave, validatePatch } from './synthPatches.js'
 import { drumNames, drumBuffer, randomSequence } from './synthDrums.js'
+import { colors, resolveVoice, soundKey, eventGain, eventSpeed } from './synthVoices.js'
 import { liveContext, recoverAudio, releaseAudio } from './liveAudio.js'
+export { supportsSound } from './synthVoices.js'
 export {
   factoryPatches,
   newPatch,
@@ -105,42 +107,7 @@ const sounds = {
     delay: 0,
   },
 }
-const aliases = {
-  gm_piano: 'piano',
-  gm_acoustic_grand_piano: 'piano',
-  gm_epiano1: 'electricpiano',
-  gm_epiano2: 'electricpiano',
-  gm_electric_piano_1: 'electricpiano',
-  gm_electric_piano_2: 'electricpiano',
-  gm_music_box: 'bell',
-  gm_drawbar_organ: 'organ',
-  gm_violin: 'strings',
-  gm_string_ensemble_1: 'strings',
-  gm_pad_warm: 'pad',
-  gm_flute: 'flute',
-  gm_synth_bass_1: 'bass',
-  gm_acoustic_bass: 'bass',
-  gm_electric_bass_finger: 'bass',
-  gm_lead_2_sawtooth: 'saw',
-  gm_lead_1_square: 'square',
-}
-const colors = ['noise', 'white', 'pink', 'brown']
 export const builtInSounds = [...Object.keys(drumNames), ...Object.keys(sounds), ...colors]
-const soundKey = (name) =>
-  String(name || '')
-    .toLowerCase()
-    .split(':')[0]
-export function supportsSound(name, patches = []) {
-  const key = soundKey(name)
-  return (
-    !key ||
-    key === '~' ||
-    key === 'silence' ||
-    builtInSounds.includes(key) ||
-    Object.hasOwn(aliases, key) ||
-    patches.some((patch) => patch.slug === key)
-  )
-}
 
 function midi(value) {
   if (typeof value === 'string') {
@@ -335,7 +302,7 @@ export function createSynth(ctx, destination, patches = []) {
   const voices = new Set()
   let stopped = false
 
-  function trigger(event, time, duration, cps = 1, preview) {
+  function trigger(event, time, duration, cps = 1, preview, gateLimit = Infinity) {
     if (stopped) return
     const e = event && typeof event === 'object' ? event : { s: event }
     const start = Math.max(0, time)
@@ -343,23 +310,15 @@ export function createSynth(ctx, destination, patches = []) {
     const name = String(e.s ?? e.sound ?? '')
     const key = soundKey(name)
     const custom = preview || bySlug.get(key)
-    if ((!custom && key === 'silence') || key === '~' || Number(e.speed) === 0) return
-    const alias = Object.hasOwn(aliases, key) ? aliases[key] : key
-    const instrument = Object.hasOwn(sounds, alias) ? sounds[alias] : null
-    const noise = !custom && colors.includes(key)
-    let drum = !custom && Object.hasOwn(drumNames, key) && drumNames[key]
-    if (!drum && !custom && !instrument && !noise && key && e.note == null && e.freq == null) drum = 'click'
-    let patch = custom || instrument || triangle
+    const voice = resolveVoice(e, key, custom)
+    if (!voice) return
+    const { drum, noise, instrument } = voice
+    let patch = custom || sounds[instrument] || triangle
 
-    const [, variant, gainSuffix] = name.split(':')
-    const speed = Math.abs(number(e.speed, 1, -16, 16))
+    const [, variant] = name.split(':')
+    const speed = eventSpeed(e)
     const frequency = number(e.freq, 440 * 2 ** ((midi(e.note ?? e.n) - 69) / 12), 1, 22000) * speed
-    const velocity =
-      number(e.velocity, 1, 0, 2) *
-      number(e.gain ?? gainSuffix, 1, 0, 4) *
-      number(e.amp, 1, 0, 4) *
-      number(e.postgain, 1, 0, 4) *
-      number(e.distortvol, 1, 0, 4)
+    const velocity = eventGain(e)
     if (!velocity && !held) return
     const adsr = {
       attack: number(e.attack, drum ? 0.001 : patch.attack, 0, 16),
@@ -388,6 +347,7 @@ export function createSynth(ctx, destination, patches = []) {
       hit.playbackRate.value = Math.max(0.05, speed)
       const naturalLength = hit.buffer.duration / hit.playbackRate.value
       length = e.clip != null || e.duration != null ? Math.min(length, naturalLength) : naturalLength
+      length = Math.min(length, gateLimit)
       signal = hit
     } else if (noise) {
       const source = createSource(ctx.createBufferSource())
@@ -575,7 +535,7 @@ export function createSynth(ctx, destination, patches = []) {
     for (const source of sources) source.start(start)
     if (!held) {
       stopSources(start + length + adsr.release + 0.004)
-      return
+      return true
     }
     updates.push((p) => {
       level.gain.setTargetAtTime(0.41 * velocity * p.volume, ctx.currentTime, 0.01)
@@ -651,7 +611,17 @@ export function setPreviewVolume(volume) {
 }
 
 export function previewNote(rawPatch, note, velocity = 0.8) {
-  const patch = validatePatch(rawPatch)
+  return audition({ note, velocity }, validatePatch(rawPatch))
+}
+
+export function previewEvent({ midi: note, velocity = 0.8, sound }, patches) {
+  const custom = patches.find(p => p.slug === sound)
+  const voice = resolveVoice({ note }, sound, custom)
+  if (!voice) return () => {}
+  return audition({ note, velocity, s: sound }, custom ?? sounds[voice.instrument])
+}
+
+function audition(event, patch) {
   const live = liveContext('preview')
   if (previewContext !== live) {
     previewContext = live
@@ -668,7 +638,12 @@ export function previewNote(rawPatch, note, velocity = 0.8) {
   }
   recoverAudio()
   previewSynth ??= createSynth(previewContext, previewCompressor)
-  const voice = previewSynth.trigger({ note, velocity }, previewContext.currentTime, Infinity, 0.5, patch)
+  const voice = previewSynth.trigger(event, previewContext.currentTime, 0.25, 0.5, patch)
+  if (!patch) {
+    // Percussion and noise use the same one-shot path as the transport.
+    if (!heldKeys.size) releaseAudio('preview', 2000)
+    return () => {}
+  }
   heldKeys.add(voice)
   return () => {
     if (heldKeys.delete(voice)) voice.release()
