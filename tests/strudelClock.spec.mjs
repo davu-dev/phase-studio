@@ -307,3 +307,64 @@ test('a saved dense phrase replays and exports without resetting mix', async ({ 
   expect(result[1]).toBeGreaterThan(50)
   expect(result[2]).toBeLessThan(5)
 })
+
+test('pause inside a queued handoff resumes the accepted tempo at the committed boundary', async ({ page }) => {
+  await setup(page, 'setcps(.5); note("a3").slow(4)')
+  const result = await page.evaluate(async () => {
+    await engine.playSong(song)
+    await new Promise((r) => setTimeout(r, 310))
+    const next = structuredClone(song)
+    next.patterns[0].source = 'setcps(1); note("d4").slow(4)'
+    await engine.playSong(next)
+    const checkpoint = engine.pauseCheckpoint()
+    const from = engine.getTick()
+    engine.stop()
+    await engine.playSong(next, { checkpoint, from, resume: true })
+    const entry = engine.getPosition()
+    await new Promise((r) => setTimeout(r, 790))
+    const rate = engine.getLiveBpm()
+    engine.stop()
+    return { pausedRate: checkpoint.bpm, pausedAt: checkpoint.seconds, entry, rate }
+  })
+  expect(result.pausedRate).toBe(120)
+  expect(result.entry).toBeCloseTo(result.pausedAt, 2)
+  expect(result.rate).toBe(240)
+})
+
+test('a deleted layer cannot reappear on pause or backward seek', async ({ page }) => {
+  await setup(page, 'keep: note("a3").slow(4)')
+  const result = await page.evaluate(async () => {
+    const first = structuredClone(song)
+    first.tracks.push({ ...first.tracks[0], id: 'removed' })
+    first.patterns.push({
+      ...first.patterns[0],
+      id: 'deleted',
+      name: 'removed.strudel',
+      homeTrackId: 'removed',
+      source: 'gone: note("d4").slow(4)',
+    })
+    await engine.playSong(first)
+    await new Promise((r) => setTimeout(r, 340))
+    const earlier = structuredClone({ checkpoint: engine.pauseCheckpoint(), from: engine.getTick(), resume: true })
+    await engine.playSong(song)
+    await new Promise((r) => setTimeout(r, 450))
+    const checkpoint = engine.pauseCheckpoint()
+    const from = engine.getTick()
+    engine.stop()
+    const notes = async () => {
+      await new Promise((r) => setTimeout(r, 200))
+      return engine.getActiveEvents().map((e) => e.value.note)
+    }
+    await engine.playSong(song, { checkpoint, from, resume: true })
+    const after = await notes()
+    await engine.seek(192)
+    const before = await notes()
+    engine.stop()
+    // A layer can also disappear in the editor before the player pauses.
+    await engine.playSong({ ...song, tracks: first.tracks }, earlier)
+    const edited = await notes()
+    engine.stop()
+    return { after, before, edited }
+  })
+  expect(result).toEqual({ after: ['a3'], before: ['a3'], edited: ['a3'] })
+})

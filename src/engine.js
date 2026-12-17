@@ -434,7 +434,9 @@ export function pauseCheckpoint() {
   const session = displaySession()
   if (!session?.plan.dynamic) return
   const seconds = session.plan.offset+elapsed(session)
-  return checkpointAt(session,seconds) ?? {seconds,bpm:getLiveBpm()}
+  // Position follows the audible graph. A queued replacement already
+  // owns the tempo map through the end of the committed lookahead.
+  return checkpointAt(current,seconds) ?? {seconds,bpm:getLiveBpm()}
 }
 
 export function getPosition() {
@@ -807,6 +809,14 @@ async function start(song, options, levels) {
     // once with a wider lead, keeping the previous performance on failure.
     const sync = dynamic && options.sync ? await joinClock(control.signal) : null
     control.signal.throwIfAborted()
+    const routes = dynamic && new Map(song.patterns.map(p => [p.id, p.homeTrackId]))
+    const canReplay = e => routes.get(e.fileId) === e.trackId
+    let checkpoint = dynamic && !previous?.plan.dynamic && !sync ? options.checkpoint : undefined
+    if (checkpoint?.history) {
+      // An editor deletion can precede Pause without a live handoff.
+      const { history } = checkpoint
+      checkpoint = { ...checkpoint, history:{ ...history, events:history.events.filter(canReplay) } }
+    }
     const inputs = {...(previous?.inputs ?? options.checkpoint?.inputs)}
     async function prepareClock() {
       let replacement, time, rate=bpm
@@ -833,7 +843,7 @@ async function start(song, options, levels) {
       }
       const plan = await performancePlan(program,rate,{
         from:replacement ? 0 : options.from, replacement, inputs, synced:!!sync,
-        checkpoint:replacement || sync ? undefined : options.checkpoint,
+        checkpoint,
       })
       const events = await plan.next(.2)
       await media.preload(events)
@@ -873,7 +883,17 @@ async function start(song, options, levels) {
       throw Error('Update took too long. The previous performance is still playing.')
     advanceTrace()
     samples.commit()
+    let history = checkpoint?.history
     if (dynamic && previous?.plan.dynamic) {
+      // The retiring mixer can finish its voices, but replay and capture
+      // must never send a removed file or track to its replacement.
+      history = previous.history
+      const removed = [...previous.routes].some(([id, trackId]) => routes.get(id) !== trackId)
+      if (history && (removed || history.end > plan.offset+1e-9)) {
+        const retained = history.events.filter(e => e.seconds < plan.offset && canReplay(e))
+        history = { ...history, events:retained, end:plan.offset }
+      }
+
       // The old graph owns every onset up to lastEnd. Let held voices finish
       // there, while only the new graph can issue a subsequent onset.
       clearInterval(previous.timer)
@@ -884,23 +904,14 @@ async function start(song, options, levels) {
         if (!e.played) continue
         const start = e.start+previous.origin-origin
         previous.endTime = Math.max(previous.endTime, origin+start+activeDuration(e)+2)
-        if (start+activeDuration(e)>0) events.push({...e,start,hook:false,carried:true})
+        if (start+activeDuration(e)>0 && canReplay(e)) events.push({...e,start,hook:false,carried:true})
       }
       tails.add(previous)
     } else retire(current, origin)
     const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
     const session = {
       control, detach, program, graph, media, origin, plan, until, step, events, prepared, hasPacks, sampleMap,
-      song, options, levels, trace, tracks, inputs, inputHistory:[],sync,
-    }
-    if (dynamic) {
-      if (previous?.history) {
-        session.history=previous.history
-        if (session.history.end>plan.offset+1e-9) {
-          session.history.events=session.history.events.filter(e=>e.seconds<plan.offset)
-          session.history.end=plan.offset
-        }
-      } else if (!sync) session.history=options.checkpoint?.history
+      song, options, levels, trace, tracks, inputs, inputHistory:[],sync, routes, history,
     }
     transitions.push(session)
     current = session
