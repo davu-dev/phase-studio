@@ -236,11 +236,13 @@ test('reconnecting folder slots is atomic on layout mismatch, cancellation and g
   replacement[44] ^= 1
   const changed = [files[0],file('b.wav',replacement)]
   const connect = (selected,signal=new AbortController().signal)=>host.reconnectFolder(song,folder.id,selected,signal)
+  let playing
   const readSecond = async()=>{
     const run = host.begin(song)
     await run.setup()
     const second = await run.resolveSample('kit','',1)
     run.commit()
+    playing = run
     return second.digest
   }
   await assert.rejects(connect(files.slice(0,1)),/folder changed/i)
@@ -253,5 +255,10 @@ test('reconnecting folder slots is atomic on layout mismatch, cancellation and g
   await assert.rejects(pending,/playback changed/i)
   assert.equal(await readSecond(),await sha256(wav))
   await connect(changed)
+  // The previous transport can still schedule an already decoded hit.
+  // Its late lookup must never publish that file for the new folder.
+  await playing.resolveSample('kit','',1)
+  assert.equal(host.snapshot().sampleLocks.hits.some(hit=>hit.index===1),false)
+  assert.throws(()=>playing.commit(),/folder changed/i)
   assert.equal(await readSecond(),await sha256(replacement))
 })

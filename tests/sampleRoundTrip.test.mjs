@@ -478,6 +478,8 @@ test('literal pure events and uncertain pitch or selector transforms cannot hide
     ['note("a3").transpose(12).s("keys")',/cannot verify/],
     ['note("a3").s("keys").transpose(12)',/cannot verify/],
     ['const x=note("a3").s("keys"); x.transpose(12)',/cannot verify/],
+    ['const x=note("a3").s("keys"); transpose(12,x)',/cannot verify/],
+    ["const x=s('bd:0').bank('kit'); n(1,x)",/cannot verify/],
     ["const x=s('bd').bank('kit'); x.gain(.5).n(1)",/cannot verify/],
     ["s('bd:0').bank('kit').withValue(v=>({...v,n:1}))",/cannot verify/],
     ["pure({s:'bd',n:1,bank:'kit'})",/kit_bd:1/],

@@ -85,7 +85,8 @@ export function sampleFolder(files, id = crypto.randomUUID()) {
 // loaded assets and decoded buffers. Keep only successful snapshots after Stop.
 export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = decodeAudio, progress } = {}) {
   const grants = new Set(), speechGrants = new Set(), files = new Map()
-  let active, projectId, serial = 0
+  const reconnectedAt = new Map()
+  let active, projectId, serial = 0, lastReconnect = 0
   function begin(song, { signal = new AbortController().signal, readAsset, refresh = false } = {}) {
     signal.throwIfAborted()
     if (projectId && projectId !== song.id) throw Error('Sample host belongs to a different project.')
@@ -286,7 +287,9 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       if (!loaded.has(hit.url)) loaded.set(hit.url,load(hit.url))
       Object.assign(hit, await loaded.get(hit.url), rights.get(hit.url))
       signal.throwIfAborted()
-      hits.set(choiceKey(hit),hit)
+      // An older transport may finish scheduling its decoded file, but
+      // cannot put that choice back into the reconnected folder's cache.
+      if ((reconnectedAt.get(hit.sourceId) ?? 0) < generation) hits.set(choiceKey(hit),hit)
       if (hits.size > 4096) throw Error('Too many sample choices. Split this performance.')
       return hit
     }
@@ -328,6 +331,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
     stage.snapshot = snapshot
     function commit() {
       signal.throwIfAborted()
+      if (generation < lastReconnect) throw Error('Sample folder changed. Retry with the reconnected folder.')
       if (!active || active.generation <= generation) {
         if (!refresh && active) for (const [key,hit] of active.hits) {
           if (!hits.has(key) && !requiredURLs.has(hit.url) && matchSelection(registry,hit) && active.bytes.has(hit.digest)) {
@@ -381,6 +385,8 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
     signal.throwIfAborted()
     if (generation!==serial) throw Error('Playback changed. Reconnect the folder again.')
     projectId = song.id
+    lastReconnect = ++serial
+    reconnectedAt.set(sourceId,lastReconnect)
     // An unpinned slot may now contain a different file. The next
     // playback must read that file instead of reusing an old hit.
     for (const [key,hit] of active?.hits ?? [])

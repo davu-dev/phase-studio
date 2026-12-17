@@ -182,11 +182,11 @@ export function sampleReferences(source, locks, registry) {
       uncertain = true
     }
   },leave(ref) {
-    // A transform may be applied later to a variable holding a pattern.
-    // Without its receiver's chain we cannot resolve a new selector.
+    // A variable can feed either x.transpose(12) or transpose(12, x).
+    // Uninspected calls have no selector chain to check against the pins.
     if (ref.name!=='CallExpression' || budget<0 || inspected.has(ref.to)) return
-    const call = ref.node
-    if (call.firstChild?.name==='MemberExpression' && !preservesSelection.has(name(call))) uncertain = true
+    const key = name(ref.node)
+    if (!preservesSelection.has(key) && !['samples','setcpm','setcps'].includes(key)) uncertain = true
   }})
   return {values,uncertain}
 }
