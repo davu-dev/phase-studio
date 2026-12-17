@@ -123,7 +123,7 @@ function pruneResumedSamples(events) {
   let start
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i]
-    if (!event.elapsed || !('samplePlan' in event)) continue
+    if (!event.elapsed || !event.canChoke) continue
     const group = event.value.cut ?? event.value.scut
     if (group == null) continue
     if (event.start !== start) {
@@ -549,19 +549,22 @@ function rebasePrepared(queue, original, plan, media, patches) {
         return true
       }
       const age = -event.start
-      if (age >= event.gateLimit) return false
+      if (age >= event.gateLimit && !event.canChoke) return false
       if (event.sourceFrame == null) {
         const value = event.value
         const key = soundKey(value.s ?? value.sound)
         const instrument = media.instruments.get(key)
         const voice = resolveVoice(value, key, instrument ?? event.sample ?? patchSlugs.has(key))
         if (!voice || voice.drum) return false
-        if (!event.samplePlan && age >= event.duration) return false
+        if (!event.canChoke && !event.samplePlan && age >= event.duration) return false
       }
       const duration = Math.max(0, event.duration - age)
       const resumed = { ...event, start: 0, tick, duration, durationTicks: ticksAt(duration, plan.bpm),
         elapsed: (event.elapsed ?? 0) + age, gateLimit: event.gateLimit - age }
-      if (event.samplePlan) {
+      if (age >= event.gateLimit) {
+        resumed.samplePlan = undefined
+        resumed.chokeOnly = true
+      } else if (event.samplePlan) {
         resumed.sampleGate = event.samplePlan.gate
         resumed.samplePlan = media.plan(resumed)
       }

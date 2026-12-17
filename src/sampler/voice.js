@@ -80,7 +80,8 @@ function groupOutput(ctx, groups, source, input, start, plan) {
     const end = Math.max(start, at + .01)
     output.gain.setValueAtTime(Math.max(0, Math.min(1, (end - start) / .01)), Math.max(at, start))
     output.gain.linearRampToValueAtTime(0, end)
-    source.stop(Math.min(end, start + remaining))
+    plan.remaining = Math.min(remaining, end - start)
+    source.stop(start + plan.remaining)
   }
   voices.fades.add(choke)
   source.addEventListener('ended', () => {

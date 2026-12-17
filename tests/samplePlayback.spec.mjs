@@ -236,3 +236,50 @@ test('an Arrange loop re-enters the held source at the loop start on every pass'
   },song(setup+'s("bd/2").loop(1).cut(0)'))
   expect(result.readings.map(data=>frequency(data,result.rate,0,data.length/result.rate))).toEqual([220,220,220])
 })
+
+test('skipped hits leave the same audible tail on a seek as during uninterrupted playback', async ({page})=>{
+  for (const control of ['gain("1 0 1 1")','begin("0 1.5 0 0")','speed("1 0 1 1")']) {
+    const source = 's("x x ~ ~").cut(0).'+control
+    const whole = await render(page,source)
+    const resumed = await render(page,source,120,{start:1440,end:1920})
+    expect([whole.hz(.79),resumed.hz(.04)],control).toEqual([220,220])
+  }
+})
+
+test('a completed placement on a second track retains its choke on seek without loading unrelated hits', async ({page})=>{
+  const requests = []
+  page.on('request',r=>{ if (r.url().startsWith('https://markers.test/')) requests.push(r.url()) })
+  const result = await page.evaluate(async song=>{
+    const {decodeWav} = await import('/src/platform/media.js')
+    const options = {sampleHost:window.sampleHost}
+    const clip = (id,trackId,start,length) => ({id,patternId:'p',trackId,start,length,offset:0})
+    song.mode = 'arrange'
+    song.tracks.push({id:'other',volume:1})
+    song.clips = [clip('A','bus',0,3840),clip('B','other',960,240)]
+    const full = await window.engine.renderSong(song,options)
+    const data = decodeWav(new Uint8Array(await full.arrayBuffer())).channelData[0]
+    song.patterns.push({...song.patterns[0],id:'unused',source:'s("keys").cut(1)'})
+    song.clips.push({...clip('C','other',1000,200),patternId:'unused'})
+    let failure
+    try {
+      await window.engine.renderSong(song,{...options,range:{start:1440,end:1920}})
+    } catch(e) { failure=e.message }
+    return {audible:data.slice(5000,10000).some(v=>Math.abs(v)>.1),silent:data.slice(33075).every(v=>!v),failure}
+  },song(setup+'s("x").cut(0)'))
+  expect(result).toEqual({audible:true,silent:true,failure:expect.stringMatching(/Silent mix/)})
+  expect(requests).toEqual(['https://markers.test/one.wav'])
+})
+
+test('live active events retire at the audible end of the cut fade', async ({page})=>{
+  const result = await page.evaluate(async song=>{
+    const {playSong,getTick,getAnalyser,getActiveEvents,stop} = window.engine
+    try {
+      await playSong(song,{sampleHost:window.sampleHost})
+      while(getTick()<2500) await new Promise(resolve=>setTimeout(resolve,10))
+      const node = getAnalyser(), values = new Float32Array(node.fftSize)
+      node.getFloatTimeDomainData(values)
+      return {ticks:getActiveEvents().map(e=>e.tick), audible:values.some(x=>Math.abs(x)>.005)}
+    } finally {stop()}
+  },song(setup+'s("x*4").cut(0).speed(.25)'))
+  expect(result).toEqual({ticks:[1920],audible:true})
+})

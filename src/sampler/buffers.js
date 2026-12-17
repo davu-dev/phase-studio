@@ -1,6 +1,6 @@
 import { modeledKit } from '../synthDrums.js'
 import { decodeWav, verifyWav } from '../platform/media.js'
-import { soundKey, supportsSound } from '../synthVoices.js'
+import { eventGain, soundKey, supportsSound } from '../synthVoices.js'
 import { preparePlayback } from './voice.js'
 import { planSample } from '../strudel/samplePlayback.js'
 import { sampleSounds } from './instrument.js'
@@ -58,12 +58,17 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
     return buffers.get(id)
   }
   samples?.attach(ctx, reserve)
-  function plan(event) {
+  function plan(event, atEntry = false) {
     const sample = event.sample ?? instruments.get(soundKey(event.value.s ?? event.value.sound))
     const buffer = (event.sample ? samples.buffers : buffers).get(sample.assetId)
     if (!buffer) return
-    const playback = planSample(event, instruments, { sampleRate:buffer.sampleRate })
-    if (playback) preparePlayback(ctx, buffer, sample, playback, reserve)
+    const clock = { sampleRate:buffer.sampleRate }
+    if (atEntry) {
+      clock.elapsed = event.entryElapsed ?? 0
+      clock.gateLimit = Infinity
+    }
+    const playback = planSample(event, instruments, clock)
+    if (playback && !atEntry) preparePlayback(ctx, buffer, sample, playback, reserve)
     return playback
   }
   async function preload(events) {
@@ -96,7 +101,14 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
           await load(p.assetId)
           signal.throwIfAborted()
         }
-        event.samplePlan = plan(event)
+        const audible = eventGain(value, event.sample ? .8 : 1) > 0
+        event.samplePlan = audible && !event.chokeOnly ? plan(event) : undefined
+        if (audible && (value.cut ?? value.scut) != null) {
+          // A skipped onset cannot choke another voice. For a completed
+          // hit check its original gate and source position without
+          // allocating another edited or reversed buffer.
+          event.canChoke = !!event.samplePlan || !!(event.elapsed && plan(event, true))
+        }
       } catch (cause) {
         signal.throwIfAborted()
         const name = value.bank ? value.bank + '_' + selector : selector
