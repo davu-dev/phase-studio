@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { digest, frequency, lock, markers, reference, song } from './compat/sampleFixtures.mjs'
+import { record } from './compat/probe.mjs'
 import { decodeWav } from '../src/platform/media.js'
 
 const setup = "samples({bd:'https://markers.test/one.wav', RolandTR909_bd:['a.wav','b.wav','c.wav','four.wav'], x:'one.wav', breaks165:'one.wav', keys:{a3:'a.wav',a4:'b.wav'}},'https://markers.test/')\n"
@@ -94,7 +95,7 @@ test('live analyser hears each reversed marker and the trace keeps the played in
   expect(result.trace.events[0].sample).toMatchObject({selector:'bd',index:0,assetId:lock.markerSha256})
 })
 
-test('all 34 deployed sampler cases match measured levels and crossings at two tempos', async ({page})=>{
+test('all 34 deployed sampler cases match measured levels and crossings at two tempos', async ({page,browser})=>{
   const actual = await page.evaluate(async cases=>{
     const {sampleVoice} = await import('/src/sampler/voice.js')
     const n = 44100
@@ -124,6 +125,11 @@ test('all 34 deployed sampler cases match measured levels and crossings at two t
     if (Math.abs(level-levels[j])>5 || Math.abs(crossings-zeroCrossings[j])>1)
       differences.push([name,cps,j,level,levels[j],crossings,zeroCrossings[j]])
   }))
+  for (const [i,{name,cps}] of reference.cases.entries()) {
+    const levels = actual[i].map(([level])=>level)
+    const crossings = actual[i].map(([,count])=>count)
+    await record(test.info(),browser,'marker:'+name+'@'+cps,{levels,crossings},{rate:44100})
+  }
   expect(differences).toEqual([])
 })
 

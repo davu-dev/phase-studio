@@ -1,0 +1,581 @@
+{
+  "families": {
+    "D1": {
+      "feature": "Local samples and regions",
+      "task": 13,
+      "fixture": "220 Hz A3 and 48 kHz impulse",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "220/440 Hz and impulse within one frame",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "local WAV",
+        "pads",
+        "tuning",
+        "Live",
+        "Arrange",
+        "split seek undo restore"
+      ]
+    },
+    "D2": {
+      "feature": "Banks and manifests",
+      "task": 13,
+      "fixture": "s(\"bd:2\").bank(\"RolandTR909\")",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "same hash and index before and after pin, no late playback",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "defaults",
+        "maps",
+        "arrays",
+        "base paths",
+        "strudel.json",
+        "GitHub",
+        "local folder",
+        "sampler server",
+        "redirect",
+        "invalid",
+        "deny",
+        "offline miss",
+        "cancel",
+        "switch during fetch"
+      ]
+    },
+    "D3": {
+      "feature": "Selectors",
+      "task": 14,
+      "fixture": "s(\"bd*4\").bank(\"RolandTR909\")",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "exact asset, wrapped variant and root",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "named",
+        "numeric",
+        "colon",
+        "multisample tie",
+        "negative wrap"
+      ]
+    },
+    "D4": {
+      "feature": "Sample windows",
+      "task": 14,
+      "fixture": "four tone marker at 30 and 45 CPM",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "order exact, peak error <= .005 and crossings <= 1 per measured window",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "reverse",
+        "zero",
+        "outside",
+        "loop points",
+        "choke group",
+        "gate",
+        "wrap",
+        "envelope"
+      ]
+    },
+    "D5": {
+      "feature": "Transforms",
+      "task": 14,
+      "fixture": "s(\"breaks165\").chop(4)",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "165,220,330,440 Hz in order on marker, one frame onset error",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "nested",
+        "fit",
+        "scrub",
+        "slice",
+        "striate",
+        "loopAt",
+        "splice"
+      ]
+    },
+    "D6": {
+      "feature": "Provided speech",
+      "task": 15,
+      "fixture": "shabda/speech/fr-FR/m:magnifique",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "speech",
+      "expected": "same requested and spoken phrase and voice, missing dependency reported",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "Shabda",
+        "speech",
+        "replay",
+        "offline miss",
+        "restricted export"
+      ],
+      "device": "speech"
+    },
+    "D7": {
+      "feature": "Sample restore",
+      "task": 15,
+      "fixture": "banked reversed marker in bundle",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "same digest, variant, region and pitch with no unapproved network",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "Code",
+        "Drums",
+        "Piano Roll",
+        "Arrange",
+        "WAV",
+        "MP3",
+        "bundle",
+        "relink"
+      ]
+    },
+    "E1": {
+      "feature": "Language and patterns",
+      "task": 17,
+      "fixture": "note(\"c3 [g3 a3] ~\").s(\"sine\")",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "exact ordered whole and partial arcs, values, spans, errors",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "JS declarations",
+        "mini nesting",
+        "polyphony",
+        "silence",
+        "signals",
+        "randomness",
+        "tonal progression",
+        "chords",
+        "voicings",
+        "user functions",
+        "register",
+        "overload",
+        "syntax error"
+      ]
+    },
+    "E2": {
+      "feature": "Notation and libraries",
+      "task": 17,
+      "fixture": "n(\"0 3 7\").scale(\"a:minor\")",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "exact transformed event values, separate audible pitch comparison",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "Mondo",
+        "Tidal",
+        "EDO",
+        "xen",
+        "stepwise",
+        "shared definitions",
+        "registration",
+        "library loading"
+      ]
+    },
+    "E3": {
+      "feature": "Clock and layers",
+      "task": 18,
+      "fixture": "setcps(.5)\nlead: note(\"c3/2\")\n$: cps(\"<.5 1>\")",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "cycle 2 at 3s, callbacks once, no surviving output",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "named",
+        "numbered",
+        "dollar",
+        "mute",
+        "solo",
+        "each",
+        "all",
+        "hush",
+        "tempo",
+        "hold during edit",
+        "broken edit",
+        "Stop",
+        "partial seek",
+        "sync tabs",
+        "hooks"
+      ]
+    },
+    "E4": {
+      "feature": "Sources",
+      "task": 19,
+      "fixture": "note(\"c3 eb3\").s(\"sawtooth\") at 44100 and 48000 Hz",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "nonzero PCM, exact length, pitch and spectral bands versus dry control",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "oscillators",
+        "noise",
+        "additive",
+        "FM",
+        "wavetables",
+        "ZZFX",
+        "live and bounce",
+        "microtonal pitch"
+      ]
+    },
+    "extensions": {
+      "feature": "Sound extensions",
+      "task": 21,
+      "fixture": "note(\"c4\").s(\"gm_trumpet\") and triangle control",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "nonzero PCM, different spectra, same attack and release as reference",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "GM",
+        "SoundFont",
+        "Dough",
+        "Kabelsalat",
+        "custom source",
+        "custom effect"
+      ]
+    },
+    "E5": {
+      "feature": "Effects",
+      "task": 20,
+      "fixture": "note(\"c3 eb3\").s(\"sawtooth\") at 44100 and 48000 Hz, dry/wet/chain",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "nonzero wet PCM, effect delta, same envelope, channel levels, spectrum and tail",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "crush(3)",
+        "vowel(\"a\")",
+        "phaser(2)",
+        "lpf(500)",
+        "fm(3)",
+        "filters",
+        "envelopes",
+        "distortion",
+        "modulation",
+        "spatial",
+        "delay",
+        "convolution",
+        "reverb",
+        "dynamics",
+        "sidechain",
+        "orbits",
+        "buses",
+        "channels"
+      ]
+    },
+    "E6": {
+      "feature": "Csound",
+      "task": 22,
+      "fixture": "held 220 and 330.5 Hz chord at offset 1/4",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "score field order, pitch, gain and duration, zero stale voices",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "orchestra",
+        "instrument",
+        "csound",
+        "csoundm",
+        "Hz versus MIDI",
+        "velocity",
+        "custom fields",
+        "bad orchestra",
+        "offline",
+        "cancel"
+      ]
+    },
+    "E7": {
+      "feature": "MIDI",
+      "task": 23,
+      "fixture": "note(\"60 64\").midi()",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "MIDI controller",
+      "expected": "ordered bytes/channel/times and no held notes",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "input",
+        "output",
+        "controller",
+        "transport",
+        "sync",
+        "SysEx",
+        "hot unplug",
+        "seek",
+        "revoke",
+        "panic"
+      ],
+      "device": "MIDI controller"
+    },
+    "E8": {
+      "feature": "Bridges",
+      "task": 24,
+      "fixture": "s(\"bd*4\") to loopback then hardware",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "bridge and receiver",
+      "expected": "exact receiver payloads/order, no speculative or preview sends",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "OSC",
+        "SuperDirt",
+        "StrudelDirt",
+        "MQTT",
+        "serial",
+        "WebSocket JSON",
+        "reconnect",
+        "disconnect"
+      ],
+      "device": "bridge and receiver"
+    },
+    "E9": {
+      "feature": "Controls",
+      "task": 25,
+      "fixture": "note(\"c3\").lpf(mousex.range(200,2000)).pan(mousey.range(0,1))",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "200/1100/2000 Hz and 0/.5/1 pan, identical replay, zero listeners after stop",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "slider",
+        "segmented control",
+        "mouse X",
+        "mouse Y",
+        "pointer",
+        "touch",
+        "keys",
+        "audio input",
+        "gamepad",
+        "motion",
+        "deny",
+        "unplug"
+      ]
+    },
+    "E10": {
+      "feature": "Visual feedback",
+      "task": 26,
+      "fixture": "note(\"c3 ~ g3\")._punchcard().color(\"cyan\")",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "nonblank changing frames, matching timed marks and sequencer events",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "global",
+        "inline",
+        "scope",
+        "spectrum",
+        "spiral",
+        "pitchwheel",
+        "print",
+        "piano roll",
+        "punchcard",
+        "drawing",
+        "sequencer",
+        "marks",
+        "resize",
+        "detach",
+        "stop"
+      ]
+    },
+    "E11": {
+      "feature": "Hydra",
+      "task": 27,
+      "fixture": "s(\"bd*4\") with feedStrudel and detectAudio",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "WebGL",
+      "expected": "frames respond to beat, feedback and note edit, GPU and tracks released",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "init",
+        "feedback",
+        "textures",
+        "video",
+        "input permission",
+        "context loss",
+        "restart",
+        "teardown"
+      ],
+      "device": "WebGL"
+    },
+    "E12": {
+      "feature": "REPL workflows",
+      "task": 28,
+      "fixture": "prelude plus two-layer set, edit, reopen, explicit run",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "same visible state, source and settings, share excludes private data",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "commands",
+        "completions",
+        "reference",
+        "sounds",
+        "settings",
+        "patterns",
+        "collections",
+        "featured",
+        "latest",
+        "metadata",
+        "prebake",
+        "libraries",
+        "import",
+        "export",
+        "sync",
+        "session restore",
+        "share",
+        "vim",
+        "emacs",
+        "vscode",
+        "codemirror",
+        "Vim write",
+        "Vim quit",
+        "toggle comment",
+        "audiograph",
+        "debugAudiograph",
+        "strudelMirror"
+      ]
+    },
+    "E13": {
+      "feature": "Recording and export",
+      "task": 28,
+      "fixture": "record cycles 1 to 3 of stereo s(\"bd*4\") at 30 CPM",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "Chromium, Firefox, WebKit",
+      "expected": "4 seconds exactly at 44100 and 48000, channels, peaks, dependency list",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "range",
+        "rate",
+        "channels",
+        "polyphony",
+        "orbit output",
+        "capture",
+        "dependencies",
+        "offline"
+      ]
+    },
+    "combined": {
+      "feature": "Combined performance",
+      "task": 29,
+      "fixture": "four note sawtooth with mouse filter, pan, inline punchcard, scope and Hydra",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "WebGL",
+      "expected": "matched spectra and frames, identical event replay, no surviving resources",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "segmented sweep",
+        "slider sweep",
+        "note edit",
+        "sequencer",
+        "feedStrudel",
+        "detectAudio",
+        "replay",
+        "resize",
+        "camera denial",
+        "project switch"
+      ],
+      "device": "WebGL"
+    },
+    "session": {
+      "feature": "Release session",
+      "task": 29,
+      "fixture": "offline restore of custom pack, Csound, MIDI, widgets, bridge",
+      "setup": "Fresh guest profile, seed 42, cycles [0,2), [1/4,1), [1,2), 120 BPM. Exercise binding, stop, reopen and repeat.",
+      "prerequisite": "release host",
+      "expected": "same delivered audio, visuals and receiver trace with explicit reconnection",
+      "tolerance": {
+        "absolute": 0
+      },
+      "actions": [
+        "guest",
+        "macOS Chrome",
+        "macOS Safari",
+        "Windows Chrome",
+        "Windows Firefox",
+        "iOS Safari",
+        "Android Chrome",
+        "cold install",
+        "upgrade"
+      ],
+      "device": "release host"
+    }
+  },
+  "devices": {
+    "E8:serial": "serial device",
+    "E8:MQTT": "broker",
+    "E9:motion": "motion sensor",
+    "E9:gamepad": "gamepad",
+    "E9:audio input": "microphone",
+    "E11:video": "camera"
+  },
+  "probe": {
+    "id": "E1:isolated",
+    "task": 16,
+    "fixture": "surface.probe",
+    "expected": "exact rational start, duration, value, location across two cycles"
+  },
+  "regressions": {
+    "audioRegions": [
+      "split and seek preserve a recorded impulse"
+    ],
+    "sampler": [
+      "single hum, chord and tail"
+    ],
+    "sampleSources": [
+      "samples waits for consent",
+      "aliased samples registration waits"
+    ],
+    "sampleRoundTrip": [
+      "offline restore plays the same variant"
+    ],
+    "samplePlayback": [
+      "all 34 deployed sampler cases",
+      "bank and chop change the actual source audio"
+    ]
+  },
+  "measured": []
+}

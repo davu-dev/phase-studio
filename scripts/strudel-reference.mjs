@@ -168,10 +168,22 @@ export async function captureReference(build, fixtures = {}) {
 if (import.meta.main) {
   const file = new URL('reference.lock.json', directory)
   const build = JSON.parse(await readFile(file))
-  const { lock, observations } = await captureReference(build)
-  if (process.argv.includes('--capture')) {
-    await writeFile(new URL('sample-observations.json', directory), trace(observations))
-    await writeFile(file, json(lock))
+  if (process.argv.includes('--inventory')) {
+    const { captureSurface } = await import('./strudel-surface.mjs')
+    const resources = await verifiedResources({digests:{...build.digests,...build.surface.digests}})
+    const data = json(await captureSurface(build, resources))
+    if (process.argv.includes('--capture')) {
+      await writeFile(new URL('surface.json',directory),data)
+      build.surface.sha256 = digest(data)
+      await writeFile(file,json(build))
+    } else if (digest(data) !== build.surface.sha256) throw Error('Reference surface drift')
+    console.log('Verified public surface', digest(data))
+  } else {
+    const { lock, observations } = await captureReference(build)
+    if (process.argv.includes('--capture')) {
+      await writeFile(new URL('sample-observations.json', directory), trace(observations))
+      await writeFile(file, json(lock))
+    }
+    console.log('Verified', Object.keys(lock.digests).length, 'resources and', observations.registry.length, 'default names.')
   }
-  console.log('Verified', Object.keys(lock.digests).length, 'resources and', observations.registry.length, 'default names.')
 }
