@@ -1,6 +1,6 @@
 import { localSettings, sampleContext, sampleControls } from './sample.js'
 import { resolveVoice, soundKey, eventGain, eventSpeed } from '../synthVoices.js'
-import { checkPhrase, phraseKind, pitch } from './code.js'
+import { checkPhrase, phraseKind, pitch, sf2VelocityMessage, wavetableMessage } from './code.js'
 
 // Project only the musical fields. Never retain the surrounding program,
 // source spans, buffers or arbitrary effect values in the performance log.
@@ -33,7 +33,10 @@ export function playedValue(value, patches = [], identity, context) {
   const v = musicalValue(value, patches, identity)
   const sound = v.s ?? v.sound ?? 'triangle'
   if (identity) {
-    context?.selected(v,identity)
+    if (identity.wavetableControl || identity.wavetable && value.wt != null) throw Error(wavetableMessage)
+    if (identity.layerVelocity != null && v.velocity != null) throw Error(sf2VelocityMessage)
+    const selected = context?.selected(v,identity)
+    if (selected?.entry?.layered && v.velocity != null) throw Error(sf2VelocityMessage)
     if (Object.values(v).includes(null) || ['freq','penv','vib','tremolo','fmi','dry'].some(k=>v[k]!=null))
       throw Error('Cannot capture this modulation or pitch control.')
     const {version,...sample} = sampleControls(v,true)
@@ -72,6 +75,11 @@ export function performanceTrace(patches = []) {
       if (sample) {
         const { selector, bank, index, rootHz, targetHz, assetId, revision } = sample
         identity = { selector, bank, index, rootHz, targetHz, assetId, revision }
+        // A note can use several cycles or a modulator with no explicit
+        // position. Retain that fact without copying audio or callbacks.
+        if (sample.wavetable && (sample.scan || sample.cycles?.length > 1 || value.wt != null))
+          identity.wavetableControl = true
+        if (sample.layerVelocity != null) identity.layerVelocity = sample.layerVelocity
       } else if (samplePlan) {
         const { rootHz, targetHz, assetId } = samplePlan
         const selector = soundKey(value.s ?? value.sound)

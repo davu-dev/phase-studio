@@ -5,6 +5,9 @@ import { resolveVoice } from '../synthVoices.js'
 import { parser } from '@lezer/javascript'
 import { ticksPerCycle } from '../studio/time.js'
 
+export const sf2VelocityMessage = 'SF2 velocity chooses a sample layer. Keep the original pattern or export audio.'
+export const wavetableMessage = 'Wavetable position and modulation require the original pattern or an audio export.'
+
 export const maxPhraseTicks = ticksPerCycle * 64
 export const maxPhraseEvents = 1024
 const maxCharacters = 262144
@@ -170,6 +173,9 @@ export function readPhrase(text, patches = [], song, context) {
   try {
     if (typeof text !== 'string' || text.length > maxCharacters) throw Error('Use up to 262144 characters.')
     const {registry,local} = context ?? sampleContext(song)
+    // A newly imported bank can be available before its first pin.
+    const layered = new Set(song?.samplePacks?.folders
+      ?.filter(folder => folder.map._soundfont?.layered).map(folder => sampleKey(folder.name)))
     // Only skip a literal setup already present in the verified song.
     // The original file, including registration code, stays untouched.
     if (registry.size) text = text.replace(/^\s*samples\(\s*'([^'\\]+)'\s*\)\s*(?:;|\n)/, (line,spec) =>
@@ -218,6 +224,7 @@ export function readPhrase(text, patches = [], song, context) {
         const [target, dot, method] = children(callee)
         if (dot.name !== '.' || method.name !== 'PropertyName') unsupported(name)
         const op = raw(method)
+        if (op.startsWith('wt')) throw Error(wavetableMessage)
         const options = { ...settings }
         if (op === 'slow' && !depth) {
           if (arg.name === 'BinaryExpression') {
@@ -252,6 +259,8 @@ export function readPhrase(text, patches = [], song, context) {
         const key = sampleKey(rawSound,settings.bank)
         const sound = registry.has(key) ? sampleKey(rawSound) : rawSound
         const remote = registry.has(key)
+        if (settings.gainControl === 'velocity' && (remote ? registry.get(key).layered : layered.has(key)))
+          throw Error(sf2VelocityMessage)
         if (remote || local.has(key)) {
           const sample = sampleControls(settings)
           if (extra.length || (name==='n' && n!=null) || (sample.n!=null && (name==='n' || n!=null)))

@@ -61,7 +61,7 @@ export function preparePlayback(ctx, buffer, settings, plan, reserve) {
   return { audio:reversed.get(audio), gain:1 }
 }
 
-function groupOutput(ctx, groups, source, input, start, plan) {
+function groupOutput(ctx, groups, source, input, start, plan, aggregate) {
   const { cutGroup, stack, elapsed, remaining } = plan
   if (cutGroup == null || !groups) return input
   const output = ctx.createGain()
@@ -77,6 +77,12 @@ function groupOutput(ctx, groups, source, input, start, plan) {
     output.gain.setValueAtTime(Math.max(0, Math.min(1, (end - start) / .01)), Math.max(at, start))
     output.gain.linearRampToValueAtTime(0, end)
     plan.remaining = Math.min(remaining, end - start)
+    // Every layer shares this onset and cutoff. An earlier EOF on just
+    // one channel must not shorten the other channels' held lifetime.
+    if (aggregate) {
+      aggregate.remaining = Math.min(aggregate.remaining, end - start)
+      aggregate.length = Math.min(aggregate.length, aggregate.remaining)
+    }
     // On a partial fade Firefox can retire the last node before the
     // mix compressor emits its lookahead. Hold zero through that tail.
     const flush = at < start ? .01 : 0
@@ -110,9 +116,9 @@ function layeredVoice(ctx, settings, event, plan) {
       const sample = settings.layers[part.index]
       const buffer = event.buffers?.get(sample.assetId)
       if (!buffer) throw Error('Relink the missing SF2 layer before playing this pattern.')
-      const voice = sampleVoice(ctx, buffer, sample, {
-        ...event, plan:{ ...part, stack:part.stack || voices.length > 0, chokeElapsed:plan.chokeElapsed },
-      })
+      part.stack = plan.stack || voices.length > 0
+      part.chokeElapsed = plan.chokeElapsed
+      const voice = sampleVoice(ctx, buffer, sample, { ...event, plan:part, aggregate:plan })
       voices.push(voice)
       voice.output.connect(output)
     }
@@ -176,7 +182,7 @@ export function sampleVoice(ctx, buffer, settings, event) {
   source.start(start, offset)
   schedule(gate)
   if (Number.isFinite(event.gateLimit)) source.stop(start + Math.min(remaining + .01, event.gateLimit))
-  let output = groupOutput(ctx, groups, source, envelope, start, plan)
+  let output = groupOutput(ctx, groups, source, envelope, start, plan, event.aggregate)
   if (settings.soundfont?.pan) {
     output = output.connect(ctx.createStereoPanner())
     output.pan.value = settings.soundfont.pan
