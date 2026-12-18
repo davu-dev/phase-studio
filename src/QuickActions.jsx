@@ -18,6 +18,7 @@ export default function QuickActions({
     ['New code file', 'New pattern', Plus, newFile],
     ['Piano Roll', 'New pattern', Piano, () => newVisual('notes')],
     ['Drums', 'New pattern', Drum, () => newVisual('drums')],
+    ['Modular composition', 'New pattern · Nodes · Hydra', Cable, () => openTool('modular')],
     ['Examples & patterns', 'Strudel', PanelsTopLeft, () => openTool('workspace')],
     ['Sound Lab', 'Instruments', AudioLines, () => toggleView('lab')],
     ['Sample library', 'Recordings & packs', LibraryBig, () => openTool('library')],

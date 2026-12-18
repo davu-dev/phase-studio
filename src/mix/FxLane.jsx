@@ -1,15 +1,33 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Modal } from '../ui.jsx'
 import { uid } from '../project.js'
 import { ticksPerBeat } from '../studio/time.js'
-import { fxParameters, validateFx, valueAt } from './automation.js'
+import { fxParameters, mixParameters, validateFx, valueAt } from './automation.js'
+import { getTick, writeMix } from '../engine.js'
+import { Range } from '../ui.jsx'
 
-function Lane({ lane, parameter, track, save, close }) {
+function Lane({ lane, parameter, track, save, close, playing }) {
+  const continuous=Object.hasOwn(mixParameters,parameter)
+  const [writing,arm]=useState(false)
+  useEffect(()=>{
+    if(writing) return ()=>writeMix(track.id,parameter,null)
+  },[writing,track.id,parameter])
   const [label,min,max,initial] = fxParameters[parameter]
-  const [points,set] = useState(lane?.points ?? [{tick:0,value:initial,curve:'hold'}])
+  const base=({mixPan:track.pan,mixReverb:track.reverbSend,mixDelay:track.delaySend})[parameter]??initial
+  const [points,set] = useState(lane?.points ?? [{tick:0,value:base,curve:'hold'}])
   const [active,select] = useState(0)
   const [error,fail] = useState('')
   const point = points[active]
+  function record(value) {
+    if(!playing || !writing) return
+    const tick=Math.max(0,Math.round(getTick()/30)*30)
+    const next={tick,value,curve:tick?'linear':'hold'}
+    const sorted=[...points.filter(p=>p.tick!==tick),next].sort((a,b)=>a.tick-b.tick)
+    if(sorted.length>4096) return fail('This pass reached 4,096 points.')
+    writeMix(track.id,parameter,value)
+    set(sorted)
+    select(sorted.indexOf(next))
+  }
   const end = Math.max(4*ticksPerBeat, ...points.map(p=>p.tick || 0))
   const x = p => 10 + (p.tick || 0) * 380/end
   const y = p => 110 - Math.max(0,Math.min(1,((p.value || 0)-min)/(max-min))) * 100
@@ -63,7 +81,11 @@ function Lane({ lane, parameter, track, save, close }) {
       <button className="secondary" onClick={()=>add(points.at(-1).tick+ticksPerBeat, valueAt(points,end))}>Add point</button>
       <button className="secondary" disabled={!active} onClick={()=>{set(points.filter((_,i)=>i!==active));select(active-1)}}>Remove point</button>
     </div>
-    <p>Click the curve to add a point. Beat 0 starts the song. Each Strudel note uses the value at its onset. Use Update to hear edits during playback.</p>
+    {continuous&&<div className="fx-write">
+      <button className="secondary" disabled={!playing} aria-pressed={writing} onClick={()=>arm(!writing)}>{writing?'End write':'Record moves'}</button>
+      <Range title="Write automation" value={point.value||0} min={min} max={max} step={max>100?1:.01} disabled={!playing||!writing} onChange={record}/>
+    </div>}
+    <p>Click the curve to add a point. Beat 0 starts the song. {continuous?'Start playback before opening to record fader moves. Apply and press Update to play the lane.':'Each Strudel note uses the value at its onset. Use Update to hear edits during playback.'}</p>
     {error && <p role="alert" className="failure">{error}</p>}
     <footer className="score-actions">
       {lane && <button className="secondary" onClick={()=>apply([])}>Clear lane</button>}
@@ -72,7 +94,7 @@ function Lane({ lane, parameter, track, save, close }) {
   </>
 }
 
-export function FxLane({ track, lanes, save }) {
+export function FxLane({ track, lanes, save, playing }) {
   const existing = lanes.filter(l=>l.targetId===track.id && Object.hasOwn(fxParameters,l.parameter))
   const [parameter,choose] = useState(null)
   const close = () => choose(null)
@@ -82,7 +104,7 @@ export function FxLane({ track, lanes, save }) {
       <label>{track.name}<select aria-label="Effect parameter" value={parameter} onChange={e=>choose(e.target.value)}>
         {Object.entries(fxParameters).map(([id,[name]])=><option value={id} key={id}>{name}{existing.some(l=>l.parameter===id)?' •':''}</option>)}
       </select></label>
-      <Lane key={parameter} {...{parameter,track,save,close}} lane={existing.find(l=>l.parameter===parameter)}/>
+      <Lane key={parameter} {...{parameter,track,save,close,playing}} lane={existing.find(l=>l.parameter===parameter)}/>
     </Modal>}
   </>
 }

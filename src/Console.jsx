@@ -20,7 +20,7 @@ import {
   ListMusic,
   Infinity as Live,
 } from 'lucide-react'
-import { getAnalyser, getTick, getPosition, getLiveBpm } from './engine'
+import { getAnalyser, getVisualTick, getPosition, getLiveBpm } from './engine'
 import { secondsAt, ticksPerCycle, ticksPerBeat } from './studio/time'
 import { clamp } from './project'
 import { IconButton, Range, Select } from './ui'
@@ -148,7 +148,7 @@ function Time({ playing, bpm, arrange, position, locate, pausedSeconds }) {
   const [tick, set] = useState(position)
   useEffect(() => {
     if (!playing) return
-    const timer = setInterval(() => set(getTick()), 40)
+    const timer = setInterval(() => set(getVisualTick()), 40)
     return () => clearInterval(timer)
   }, [playing])
   const cursor = playing ? tick : position
@@ -289,6 +289,7 @@ export default function Bottom({
   tracks,
   lanes,
   saveLane,
+  mixOptions,
   onMix,
   playing,
   expanded,
@@ -374,7 +375,7 @@ export default function Bottom({
         {playing && <HydraSurface/>}
         {visible==='Code' ? <VisualSurface spec={run.spec}/> : <Visualizer mode={mode} playing={playing} />}
       </div>}
-      {panel === 'Mixer' && <Mixer files={tracks} onMix={onMix} playing={playing} lanes={lanes} saveLane={saveLane} />}
+      {panel === 'Mixer' && <Mixer files={tracks} onMix={onMix} playing={playing} lanes={lanes} saveLane={saveLane} {...mixOptions} />}
       {panel === 'Console' && (
         <div className="log-list" ref={logList}>
           {logs.length === 0 && <p className="console-empty">Messages and errors will appear here when you play a pattern.</p>}

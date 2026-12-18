@@ -1,4 +1,5 @@
 import { checkDesign } from '../workshop/model.js'
+import { checkCanvas, checkLibrary } from '../modular/graph.js'
 import { fxParameters, validateFx } from '../mix/automation.js'
 import { checkPlayed } from '../arrange/played.js'
 import { checkProfile, runtimePin } from '../strudel/profile.js'
@@ -98,6 +99,7 @@ export function checkPerformanceLane(lane, song) {
 
 export function checkPattern(pattern) {
   if (pattern.kind === 'code') {
+    if ('modular' in pattern) checkCanvas(pattern.modular)
     if ('cursor' in pattern) {
       const c = pattern.cursor
       if (!c || c.version !== 1 || Object.keys(c).length !== 3 ||
@@ -195,6 +197,19 @@ export function checkTrack(track) {
       ['reverbSend', 'delaySend', 'duckDepth'].some(k => k in track && !bounded(track[k], 0, 1)) ||
       typeof track.muted !== 'boolean' || typeof track.solo !== 'boolean' || typeof track.color !== 'string')
     throw Error('Invalid track mix.')
+  checkStrip(track)
+}
+
+export const stripRanges = {
+  trim: [-24, 24], width: [0, 2], eqGain: [-18, 18], eqHz: [40, 16000],
+  compression: [0, 1], deEss: [0, 1], pan: [-1, 1], volume: [0, 1],
+}
+export function checkStrip(row) {
+  for (const [key, bounds] of Object.entries(stripRanges))
+    if (key in row && !bounded(row[key], ...bounds)) throw Error('Invalid mixer setting for ' + key)
+  for (const key of ['compressFirst', 'muted', 'vocal'])
+    if (key in row && typeof row[key] !== 'boolean') throw Error('Invalid channel switch.')
+  if ('duckMode' in row && !['audio','trigger'].includes(row.duckMode)) throw Error('Invalid ducking mode.')
 }
 
 export function checkTempo(bpm) {
@@ -220,6 +235,7 @@ function inspectSong(song, newId) {
     song.runtimePin = runtimePin
   }
   checkProfile(song.profile, song.runtimePin)
+  if ('nodeGroups' in song) checkLibrary(song.nodeGroups)
   checkName(song.name)
   if ('samplePacks' in song) checkPacks(song.samplePacks)
   if ('sampleLocks' in song) checkLocks(song.sampleLocks)
@@ -242,6 +258,12 @@ function inspectSong(song, newId) {
   register(song, 'song')
   if (song.master?.id !== 'master') throw Error('Missing master output.')
   register(song.master, 'master')
+  checkStrip(song.master)
+  for (const bus of song.buses ?? []) {
+    checkStrip(bus)
+    if (bus.name != null) checkName(bus.name)
+    if (bus.outputId !== 'master') throw Error('Route groups to the master output.')
+  }
   for (const group of groups) {
     if (!Array.isArray(song[group])) throw Error('Missing project data for ' + group)
     for (const row of song[group]) register(row, group)
@@ -300,8 +322,16 @@ function inspectSong(song, newId) {
     instrument(pattern)
     checkPattern(pattern)
   }
+  const frozen=new Set()
   for (const clip of song.clips) {
+    if (('frozenPrint' in clip && (clip.frozenPrint!==true || !clip.assetId)) ||
+        ('beforeFreeze' in clip && (typeof clip.beforeFreeze!=='boolean' || !clip.muted || clip.frozenPrint)))
+      throw Error('Invalid frozen track.')
     link(clip, 'trackId', 'tracks')
+    if(clip.frozenPrint) {
+      if(frozen.has(clip.trackId)) throw Error('Only one frozen print is allowed per track.')
+      frozen.add(clip.trackId)
+    }
     if ((clip.patternId != null) === (clip.assetId != null)) throw Error('Expected one clip source.')
     if (clip.patternId != null) link(clip, 'patternId', 'patterns')
     else link(clip, 'assetId', 'assets')
@@ -328,6 +358,7 @@ function inspectSong(song, newId) {
       position(clip.offset + clip.length + (clip.clock === 'song' ? clip.start : 0), 'clip source end')
     }
   }
+  if(song.clips.some(c=>c.beforeFreeze!=null&&!frozen.has(c.trackId))) throw Error('Missing frozen print.')
   for (const take of song.takes) {
     link(take, 'trackId', 'tracks')
     link(take, 'assetId', 'assets')

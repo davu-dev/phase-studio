@@ -1,9 +1,10 @@
 import { fxParameters } from '../mix/automation.js'
 import { oscillatorFields, oscillatorKeys } from '../synthPatches.js'
 import { editCsoundNote } from '../arrange/csoundNotes.js'
-import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkTempo, checkTrack, validateSong } from './references.js'
+import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkStrip, checkTempo, checkTrack, stripRanges, validateSong } from './references.js'
 
-const mixFields = ['muted', 'solo', 'volume', 'pan', 'reverbSend', 'delaySend', 'duckFrom', 'duckDepth', 'busFrom']
+const stripFields = [...Object.keys(stripRanges),'muted','compressFirst','vocal']
+const mixFields = [...stripFields, 'solo', 'reverbSend', 'delaySend', 'duckFrom', 'duckDepth', 'busFrom','duckMode']
 const controls = [
   ...oscillatorFields, 'design', 'filter', 'cutoff', 'resonance', 'envAmount', 'attack', 'decay', 'sustain',
   'release', 'lfoShape', 'lfoRate', 'lfoAmount', 'lfoTarget', 'drive', 'delay', 'reverb', 'width', 'volume',
@@ -78,7 +79,7 @@ function add(song, payload) {
   checkTrack(track)
   song.tracks = [...song.tracks, track]
   if (!('pattern' in payload)) return
-  const content = pattern.kind === 'code' ? ['source', 'cursor'] : ['phrase']
+  const content = pattern.kind === 'code' ? ['source', 'cursor','modular'] : ['phrase']
   fields(pattern, ['id', 'name', 'kind', 'homeTrackId', ...content])
   if (pattern.homeTrackId !== track.id) throw Error('Invalid Live pattern.')
   checkPattern(pattern)
@@ -130,6 +131,7 @@ function apply(song, { type, targetId, payload }) {
   const instrument = song.instruments.find(match)
   const track = song.tracks.find(match)
   const clip = song.clips.find(match)
+  if (clip && (clip.frozenPrint || clip.beforeFreeze!=null)) throw Error('Restore the track in Mixer before editing its clips.')
   const marker = song.markers.find(match)
   const patch = song.patches.find(match)
   const pattern = song.patterns.find(match)
@@ -244,6 +246,22 @@ function apply(song, { type, targetId, payload }) {
       replace('patterns', next)
       return
     }
+    case 'nodeGroups':
+      if (!project) break
+      fields(payload,['groups'],['groups'])
+      song.nodeGroups=structuredClone(payload.groups)
+      return
+    case 'modular': {
+      if (pattern?.kind!=='code' || pattern.modular?.printed!==pattern.source)
+        throw Error('The source changed. Save the canvas to a new pattern.')
+      fields(payload,['nodes','source'],['nodes','source'])
+      const {source,nodes}=payload
+      const next={...pattern,source,modular:{version:1,nodes:structuredClone(nodes),printed:source}}
+      delete next.cursor
+      checkPattern(next)
+      replace('patterns',next)
+      return
+    }
     case 'code':
       if (pattern?.kind !== 'code') break
       fields(payload, ['source'])
@@ -260,6 +278,56 @@ function apply(song, { type, targetId, payload }) {
       if ('tempoSource' in payload) song.tempoSource = payload.tempoSource
       song.bpm = payload.bpm
       return
+    case 'createGroup': {
+      if (!project) break
+      fields(payload,['id','name'],['id','name'])
+      checkName(payload.name)
+      song.buses = [...song.buses,{ ...payload, outputId:'master', volume:1, muted:false }]
+      return
+    }
+    case 'route': {
+      if (!track) break
+      fields(payload,['outputId'])
+      replace('tracks',{...track,outputId:payload.outputId})
+      return
+    }
+    case 'removeGroup': {
+      if (!song.buses.some(match)) break
+      song.buses = song.buses.filter(b=>!match(b))
+      song.tracks = song.tracks.map(t=>t.outputId===targetId ? {...t,outputId:'master'} : t)
+      song.lanes = song.lanes.filter(l=>l.targetId!==targetId)
+      return
+    }
+    case 'outputMix': {
+      const master = targetId==='master'
+      const row = master ? song.master : song.buses.find(match)
+      if (!row) break
+      fields(payload,stripFields)
+      const next = {...row,...payload}
+      checkStrip(next)
+      if (master) song.master = next
+      else replace('buses', next)
+      return
+    }
+    case 'freeze': {
+      if (!track || song.mode!=='arrange') break
+      fields(payload,['assetId','id','length'],['assetId','id','length'])
+      if (!song.clips.some(c=>c.trackId===targetId && !c.muted)) throw Error('Choose a track with audible clips.')
+      if (song.clips.some(c=>c.trackId===targetId && (c.frozenPrint || c.beforeFreeze!=null)))
+        throw Error('Restore this track before freezing it again.')
+      song.clips = song.clips.map(c=>c.trackId===targetId ? {...c, beforeFreeze:!!c.muted, muted:true} : c)
+      song.clips.push({...payload,trackId:targetId,start:0,offset:0,muted:false,frozenPrint:true})
+      return
+    }
+    case 'thaw': {
+      if (!track) break
+      song.clips = song.clips.filter(c=>c.trackId!==targetId || !c.frozenPrint).map(c=>{
+        if (c.trackId!==targetId || c.beforeFreeze==null) return c
+        const {beforeFreeze,...original}=c
+        return {...original,muted:beforeFreeze}
+      })
+      return
+    }
     case 'mix': {
       if (!track) break
       fields(payload, mixFields)

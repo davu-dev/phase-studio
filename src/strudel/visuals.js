@@ -1,4 +1,4 @@
-import { getAnalyser, getInteractive, getTick, paintFrame } from '../engine.js'
+import { getAnalyser, getInteractive, getVisualTick, paintFrame } from '../engine.js'
 import { ticksPerCycle } from '../studio/time.js'
 import { pitch } from '../visual/code.js'
 
@@ -217,7 +217,7 @@ export function attachVisual(canvas, spec, views) {
     frame = requestAnimationFrame(draw)
     if (now - last < (reduced.matches ? 125 : 33) || !width || !height) return
     last = now
-    const cycle = getTick() / ticksPerCycle
+    const cycle = getVisualTick() / ticksPerCycle
     if (current.events !== previous) {
       previous = current.events
       for (const e of current.events) {

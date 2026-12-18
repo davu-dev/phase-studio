@@ -1,6 +1,14 @@
 // Strudel reads control values at note onsets. Use the musical tick from the
 // same event window in Live, Arrange, captured clips and the offline render.
+export const mixParameters = Object.freeze({
+  mixVolume: ['Channel volume ×', 0, 2, 1],
+  mixPan: ['Channel pan', -1, 1, 0],
+  mixFilter: ['Channel low-pass (Hz)', 20, 20000, 20000],
+  mixDelay: ['Delay send', 0, 1, 0],
+  mixReverb: ['Reverb send', 0, 1, 0],
+})
 export const fxParameters = Object.freeze({
+  ...mixParameters,
   cutoff: ['Low-pass (Hz)', 20, 20000, 1200],
   hcutoff: ['High-pass (Hz)', 20, 20000, 200],
   room: ['Reverb', 0, 1, .35],
@@ -44,7 +52,7 @@ export function valueAt(points, tick) {
 export function fxReader(lanes = []) {
   const tracks = new Map()
   for (const lane of lanes) {
-    if (!Object.hasOwn(fxParameters, lane.parameter)) continue
+    if (!Object.hasOwn(fxParameters, lane.parameter) || Object.hasOwn(mixParameters, lane.parameter)) continue
     if (!tracks.has(lane.targetId)) tracks.set(lane.targetId, [])
     tracks.get(lane.targetId).push(lane)
   }

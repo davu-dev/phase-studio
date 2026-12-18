@@ -9,7 +9,8 @@ import RegionEditor, { ClipWaveform, SampleStrip, sampleDrop, useOverviews } fro
 import { PatternIcon } from '../visual/CodePreview'
 import { IconButton, MenuButton } from '../ui'
 import { uid, baseName, cleanName, mixLevel } from '../project'
-import { getTick } from '../engine'
+import { getTick, getVisualTick } from '../engine'
+import { PatternPreview, usePreviews } from './PatternPreview.jsx'
 import { ticksPerBeat as beat, ticksPerCycle as bar } from '../studio/time'
 import { checkLoop, songEnd } from '../studio/transport'
 import { addClip, arrangeParts, clipEdit, makeIndependent, moveClip, newClip, splitClip } from './placements'
@@ -59,7 +60,7 @@ function Playhead({ position, playing, span }) {
   useEffect(() => {
     let frame
     function draw() {
-      const tick = playing ? getTick() : position
+      const tick = playing ? getVisualTick() : position
       line.current.style.left = Math.min(100, 100 * tick / span) + '%'
       if (playing) frame = requestAnimationFrame(draw)
     }
@@ -87,6 +88,7 @@ export default function Timeline({
   history, travel, update, notify, openFile, setDialog, openCapture, patternMenu,
 }) {
   const [snap, setSnap] = useState(beat / 4)
+  const previews=usePreviews(song,playing,visible)
   const [zoom, setZoom] = useState(1)
   const overviews = useOverviews(readAsset, mediaRevision)
   const [preview, setPreview] = useState(null)
@@ -100,7 +102,7 @@ export default function Timeline({
   const assets = new Map(song.assets.map(a => [a.id, a]))
   for (const c of clips) if (c.patternId) links.set(c.patternId, (links.get(c.patternId) || 0) + 1)
   const byPattern = new Map(patterns.map(p => [p.id, p]))
-  const active = clips.find(c => c.id === selected)
+  const active = clips.find(c => c.id === selected && c.beforeFreeze==null)
   const marker = markers.find(m => m.id === selected)
   const current = preview?.clip ?? active
   const recording = assets.get(current?.assetId)
@@ -294,7 +296,7 @@ export default function Timeline({
       </div>
     )
   }
-  const shown = preview?.clip ? clips.map(c => c.id === preview.clip.id ? preview.clip : c) : clips
+  const shown = (preview?.clip ? clips.map(c => c.id === preview.clip.id ? preview.clip : c) : clips).filter(c=>c.beforeFreeze==null)
   const editingRange = selected === 'loop' ? cycle : range
   function changeRange(change) {
     const next = { ...editingRange, ...change }
@@ -415,7 +417,7 @@ export default function Timeline({
                     }}>
                     {clip.muted ? <VolumeX /> : asset ? <AudioLines /> : links.get(clip.patternId) > 1 ? <Link2 /> : <PatternIcon kind={pattern.kind} />}
                     <span className="clip-name">{title(source)}</span>
-                    {!asset && <small aria-hidden="true">{clip.muted ? 'Muted · ' : ''}{length}</small>}
+                    {!asset && <PatternPreview clip={clip} previews={previews} label={(clip.muted ? 'Muted · ' : '')+length}/>}
                     {asset && <ClipWaveform {...{ clip, asset, bpm, overviews }} />}
                     <i className="resize-edge" title="Resize clip" />
                   </button>

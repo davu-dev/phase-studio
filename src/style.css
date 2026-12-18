@@ -819,14 +819,14 @@ input::-webkit-outer-spin-button {
   padding: 10px var(--padding);
   user-select: text;
 }
-.channel {
+.mixer-strip {
   display: flex;
   align-items: center;
   gap: 8px;
   height: 45px;
   border-bottom: 1px solid #ffffff08;
 }
-.channel span {
+.mixer-strip span {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -837,8 +837,8 @@ input::-webkit-outer-spin-button {
   overflow: hidden;
   white-space: nowrap;
 }
-.channel b { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-weight: 500 }
-.channel i {
+.mixer-strip b { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-weight: 500 }
+.mixer-strip i {
   flex-shrink: 0;
   display: block;
   width: 5px;
@@ -848,11 +848,11 @@ input::-webkit-outer-spin-button {
   opacity: 0.45;
   transition: opacity 0.08s;
 }
-.channel i.lit:not(.off) {
+.mixer-strip i.lit:not(.off) {
   opacity: 1;
   box-shadow: 0 0 6px var(--track);
 }
-.channel button {
+.mixer-strip button {
   width: 30px;
   height: 28px;
   border: 1px solid #36373c;
@@ -861,20 +861,20 @@ input::-webkit-outer-spin-button {
   background: var(--bar);
   font-size: .75rem;
 }
-.channel button[aria-pressed='true'] {
+.mixer-strip button[aria-pressed='true'] {
   color: #101113;
   background: var(--track);
 }
-.channel .range {
+.mixer-strip .range {
   margin-left: 16px;
   flex: 1;
 }
-.channel small,
+.mixer-strip small,
 .log-list {
   font: 12px/1.6 var(--mono);
   color: var(--muted);
 }
-.channel small {
+.mixer-strip small {
   text-align: right;
   width: 48px;
 }

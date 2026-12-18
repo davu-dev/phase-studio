@@ -94,7 +94,7 @@ test('Live restore rejects ambiguous channels, invalid tabs, duplicate selectors
       p.mode = 'arrange'
       p.loop = { start: 3840, end: 3840 }
     },
-    p => p.tracks[0].pan = 0.5,
+    p => p.tracks[0].pan = 1.01,
     p => p.patterns[0].instrumentId = p.patches[0].id,
     p => p.patterns[0].name = p.patterns[1].name,
   ]) {

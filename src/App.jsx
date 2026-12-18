@@ -86,6 +86,8 @@ import { cutZones } from './sampler/chopper'
 import WaveEditor from './sound/WaveEditor'
 import Bottom, { Transport } from './Console'
 import Dialogs, { ExportMenu } from './Dialogs'
+import Freeze from './mix/Freeze.jsx'
+import Canvas from './modular/Canvas.jsx'
 import { IconButton, MenuButton, Popover, Logo, Modal } from './ui'
 import {
   upgradeStudio,
@@ -398,8 +400,8 @@ function StudioView({ initial, store }) {
   useEffect(() => {
     const tracks = mixTracks(project)
     const levels = Object.fromEntries(tracks.map(t => [t.id, mixLevel(t, tracks)]))
-    setMix(levels, project.tracks)
-  }, [project.tracks, project.mode])
+    setMix(levels, project.tracks, project.buses, project.master)
+  }, [project.tracks, project.mode, project.buses, project.master])
   useEffect(() => {
     const cleanup = () => {
       endCapture(false)
@@ -893,11 +895,40 @@ function StudioView({ initial, store }) {
       copyLayer(null, { kind, phrase }, '', playing ? getTick() : position, name, false)
     } catch (e) { notify(e.message) }
   }
+  function openCanvas(id) {
+    if (recording || reviewTake || print) return notify('Finish capture before opening the node canvas.')
+    state.commit()
+    stopPreview()
+    if(playing||pending) halt()
+    setDialog({kind:'modular',id})
+  }
+  function saveCanvas({source,nodes,patch,replaceId,groups}) {
+    const edits=[]
+    const song=state.documentSong
+    if(patch) edits.push(addPatchEdit(patch))
+    if(groups!==song.nodeGroups && (groups.length||song.nodeGroups))
+      edits.push({type:'nodeGroups',targetId:song.id,payload:{groups}})
+    if(replaceId) {
+      edits.push({type:'modular',targetId:replaceId,payload:{source,nodes}})
+      const selection={active:replaceId,open:open.includes(replaceId)?open:[...open,replaceId]}
+      checkBackupLimits(applyBatch(song,{projectId:song.id,revision:song.revision,edits,selection}))
+      update(selection,edits)
+      toggleView('editor')
+    } else {
+      const name=unique('Modular.strudel',files,true)
+      copyLayer(null,{kind:'code',source,modular:{version:1,nodes,printed:source}},'',position,name,false,edits)
+    }
+    trusted.current=null
+    setDialog(null)
+    if(patch) notify(patch.name+' added to Sound Lab')
+    else notify('Modular pattern saved · Press Play to run')
+  }
   const patternMenu = (
     <MenuButton title="New pattern" aria-label="New pattern" className="new-pattern" menu={<>
       <h4>New pattern</h4>
       <button onClick={() => newVisual('notes')}><Piano /> Piano Roll</button>
       <button onClick={() => newVisual('drums')}><PatternIcon kind="drums" /> Drums</button>
+      <button onClick={()=>openCanvas()}><Cable/> Modular composition</button>
       <button onClick={() => createFile()}><CodeXml /> Code file <small>⌘ ⇧ N</small></button>
     </>}>
       <Plus /><span>New pattern</span>
@@ -1110,6 +1141,7 @@ function StudioView({ initial, store }) {
         <button onClick={() => createFile(f)}>
           <Copy /> Duplicate
         </button>
+        {!f.kind && <button onClick={()=>openCanvas(f.id)}><Cable/> Open in nodes</button>}
         <button onClick={() => openResample(f.id)}>
           <AudioLines /> Render pattern to Sound Lab
         </button>
@@ -1208,7 +1240,7 @@ function StudioView({ initial, store }) {
       </>
     )
   }
-  async function load(list, signal, { relinkId, newSet, onStatus, derivedFrom, stretch, syllables } = {}) {
+  async function load(list, signal, { relinkId, newSet, onStatus, derivedFrom, stretch, syllables, freeze } = {}) {
     const revision = history.current.revision
     function checkTarget() {
       signal.throwIfAborted()
@@ -1264,6 +1296,9 @@ function StudioView({ initial, store }) {
         payload:{...project.sampleLocks,detached:detached.filter(id=>!incoming.has(id))},
       })
       let selection
+      if (freeze) edits.push({type:'freeze',targetId:freeze.id,payload:{
+        id:uid(),length:freeze.length,assetId:incoming.values().next().value.asset.id,
+      }})
       if(syllables) {
         const {asset}=incoming.values().next().value
         const instrument=newInstrument(asset,unique('Vocal chops',voices),uniqueSlug('vox',voices),220,uid())
@@ -1289,7 +1324,7 @@ function StudioView({ initial, store }) {
       if (edits.length) update(selection, edits, media)
       else if (media.length) update({ active }, [], media)
       if (media.length) refreshMedia(r => r + 1)
-      notify(stretch ? 'Created a new instrument · Original kept' :
+      notify(freeze ? 'Track frozen · Restore from Mixer' : stretch ? 'Created a new instrument · Original kept' :
         edits.some(e=>e.type==='add') ? 'Added to Sample library' : edits.length || media.length ? 'Audio relinked' : 'Already in Sample library')
       const first = incoming.values().next().value.asset
       return project.assets.find(a => a.id === first.id) ?? first
@@ -1465,6 +1500,7 @@ function StudioView({ initial, store }) {
   )
   function openTool(kind) {
     if (innerWidth <= 820) showExplorer(false)
+    if(kind==='modular') return openCanvas()
     setDialog({ kind })
   }
   const studioNav = (
@@ -1672,6 +1708,7 @@ function StudioView({ initial, store }) {
                 {patternMenu}
                 {file && (
                   <div className="tab-tools" role="group" aria-label="Pattern tools">
+                    {!file.kind && <IconButton title="Open in nodes" onClick={()=>openCanvas(file.id)}><Cable/></IconButton>}
                     {!file.kind && <button className="phrase-action" aria-label="Make visual copy" title="Copy this code to Piano Roll or Drums" onClick={visualCopy}>
                       <Piano /><span>Make visual copy</span>
                     </button>}
@@ -1797,6 +1834,12 @@ function StudioView({ initial, store }) {
               tracks={mixTracks(project)}
               lanes={project.lanes}
               saveLane={edit => update(undefined, [edit])}
+              mixOptions={{song:project,freeze:track=>{
+                if(recording||print||reviewTake) return notify('Finish capture before freezing.')
+                state.commit()
+                const open=()=>{if(playing||pending) halt(); setDialog({kind:'freeze',track})}
+                if(!requestTrust(open,false,true)) open()
+              }}}
               onMix={(track, changes) => update(undefined, [{ type: 'mix', targetId: track.id, payload: changes }])}
               playing={playing}
               goToFile={openFile}
@@ -1946,6 +1989,10 @@ function StudioView({ initial, store }) {
       dialog?.kind === 'capture' ? <CaptureDialog song={project} trace={dialog.trace} clipId={dialog.clipId}
         selection={arrange ? selection : null} close={() => setDialog(null)}
         save={(name, phrase, start) => copyLayer(name, { kind: phraseKind(phrase), phrase }, 'capture', start)} /> :
+      dialog?.kind === 'modular' ? <Canvas song={state.documentSong} pattern={project.patterns.find(p=>p.id===dialog.id)}
+        save={saveCanvas} volume={prefs.volume} readAsset={readMedia} close={()=>setDialog(null)}/> :
+      dialog?.kind === 'freeze' ? <Freeze song={state.documentSong} track={dialog.track} readAsset={readMedia}
+        sampleHost={sampleHost} close={()=>setDialog(null)} save={(file,signal,freeze)=>load([file],signal,{freeze})}/> :
       dialog?.kind === 'trust' ? <TrustDialog song={project} confirm={dialog.confirm} close={()=>setDialog(null)}/> :
       <Dialogs setDialog={setDialog} sampleHost={sampleHost} sampleStatus={sampleStatus}
         createTake={createTake} discardTake={() => { setReviewTake(null); setDialog(null) }}

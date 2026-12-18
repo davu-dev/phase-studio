@@ -419,7 +419,15 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       signal.throwIfAborted()
       return allowed
     }
-    return { generation, registry, buffers, loadOrc, reviewOrchestra, downloadFont, registerSamples, resolveSample, resetLoadedSounds, setup, commit, attach, snapshot, verifyRegistry, mapSignature }
+    // Background loads must never open a new permission prompt or defer
+    // checks on local media, pinned projects or offline arrangements.
+    function canWarm() {
+      if (pinned || globalThis.navigator?.onLine===false || !registry.size) return false
+      for (const entry of registry.values()) for (const zone of entry.zones) for (const url of zone.urls)
+        if (!url.startsWith('https://') || !grants.has(new URL(url).origin) || speechRequest(url)) return false
+      return true
+    }
+    return { generation, registry, buffers, loadOrc, reviewOrchestra, downloadFont, registerSamples, resolveSample, resetLoadedSounds, setup, commit, attach, snapshot, verifyRegistry, mapSignature, canWarm }
   }
   function snapshot(options) {
     if (!active) throw Error('Play or load samples first.')

@@ -4,7 +4,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, CodeXml, Copy, Dices, Minus, MoveHorizontal, Plus, Redo2, Undo2 } from 'lucide-react'
 import { IconButton } from '../ui'
 import ZoomControls from '../ZoomControls'
-import { getTick } from '../engine'
+import { getVisualTick } from '../engine'
 import { previewEvent, stopPreview } from '../synth'
 import { ticksPerCycle as bar } from '../studio/time'
 import { appendBar, removeBar } from './phraseEdits'
@@ -71,7 +71,7 @@ function Needle({ playing, position, length, clips, arrange, bars }) {
   useEffect(() => {
     let frame
     function draw() {
-      const tick = playing ? getTick() : position
+      const tick = playing ? getVisualTick() : position
       const clip = arrange && clips.find(c => !c.muted && tick >= c.start && tick < c.start + c.length)
       const origin = clip ? (clip.clock === 'song' ? 0 : clip.start) - clip.offset : 0
       const t = (tick - origin) % length

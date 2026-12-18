@@ -23,7 +23,10 @@ import { mixLevel, mixTracks } from './project.js'
 import { orbitGroup } from './mix/orbits.js'
 import { fxReader } from './mix/automation.js'
 import { createMixGraph } from './mix/graph.js'
+import { encodeStems } from './mix/stems.js'
 import { performanceTrace } from './visual/capture.js'
+import { previewKey } from './arrange/previews.js'
+import { outputTime } from './platform/outputTime.js'
 import { patternCode } from './visual/code.js'
 import { scoreInput } from './studio/song.js'
 import { handoff, playback, renderPlan, sampleRate, scheduleWindow, songEnd } from './studio/transport.js'
@@ -185,7 +188,7 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
       (options.outputTrack === track.id ? track.volume : mixLevel(track, channels)) ?? 1
     tracks.set(track.id, { channel, synth: rack(channel) })
   }
-  const routing = createMixGraph(context, bus, tracks, options)
+  const routing = createMixGraph(context, bus, tracks, {...options,lanes:song.lanes,buses:song.buses,master:song.master})
   routing.mix(levels, channels, true)
   function capturedRack(clipId, trackId) {
     if (!captured.has(clipId)) {
@@ -206,7 +209,10 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
       }
     },
     mix: routing.mix,
-    schedule(events, origin, bpm, trace) {
+    peak: routing.peak,
+    write: routing.write,
+    schedule(events, origin, bpm, trace, plan, from, until) {
+      routing.schedule(events,origin,plan,from,until)
       const cps = bpm / 240
       if (events.some(e => e.elapsed && 'samplePlan' in e)) pruneResumedSamples(events)
       for (const event of events) {
@@ -344,6 +350,7 @@ function advanceTrace() {
     lastTrace = {
       trace, ...(plan.dynamic && {tempoHistory:plan.tempoHistory,arrangeBpm:song.bpm}), bpm: plan.bpm, patches: [...(song.patches ?? []), ...next.media.instruments.values()].map(({ slug }) => ({ slug })),
       projectId: song.id, mode: song.mode, revision: song.revision,
+      preview: song.mode==='arrange'?previewKey(song):undefined,
       from: plan.tickAt(0), loop: song.mode === 'arrange' ? options.loop ?? song.loop : null,
     }
     if (recording && (!recording.waitFor || recording.waitFor === next)) {
@@ -407,10 +414,16 @@ export function clearPerformanceTrace() {
 
 // Keep one successful generation, including after Stop. Upcoming notes in
 // the scheduler look-ahead are private to that generation.
+export function getPreviewTrace(key) {
+  advanceTrace()
+  if (!key || lastTrace?.preview!==key) return
+  return {mode:'arrange',pass:lastTrace.pass,end:lastTrace.end,truncated:lastTrace.trace.truncated,events:lastTrace.trace.events()}
+}
+
 export function getPerformanceTrace(projectId) {
   advanceTrace()
   if (!lastTrace || lastTrace.projectId !== projectId) return
-  const { trace, tempoHistory, arrangeBpm, ...meta } = lastTrace
+  const { trace, tempoHistory, arrangeBpm, preview, ...meta } = lastTrace
   const events = trace.events()
   if (tempoHistory) {
     // The optional visual/code conversion has a fixed clock. Project both
@@ -475,6 +488,11 @@ export function getTick() {
   return clockTick(displaySession(), context.currentTime)
 }
 
+export function getVisualTick() {
+  if (!current) return pending?.options.from ?? 0
+  return clockTick(displaySession(),outputTime(context))
+}
+
 export function getLiveBpm() {
   const session = displaySession()
   if (session?.plan.dynamic) return session.plan.rateAt(elapsed(session))*240
@@ -513,8 +531,9 @@ export async function pauseCheckpoint() {
 export function getPosition() {
   if (!current) return 0
   const session = displaySession()
-  const tick = clockTick(session,context.currentTime)
-  return session.plan.dynamic ? session.plan.offset + elapsed(session) : secondsAt(tick,session.plan.bpm)
+  const now=outputTime(context)
+  const tick = clockTick(session,now)
+  return session.plan.dynamic ? session.plan.offset + Math.max(0,now-session.origin) : secondsAt(tick,session.plan.bpm)
 }
 
 function activeDuration(event) {
@@ -525,7 +544,7 @@ function activeDuration(event) {
 export function getActiveEvents() {
   if (!current) return []
   const session = displaySession()
-  const now = context.currentTime - session.origin
+  const now = outputTime(context) - session.origin
   return session.events.filter(e => (!e.silent || e.csound && e.played) && e.volume == null && e.start <= now && e.start + activeDuration(e) > now)
 }
 
@@ -539,9 +558,10 @@ export function getInteractive() {
 export async function paintFrame(spec, width, height) {
   const s = current && displaySession()
   if (!s || s.interactive !== spec) return
-  const offset = elapsed(s)
+  const now=outputTime(context)
+  const offset = Math.max(0,now-s.origin)
   return s.program.paint({
-    width, height, cycle: clockTick(s, context.currentTime) / ticksPerCycle,
+    width, height, cycle: clockTick(s, now) / ticksPerCycle,
     seconds: s.plan.offset + offset, cps: s.plan.rateAt(offset), inputs: s.inputs,
   })
 }
@@ -549,7 +569,7 @@ export async function paintFrame(spec, width, height) {
 export async function getHydraFrame(scene, options) {
   const s = current && displaySession()
   if (!s || s.hydra !== scene) return []
-  return s.program.hydraFrame({ ...options, cycle: clockTick(s, context.currentTime) / ticksPerCycle })
+  return s.program.hydraFrame({ ...options, cycle: clockTick(s, outputTime(context)) / ticksPerCycle })
 }
 
 export function getHydra() {
@@ -559,7 +579,7 @@ export function getHydra() {
 export function getHydraValues() {
   const s = current && displaySession()
   if (!s?.hydra) return []
-  const now = elapsed(s)
+  const now = Math.max(0,outputTime(context)-s.origin)
   return s.events.findLast(e=>e.start<=now && e.hydraValues)?.hydraValues ?? []
 }
 
@@ -583,11 +603,19 @@ export function setVolume(value) {
   monitor?.gain.setTargetAtTime(volume, context.currentTime, 0.01)
 }
 
-export function setMix(levels, tracks) {
+export function mixPeak(id) {
+  return displaySession()?.graph.peak(id) ?? 0
+}
+export function writeMix(id,name,value) {
+  displaySession()?.graph.write(id,name,value)
+}
+
+export function setMix(levels, tracks, buses, master) {
   advanceTrace()
   for (const session of new Set([sounding, ...transitions, ...tails])) {
     if (!session) continue
-    session.graph.mix(levels, tracks)
+    session.graph.mix(levels, tracks, false, buses, master)
+    if (buses || master) session.song={...session.song,buses:buses??session.song.buses,master:master??session.song.master}
     const changed = session.song.tracks.some(t => session.levels[t.id] !== levels[t.id])
     Object.assign(session.levels, levels)
     if (tracks) session.tracks = session.tracks.map(t => tracks.find(row => row.id === t.id) ?? t)
@@ -600,6 +628,8 @@ export function setMix(levels, tracks) {
   if (pending) {
     Object.assign(pending.levels, levels)
     if (tracks) pending.tracks = tracks
+    if (buses) pending.buses=buses
+    if (master) pending.master=master
   }
 }
 
@@ -718,8 +748,9 @@ async function refillClock(session, lead = .21) {
   // A preflighted sample already owns its decoded buffer and playback plan.
   await session.media.preload(events.filter(e => !('samplePlan' in e)))
   if (session !== current) return
-  session.graph.schedule(events, session.origin, session.plan.bpm, session.trace)
-  session.events = session.events.filter(e=>e.start+activeDuration(e)>elapsed(session)).concat(events)
+  session.graph.schedule(events, session.origin, session.plan.bpm, session.trace, session.plan, session.until, session.plan.until)
+  const visible=outputTime(context)-session.origin
+  session.events = session.events.filter(e=>e.start+activeDuration(e)>visible).concat(events)
   session.until = session.plan.until
   commitHooks(session,events)
 }
@@ -746,7 +777,19 @@ async function pump(session, lead) {
     session.options.onEnd?.()
     return
   }
-  if (session.until >= plan.length || session.until > ticksAt(now + 0.55, plan.bpm)) return
+  if (session.until >= plan.length) return
+  // A browser can delay a worker reply by a second even while the audio
+  // clock is running. Request one window ahead, leaving the lead time for
+  // actual audio scheduling unchanged. Pack preflight has its own queue.
+  if (session.until > ticksAt(now + 0.55, plan.bpm)) {
+    if (!session.prepared.length && !session.nextQuery) {
+      const until = Math.min(session.until + session.step, plan.length)
+      session.nextQuery = program.query(plan, session.until, until)
+      // Handle failure when this window is consumed. Stop can cancel it.
+      session.nextQuery.catch(() => {})
+    }
+    return
+  }
   session.busy = true
   try {
     // A suspended tab skips the backlog rather than scheduling every missed wrap.
@@ -760,14 +803,24 @@ async function pump(session, lead) {
       if (queue.length) graph.schedule(missed.events.filter(e => e.sourceFrame != null), origin, plan.bpm)
     }
     const ready = queue.shift()
+    if (ready?.loading) {
+      await ready.loading
+      if (session!==current) return
+      if (elapsed(session)>secondsAt(from,plan.bpm))
+        throw Error('Samples were late. Retry playback to finish loading the pack before starting.')
+    }
     const until = ready?.until ?? Math.min(from + session.step, plan.length)
-    const events = ready?.events ?? await program.query(plan, from, until, from > session.until)
+    const query = session.nextQuery
+    session.nextQuery = null
+    const events = ready?.events ?? await (query && from === session.until
+      ? query : program.query(plan, from, until, from > session.until))
     if (!ready) await media.preload(events)
     if (session !== current) return
-    graph.schedule(events, origin, plan.bpm, session.trace)
+    graph.schedule(events, origin, plan.bpm, session.trace, plan, from, until)
     session.csound?.schedule(events,origin,session.options)
+    const visible=outputTime(context)-session.origin
     session.events = session.events
-      .filter(event => event.start + activeDuration(event) > now)
+      .filter(event => event.start + activeDuration(event) > visible)
       .concat(events)
     session.until = until
   } catch (error) {
@@ -905,6 +958,7 @@ async function start(song, options, levels) {
       }
     }
     const prepared = []
+    const background = []
     const hasPacks = samples.registry.size > 0
     // Removing the last pack can strand a later banked clip. A bank token
     // also opts replacements into checking the actual queried events. It
@@ -928,19 +982,26 @@ async function start(song, options, levels) {
       const end = preflight ? scoreEnd - Math.min(entry, cycle?.start ?? entry) : step
       if (Math.ceil(Math.min(end, plan.length) / step) > 4096)
         throw Error('Sample preflight exceeds 4,096 windows. Shorten the range.')
-      let count = 0, bytes = 0
+      let count = 0, bytes = 0, warm
       for (let from = 0; from < Math.min(end, plan.length);) {
         control.signal.throwIfAborted()
         const until = Math.min(from + step, plan.length)
         const events = await program.query(plan, from, until)
-        await media.preload(events)
+        // Keep a full bar in hand from the actual entry (including seeks).
+        // Validate replacement graphs and recording passes in full up front.
+        const defer=from>=ticksPerCycle && preflight && !previous && !csound && !options.recordPass &&
+          !options.eagerSamples && (warm ??= samples.canWarm?.() ?? false) &&
+          events.every(e=>!e.value?.FX && !e.value?.ir && e.sourceFrame==null)
+        if (!defer) await media.preload(events)
         if (preflight) {
           count += events.length
           bytes += JSON.stringify(events).length * 2
           if (count > 65536 || bytes > 32 * 1024 * 1024)
             throw Error('Sample preflight exceeds 65,536 events or 32 MiB. Shorten the range or reduce density.')
         }
-        prepared.push({ until, events })
+        const window={until,events}
+        prepared.push(window)
+        if (defer) background.push(window)
         from = until
       }
     }
@@ -1038,6 +1099,7 @@ async function start(song, options, levels) {
     const channels = mixTracks(song)
     for (const track of channels) levels[track.id] ??= mixLevel(track, channels)
     const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
+    if(pending.buses || pending.master) song={...song,buses:pending.buses??song.buses,master:pending.master??song.master}
     graph = mixer(context, mixBus, { ...song, tracks }, media, levels, {
       bpm: plan.dynamic ? plan.rateAt(0) * 240 : bpm,
     })
@@ -1051,7 +1113,7 @@ async function start(song, options, levels) {
     const origin = options.recordPass
       ? options.recordPass({ context, mixBus, monitor, bpm })
       : time ?? context.currentTime + (dynamic || csound ? .11 : .035)
-    graph.schedule(events, origin, bpm, trace)
+    graph.schedule(events, origin, bpm, trace, plan, 0, until)
     if (!dynamic) csound?.schedule(events,origin,options)
     control.signal.throwIfAborted()
     if (time != null && origin <= context.currentTime)
@@ -1090,6 +1152,23 @@ async function start(song, options, levels) {
     }
     transitions.push(session)
     current = session
+    if (background.length) {
+      // A single ordered queue preserves sample selection and memory budgets.
+      // The scheduler joins the same promise instead of loading a hit twice.
+      let next=Promise.resolve()
+      for(const window of background) {
+        window.loading=next=next.then(()=>{
+          control.signal.throwIfAborted()
+          return media.preload(window.events)
+        })
+      }
+      next.catch(error=>{
+        if(current!==session || control.signal.aborted) return
+        stop()
+        options.onError?.(error)
+      })
+    }
+    metadata.startup={milliseconds:Math.round(performance.now()-compiling),backgroundWindows:background.length}
     session.anchorWall=sync?.state?.wall
     if (sync?.commit && (previous || !sync.state)) {
       session.anchorWall=Date.now()+1000*(origin-context.currentTime)
@@ -1146,7 +1225,7 @@ async function bounce(context, program, graph, media, plan, signal, progress, cs
       const events = batches ? batches.shift() : await program.query(plan, from, to)
       await media.preload(events)
       signal.throwIfAborted()
-      graph.schedule(events, 0, bpm)
+      graph.schedule(events, 0, bpm, null, plan, from, to)
       if (canPause || to === length) {
         const pause = to < length ? context.suspend((plan.dynamic ? to : secondsAt(to, bpm)) - 0.1) : null
         if (rendering) await context.resume()
@@ -1167,7 +1246,7 @@ async function bounce(context, program, graph, media, plan, signal, progress, cs
 export async function renderSong(song, {
   range,
   format = 'wav', rate = sampleRate, channels = 2, polyphony = 128, normalize = true,
-  tailSeconds = 0, outputTrack, outputReturn, sourceTracks,
+  tailSeconds = 0, outputTrack, outputReturn, sourceTracks, rawTrack, stems,
   readAsset,
   sampleHost = createSampleHost(),
   onProgress,
@@ -1201,7 +1280,10 @@ export async function renderSong(song, {
         return false
       }))
     }
-    const offline = new OfflineAudioContext(channels, frames, rate)
+    const width = stems ? stems.length * 2 : channels
+    if(stems && (width>32 || width<2 || width*frames>96000000))
+      throw Error('Use up to 16 stereo stems including shared effects. Group tracks or shorten the range.')
+    const offline = new OfflineAudioContext(width, frames, rate)
     await prepareAudio(offline)
     signal.throwIfAborted()
     // Fade the very end, including any explicitly requested tail.
@@ -1213,7 +1295,7 @@ export async function renderSong(song, {
       readAsset, signal: AbortSignal.any([signal, mediaLifetime.signal]), onWarning, samples,
     })
     const graph = mixer(offline, output, song, media, undefined, {
-      ...options, outputTrack, outputReturn, bpm: plan.dynamic ? plan.rateAt(0) * 240 : plan.bpm,
+      ...options, outputTrack, outputReturn, rawTrack, stems, bpm: plan.dynamic ? plan.rateAt(0) * 240 : plan.bpm,
     })
     buffer = await bounce(offline, program, graph, media, plan, signal, p => onProgress?.(0.05 + 0.6 * p), metadata.csound)
   } finally {
@@ -1222,7 +1304,10 @@ export async function renderSong(song, {
   }
   signal.throwIfAborted()
   onProgress?.(0.65)
-  const blob = await encodeAudio(buffer, format, normalize, signal, (p) => onProgress?.(0.65 + 0.35 * p))
+  const progress = p => onProgress?.(0.65 + 0.35 * p)
+  const blob = stems
+    ? await encodeStems(buffer,stems,signal,progress)
+    : await encodeAudio(buffer, format, normalize, signal, progress)
   signal.throwIfAborted()
   samples.commit()
   onProgress?.(1)

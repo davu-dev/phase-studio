@@ -73,3 +73,34 @@ test('shared orbit changes affect matching files, including a later same-time vo
   orbitGroup().duck(0,2,0,.1,.1)
   assert.deepEqual(hits,[['a',1,0,.3,.9], ['b',1,0,.3,.9], ['b',2,0,.2,.5]])
 })
+
+test('group routing, channel processing and master settings survive ID remapping and ungroup cleanly',()=>{
+  const song=fixture()
+  const track=song.tracks[0]
+  const routed=edit(song,{type:'createGroup',targetId:song.id,payload:{name:'Keys',id:'keys'}},
+    {type:'route',targetId:track.id,payload:{outputId:'keys'}},
+    {type:'outputMix',targetId:'keys',payload:{volume:.6}},
+    {type:'outputMix',targetId:'master',payload:{trim:-3}},
+    mix(track,{pan:.5,width:1.2,compression:.8,eqHz:1200,eqGain:-3,duckMode:'trigger',vocal:true,deEss:.7}))
+  const copy=restoreLive(exportProject(routed))
+  assert.equal(copy.tracks[0].outputId,copy.buses[0].id)
+  assert.equal(copy.tracks[0].pan,.5)
+  assert.equal(copy.master.trim,-3)
+  assert.equal(copy.buses[0].volume,.6)
+  assert.equal(edit(copy,{type:'removeGroup',targetId:copy.buses[0].id}).tracks[0].outputId,'master')
+  for(const settings of [{deEss:2},{trim:25},{pan:1.2},{duckMode:'unsupported'},{eqGain:-19}])
+    assert.throws(()=>edit(song,mix(track,settings)))
+})
+
+test('continuous mixer automation splits seeks and wraps and follows changing Live tempo',async()=>{
+  const {automationWindows,scheduleLane}=await import('../src/mix/strip.js')
+  const {playback}=await import('../src/studio/transport.js')
+  const plan=playback({mode:'arrange',clips:[{start:0,length:3840}]},120,{from:1440,loop:{start:960,end:1920}})
+  const windows=automationWindows(plan,0,960)
+  assert.deepEqual(windows.map(w=>[w.start,w.end]),[[1440,1920],[960,1440]])
+  const result=[],log=(value,time)=>result.push([value,time])
+  scheduleLane({setValueAtTime:log,linearRampToValueAtTime:log},[{tick:0,value:0,curve:'hold'},{tick:1920,value:1,curve:'linear'}],windows,1)
+  assert.deepEqual(result,[[.75,1],[1,1.25],[.5,1.25],[.75,1.5]])
+  const live=automationWindows({dynamic:true,offset:1,tempoHistory:[{cycle:0,seconds:0,cps:.5},{cycle:1,seconds:2,cps:1}]},0,2)
+  assert.deepEqual(live.map(w=>[w.start,w.end]),[[1920,3840],[3840,7680]])
+})

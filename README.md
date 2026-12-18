@@ -52,11 +52,16 @@ Opening a project runs no code. When you play or export patterns, Strudel evalua
 
 ### Mix files
 
-In **Mixer → FX**, send several tracks to one reverb or tempo delay. The delay follows the starting tempo. Shared effects decay after a mute. Choose another track under **Duck from** and adjust depth to lower this track while the source is loud. Use **Off** to compare. These controls apply to Live, Arrange and audio export, with separate returns per stereo pair. Existing projects start with sends at zero and no sidechain.
+In **Mixer → FX**, set input trim, pan and stereo width. Boost or cut a band with EQ, dial in compression and choose which runs first. **Vocal channel** adds a de-esser. Watch the peak meter for clipping. To process several tracks together, enter a group name, click **Add group** and choose that group under **Output** on each track. Groups and the master have their own faders, meters and processing. **Dissolve group** routes its members back to the master.
+
+Send several tracks to one reverb or tempo delay. The delay follows the starting tempo. Shared effects decay after a mute. Choose another track under **Duck from** and adjust **Duck depth**. Use **Audio envelope** to follow the source level, including recorded audio, or **Note trigger** for a rhythmic dip on each hit. Use **Off** to compare. These controls apply to Live, Arrange and audio export, with separate returns per stereo pair. Existing projects start with sends at zero and no sidechain.
 
 For Strudel code buses, route a sound into `.bus(1)`. In another track use `s("bus:1")`, open its FX settings and select the sending track under **Receive buses from**. Each receiver can use one source track. Circular routes are unavailable. Matching Strudel orbits share ducking and DJ filter settings across files. Delay and room settings also reach existing sends on the orbit. Tracks retain separate audio paths so a fader can mute just its own sound. Try `s("bd*4").orbit(1).duckorbit(0).duckdepth(.8)` against `note("c3").s("saw").orbit(0)` in another file.
 
-Choose **Mixer → FX → Automate FX**. Select a parameter, then click the graph or use **Add point**. Beat zero is the beginning of the song. Each point can hold the previous value until that beat or interpolate linearly toward it. Apply the lane, then press **Update** during playback. Strudel reads values at note onsets in Live, Arrange and audio renders. Sustained notes retain their initial values. This editor covers filters, delay, reverb, pan, duck depth and post gain. Captured phrases preserve the applied note values. Cross-track code buses and continuous channel automation are separate from this note data.
+Choose **Mixer → FX → Automate FX**. Select a parameter, then click the graph or use **Add point**. Beat zero is the beginning of the song. Each point can hold the previous value until that beat or interpolate linearly toward it. Choose **Apply lane**, then press **Update** during playback.
+
+- **Channel volume ×**, **Channel pan**, **Channel low-pass**, **Delay send** and **Reverb send** change continuously, including during held notes and recordings. Volume multiplies the fader level. To record a move, start playback, open the lane, choose **Record moves**, move the slider and choose **End write**. Review the points before applying.
+- Strudel effect lanes set values at note onsets in Live, Arrange and audio renders. Sustained notes retain their initial values. Captured phrases preserve the applied note values. Mixer automation remains on the channel.
 
 In **Live**, try this two-cycle phrase.
 
@@ -115,6 +120,12 @@ Choose **Arrange** to open the timeline. Switching between Live and Arrange stop
 
 For a 16-bar variation, arrange the starter, select the lead and press R three times. Repeat other parts where you want them. At 128 BPM bar 9 starts at 15 seconds and the full arrangement exports 30 seconds.
 
+Clips show miniature notes and drum hits for simple patterns Phase can read without running code. For generative patterns, play the arrangement to see **Last performance**. This shows the events that played on the current pass. Editing the source clears stale results. The display keeps up to 2,048 marks per clip from a recent history of up to 8,192 played events. The playhead and highlights use audio output timestamps when the browser supplies them.
+
+For approved online packs, Phase can start with the opening bar ready while later samples load. **Stop** cancels pending work. If a sample misses its deadline, playback stops with a message. Retry once the pack is cached. Pinned and offline projects still check the full playback range first.
+
+To print a track, open **Mixer → FX → Freeze track** in Arrange. Phase renders a stereo WAV before channel processing and keeps the original clips muted in the project. The mixer stays editable. Keep the tempo fixed and choose **Restore track** before editing the original clips. The WAV remains in the sample library. Save a project backup to carry it with the arrangement.
+
 ## Record and assemble takes
 
 1. Open **Arrange** or create a **New audio project**. Stop playback, choose a start on the ruler and click **Record** (the red circle on a narrow screen). You can also choose **Record audio** in **Quick actions**. A take can run past the last clip. Recording makes one continuous pass even when playback looping is on.
@@ -164,6 +175,16 @@ In the local studio choose **+ New pattern** above the editor or in the Timeline
 - **Timing** — Swing delays every second grid-aligned step by 0–75% of a subdivision and shortens its gate. Rolls divide that gate after the chance decision. **View Code** shows the resulting tick weights, `.degradeBy()` and `.ply()`. With swing, reduced chance or repeated strikes this view is read-only. Use **Keep as code** for a separate editable copy. Project backups preserve the original steps, kit and hit settings.
 - **Bars** — Scroll sideways, swipe, or drag the numbered ruler to move through the pattern. Vertical lines mark each new bar. Pitch keys and drum names stay on the left. Tap a bar number to highlight it without changing any notes or hits. Editing a note or pad also highlights its bar. Scrolling horizontally highlights the bar at the center of the grid. **Add bar** appends a blank bar. **Duplicate** copies the highlighted bar to the end. **Variation** appends a drum copy with alternating accents and a quiet pickup where space permits. Duplication copies onsets and caps copied notes at the bar end. For partial bars the unused space stays silent. Changing the pattern length leaves clip boundaries unchanged. Resize clips in Arrange as needed. During playback use **Update** to hear edits on the shared clock. The playhead follows the first active linked placement across the pattern.
 - **Remove bar** deletes notes and hits that start in the highlighted bar and shifts later bars left to close the gap. Notes held over the cut lose only the time removed. Each pattern keeps at least one bar. Use **Undo** to restore a removed bar.
+
+## Compose with nodes
+
+Choose **New pattern → Modular composition**. Start with **Glass steps** to hear a melody, **Tidal pads** to design a Sound Lab voice, **Cross rhythms** to combine rhythms or **Prism** to make Hydra visuals. Each preset includes three guided steps.
+
+1. Select a node and edit its settings. Drag it or use the arrow keys to move it. Choose **Add node** to insert a compatible effect after the selected node. To rewire, click an output on the right and then an input on the left. The generated Strudel updates below the canvas.
+2. Connect music to **Pattern out**. For a custom voice, feed a melody and a Sound Lab chain into **Play patch**. One shared chain per pattern can include effects and modulation. The source patch stays intact. **Audition** previews the music in isolation. Save and run the pattern in Live to see Hydra after code review.
+3. To reuse a section, select its last node, name the group and choose **Save branch**. The group includes upstream nodes. Add a copy with its **+** button. Choose **Add pattern** or **Update pattern** to save the canvas and groups with the project. Project backups preserve editable connections and node positions.
+
+Use **Open in nodes** on a code file to convert a supported expression such as `stack(note("c3 eb3 g3 bb3").s("triangle"), s("bd ~ sd ~")).gain(0.6)`. Phase parses literal note and sound patterns, selected transforms, two-input `stack` and `cat`, and a subset of Hydra without executing the source. Functions, arbitrary JavaScript and unsupported expressions stay in the editor. Saving a conversion creates a separate, audible pattern. Mute one version in Mixer to compare them. Editing generated code by hand also preserves the earlier canvas as a separate copy option.
 
 ## Edit a visual copy
 
@@ -391,9 +412,10 @@ Code and patch imports are limited to 4,000,000 bytes per batch. ZIP archives al
 | Current file / All code | A single code file or a ZIP of source files. Visual patterns export their generated Strudel and count toward the code import limits. Import accepts .strudel, .js, .mjs, .txt and code ZIPs. Code alone does not carry custom sounds. |
 | Current sound | One .patch.json synthesizer preset. |
 | Export audio | The default is a stereo 44.1 kHz WAV normalized to −1 dBFS. Choose mono or stereo WAV at 44.1, 48 or 96 kHz, or stereo MP3 at 44.1 or 48 kHz. Choose a starting cycle in Live, set the voice limit or use 4, 6 or 8 channels for WAV. Disable normalization for matching levels across renders. |
+| Export audio → Separate WAV stems (ZIP) | One aligned stereo file per ungrouped track or group, plus one shared effects return when needed. A single pass preserves random choices and relative levels. Stems include the master level and bypass master processing and normalization. Use up to 16 files including effects, subject to the render memory limit. |
 | Record live mix | While playing, save up to three minutes of stereo WAV before monitor volume. Stop or **Save live WAV** finishes the file. Includes Csound, effects and live changes. External device returns need separate audio recording. |
 
-A cycle is four beats. At 120 BPM, eight cycles make 16 seconds. In Live choose the number of cycles. In Arrange export the full arrangement through the last clip or the selected range once, even while looping. Renders end at that boundary, so include extra time in your pattern for tails. The limit is ten minutes per render, subject to device memory. Outside take projects, the last code-level `setcpm` or `setcps` overrides the transport tempo. Live follows tempo changes in the pattern. Arrange uses one tempo for the timeline. The tempo input also updates simple `setcpm(120 / 4)` declarations.
+A cycle is four beats. At 120 BPM, eight cycles make 16 seconds. In Live choose the number of cycles. In Arrange export the full arrangement through the last clip or the selected range once, even while looping. Set **Effect tail** to include up to 30 seconds of decay without triggering more notes. The limit is ten minutes per render, subject to device memory. Outside take projects, the last code-level `setcpm` or `setcps` overrides the transport tempo. Live follows tempo changes in the pattern. Arrange uses one tempo for the timeline. The tempo input also updates simple `setcpm(120 / 4)` declarations.
 
 ## Compatibility
 

@@ -1,4 +1,5 @@
 import { ReplSettings } from './strudel/ReplSettings.jsx'
+import { stemList } from './mix/stems.js'
 import { OfflineStatus } from './platform/OfflineStatus.jsx'
 import { recordingAccept } from './platform/recordingImport'
 import { exportRequirements } from './strudel/requirements.js'
@@ -252,6 +253,8 @@ function audibleLayers(song, range, bpm) {
   return tracks.filter(t => destinations.has(t.id) && mixLevel(t, tracks) > 0).length
 }
 function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHost, sampleStatus }) {
+  const [stems,split] = useState(false)
+  const [tail,setTail] = useState(0)
   const [omissions, showOmissions] = useState(null)
   const [rate, setRate] = useState(sampleRate)
   const [channels, setChannels] = useState(2)
@@ -273,9 +276,11 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
     range.end += range.start
   }
   const tempo = resolved?.bpm ?? bpm
-  const seconds = live && resolved ? resolved.seconds : secondsAt(range.end - range.start, tempo)
+  const seconds = live && resolved ? resolved.seconds : secondsAt(range.end - range.start, tempo)+Number(tail)
   const audible = audibleLayers(song, range, tempo)
-  const size = seconds * (format === 'wav' ? rate * channels * 2 : 24000) / 1e6
+  const outputs = stems ? stemList(song) : null
+  const width = outputs ? outputs.length * 2 : channels
+  const size = seconds * (format === 'wav' ? rate * width * 2 : 24000) / 1e6
   useEffect(() => () => controller.current?.abort(), [])
   function cancel() {
     controller.current?.abort()
@@ -293,6 +298,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
     try {
       const blob = await renderSong(song, {
         range, format, readAsset, sampleHost, rate, channels, polyphony:Number(polyphony), normalize,
+        stems:outputs,tailSeconds:Number(tail),
         onWarning: (e) => warnings.add(e.message),
         onPlan: plan => {
           setResolved(plan)
@@ -304,12 +310,12 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
         onProgress: (p) => report(clamp(p, 0, 1)),
       })
       if (c.signal.aborted) return
-      download(song.name + '.' + format, blob)
+      download(song.name + (stems?'.stems.zip':'.'+format), blob)
       if (warnings.size) {
         showOmissions([...warnings])
       } else {
         close()
-        notify(format.toUpperCase() + ' exported')
+        notify(stems?'Stems exported':format.toUpperCase() + ' exported')
       }
     } catch (e) {
       if (!c.signal.aborted) {
@@ -340,7 +346,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
               aria-pressed={format === f}
               aria-label={f.toUpperCase()}
               onClick={() => {
-                if (f==='mp3') {setChannels(2);setRate(r=>Math.min(r,48000))}
+                if (f==='mp3') {split(false);setChannels(2);setRate(r=>Math.min(r,48000))}
                 setFormat(f)
               }}
               className={format === f ? 'active' : ''}
@@ -350,6 +356,16 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
           ))}
         </div>
         <small className="render-summary">{channels===2 ? 'Stereo' : channels===1 ? 'Mono' : channels+' channels'} · {rate/1000} kHz · {format === 'wav' ? '16-bit PCM' : '192 kbps'} · {normalize ? 'Peak normalized' : 'Original levels'}</small>
+        {format==='wav' && <label className="dialog-line">Separate WAV stems (ZIP)
+          <input type="checkbox" checked={stems} disabled={busy} onChange={e=>{
+            split(e.target.checked)
+            if(e.target.checked){setChannels(2);setNormalize(false)}
+          }}/>
+        </label>}
+        {stems && <small>{outputs.length} aligned stereo files · Grouped tracks print together. Shared sends print once. Master level applies before master effects.</small>}
+        <label className="dialog-line">Effect tail (seconds)
+          <input type="number" disabled={busy} value={tail} min="0" max="30" step="0.1" required onChange={e=>{setResolved(null);setTail(e.target.value)}}/>
+        </label>
         <div className={live ? 'cycle-range' : ''}>
           {live && <label className="dialog-line">Start cycle
             <input type="number" min="0" step="0.25" required disabled={busy} value={startCycle}
@@ -390,14 +406,14 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
         {exportRequirements(song).map(note=><p key={note}>{note}</p>)}
         <details className="render-settings">
           <summary>Output settings</summary>
-          {!live && <small>Estimated memory for audio alone · {(seconds * rate * channels * 4 / 1e6).toFixed(1)} MB</small>}
+          {!live && <small>Estimated memory for audio alone · {(seconds * rate * width * 4 / 1e6).toFixed(1)} MB</small>}
           <label className="dialog-line">Sample rate
             <select value={rate} disabled={busy} onChange={e=>setRate(Number(e.target.value))}>
               {[44100,48000,...(format==='wav'?[96000]:[])].map(r=><option key={r} value={r}>{r/1000} kHz</option>)}
             </select>
           </label>
           {format==='wav' && <label className="dialog-line">Channels
-            <select value={channels} disabled={busy} onChange={e=>setChannels(Number(e.target.value))}>
+            <select value={channels} disabled={busy||stems} onChange={e=>setChannels(Number(e.target.value))}>
               <option value="1">Mono</option><option value="2">Stereo</option>
               {[4,6,8].map(n=><option key={n} value={n}>{n} · {n/2} stereo pairs</option>)}
             </select>
@@ -407,7 +423,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
             <input type="number" disabled={busy} required min="1" max="512" value={polyphony} onChange={e=>setPolyphony(e.target.value)}/>
           </label>
           <label className="dialog-line">Normalize peak to −1 dB
-            <input type="checkbox" disabled={busy} checked={normalize} onChange={e=>setNormalize(e.target.checked)}/>
+            <input type="checkbox" disabled={busy||stems} checked={normalize} onChange={e=>setNormalize(e.target.checked)}/>
           </label>
           {!normalize && <small>Levels above full scale will clip. Lower the track levels if needed.</small>}
         </details>
@@ -426,7 +442,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
           </button>
           <button className="primary" disabled={busy}>
             <Download />
-            {busy ? 'Rendering ' + Math.round(progress * 100) + '%' : 'Export ' + format.toUpperCase()}
+            {busy ? 'Rendering ' + Math.round(progress * 100) + '%' : stems?'Export stems':'Export ' + format.toUpperCase()}
           </button>
         </footer>
       </form>
