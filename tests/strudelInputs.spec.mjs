@@ -5,7 +5,7 @@ test('live widgets write the right source values and sample pointer axes without
 }) => {
   await page.goto('/')
   await page.getByTitle('Import', { exact: true }).click()
-  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.getByLabel('Open code as a new project').check()
   await page.locator('dialog input[type=file]').setInputFiles({
     name: 'controls.strudel',
     mimeType: 'text/plain',

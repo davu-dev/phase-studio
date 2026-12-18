@@ -21,8 +21,14 @@ export function Logo() {
     </svg>
   )
 }
-export function Popover({ anchor, children, onClose, align = 'left', up = false, point, className = '' }) {
+function menuItems(el) {
+  return [...el.querySelectorAll('button:enabled')].filter(button => button.getClientRects().length)
+}
+export function Popover({ anchor, children, onClose, align = 'left', up = false, point, className = '', focusMenu = false }) {
   const ref = useRef(null)
+  useLayoutEffect(() => {
+    if (focusMenu) menuItems(ref.current)[0]?.focus({ preventScroll: true })
+  }, [focusMenu])
   useLayoutEffect(() => {
     const el = ref.current
     const place = () => {
@@ -42,19 +48,35 @@ export function Popover({ anchor, children, onClose, align = 'left', up = false,
     const outside = (e) => {
       if (!el.contains(e.target) && !anchor?.contains(e.target)) onClose()
     }
-    const escape = (e) => {
+    const navigate = (e) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
         onClose()
         anchor?.focus()
+        return
       }
+      if (e.target !== anchor && !el.contains(e.target)) return
+      if (e.key === 'Tab') {
+        onClose()
+        anchor?.focus()
+        return
+      }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+      const items = menuItems(el)
+      if (!items.length) return
+      e.preventDefault()
+      e.stopPropagation()
+      const index = items.indexOf(e.target)
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 :
+        e.key === 'ArrowDown' ? (index + 1) % items.length : (index <= 0 ? items.length : index) - 1
+      items[next].focus()
     }
     document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('keydown', escape, true)
+    document.addEventListener('keydown', navigate, true)
     window.addEventListener('resize', place)
     return () => {
       document.removeEventListener('pointerdown', outside, true)
-      document.removeEventListener('keydown', escape, true)
+      document.removeEventListener('keydown', navigate, true)
       window.removeEventListener('resize', place)
     }
   }, [anchor, point, up, align, onClose])
@@ -73,6 +95,7 @@ export function Popover({ anchor, children, onClose, align = 'left', up = false,
 }
 export function MenuButton({ children, menu, align, up, menuClassName, ...props }) {
   const [anchor, set] = useState(null)
+  const keyboard = useRef(false)
   return (
     <>
       <button
@@ -80,12 +103,22 @@ export function MenuButton({ children, menu, align, up, menuClassName, ...props 
         type="button"
         aria-haspopup="true"
         aria-expanded={!!anchor}
-        onClick={(e) => set(anchor ? null : e.currentTarget)}
+        onKeyDown={e => {
+          if (e.key !== 'ArrowDown' || anchor) return
+          e.preventDefault()
+          e.stopPropagation()
+          keyboard.current = true
+          set(e.currentTarget)
+        }}
+        onClick={e => {
+          keyboard.current = e.detail === 0
+          set(anchor ? null : e.currentTarget)
+        }}
       >
         {children}
       </button>
       {anchor && (
-        <Popover anchor={anchor} onClose={() => set(null)} align={align} up={up} className={menuClassName}>
+        <Popover anchor={anchor} onClose={() => set(null)} align={align} up={up} className={menuClassName} focusMenu={keyboard.current}>
           {menu}
         </Popover>
       )}

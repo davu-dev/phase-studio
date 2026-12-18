@@ -40,26 +40,26 @@ export default function CaptureDialog({ song, trace, clipId, selection, close, s
   function submit() {
     try {
       if (start === '' || end === '' || +start < group.start || +end > group.end)
-        throw Error('Choose a range inside this played pass.')
+        throw Error('Choose a start and end within the displayed tick range.')
       const phrase = capture(trace.events, { ...group, start: +start, end: +end }, trace.patches, song)
-      if (!phrase.events.length) throw Error('No played onsets here. Choose a different range.')
+      if (!phrase.events.length) throw Error('No notes started in this range. Try a wider selection.')
       save(group.name, phrase, +start)
       close()
     } catch (e) { fail(e.message) }
   }
   return (
     <Modal title="Capture selection" width={520} onClose={close}>
-      {!group ? <p>Play an audible pattern in this mode first, then open Capture selection again.</p> : <>
-        <p>Copy played onsets from one pass into a muted {song.mode === 'live' ? 'pattern' : 'clip'}.
-          Keeps pitch, sound, gain and timing rounded to ticks. Effects and mix stay with the original.</p>
-        {trace.converted && <p>Played seconds are mapped to {trace.bpm} BPM. Use Capture performance to keep the tempo history.</p>}
+      {!group ? <p>Play a pattern with the track unmuted. Then return here to copy the notes you heard.</p> : <>
+        <p>Copy the notes you heard into a muted {song.mode === 'live' ? 'pattern' : 'clip'}.
+          The copy keeps pitch, sound, gain and timing rounded to ticks. Effects and mix settings stay with the original.</p>
+        {trace.converted && <p>The copy uses {trace.bpm} BPM. Use Capture performance to keep tempo changes.</p>}
         <label>Played source
           <select className="capture-source" value={index} onChange={e => change(+e.target.value)}>
             {groups.map((g, i) => <option key={i} value={i}>{g.label}</option>)}
           </select>
         </label>
         <small>Played ticks {group.start}–{group.end} · Revision {trace.revision}</small>
-        {trace.truncated && <p className="failure">Only the last 8,192 onsets remain. Earlier material may be missing.</p>}
+        {trace.truncated && <p className="failure">Only the last 8,192 notes are available. Earlier material may be missing.</p>}
         <div className="capture-fields">
           <label>Start tick<input type="number" min={group.start} value={start} onChange={e => from(e.target.value)} /></label>
           <label>End tick<input type="number" max={group.end} value={end} onChange={e => to(e.target.value)} /></label>

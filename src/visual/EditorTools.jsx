@@ -1,12 +1,13 @@
 import { sampleKey } from '../strudel/sampleRegistry'
 import { controls } from './sample'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, CodeXml, Copy, Dices, Plus, Redo2, Undo2 } from 'lucide-react'
+import { ArrowLeft, CodeXml, Copy, Dices, Minus, MoveHorizontal, Plus, Redo2, Undo2 } from 'lucide-react'
 import { IconButton } from '../ui'
+import ZoomControls from '../ZoomControls'
 import { getTick } from '../engine'
 import { previewEvent, stopPreview } from '../synth'
 import { ticksPerCycle as bar } from '../studio/time'
-import { appendBar } from './phraseEdits'
+import { appendBar, removeBar } from './phraseEdits'
 import { PatternIcon } from './CodePreview'
 import './editors.css'
 
@@ -65,7 +66,7 @@ export function Audition({ label, event, audio, children, ...props }) {
     onClick={e => { if (!e.detail) audition(event, audio) }}>{children}</button>
 }
 
-function Needle({ playing, position, length, clips, arrange, start }) {
+function Needle({ playing, position, length, clips, arrange, bars }) {
   const ref = useRef()
   useEffect(() => {
     let frame
@@ -73,30 +74,141 @@ function Needle({ playing, position, length, clips, arrange, start }) {
       const tick = playing ? getTick() : position
       const clip = arrange && clips.find(c => !c.muted && tick >= c.start && tick < c.start + c.length)
       const origin = clip ? (clip.clock === 'song' ? 0 : clip.start) - clip.offset : 0
-      const t = (tick - origin) % length - start
-      ref.current.hidden = (arrange && !clip) || t < 0 || t >= bar
-      ref.current.style.left = t / bar * 100 + '%'
+      const t = (tick - origin) % length
+      ref.current.hidden = (arrange && !clip) || t < 0
+      ref.current.style.left = t / (bars * bar) * 100 + '%'
       if (playing) frame = requestAnimationFrame(draw)
     }
     draw()
     return () => cancelAnimationFrame(frame)
-  }, [playing, position, length, clips, arrange, start])
+  }, [playing, position, length, clips, arrange, bars])
   return <i className="grid-needle" ref={ref} />
 }
 
+// The sticky pitch/kit column takes no time. Measure the timeline itself so
+// zooming, native scrollbars and narrower sidebars all use the same scale.
+function dimensions(node, bars) {
+  const track = node.querySelector('.grid-overlay')
+  return { unit: track.offsetWidth / bars, width: node.clientWidth - track.offsetLeft }
+}
+
+export function revealTick(node, tick, bars) {
+  const { unit, width } = dimensions(node, bars)
+  const x = tick / bar * unit
+  const margin = Math.min(width / 4, 48)
+  if (x < node.scrollLeft + margin) node.scrollLeft = x - margin
+  else if (x > node.scrollLeft + width - margin) node.scrollLeft = x - width + margin
+}
+
+function Ruler({ scroll, title, bars, barIndex, focusBar, steps, first, last }) {
+  const drag = useRef()
+  const dragged = useRef(false)
+  const ruler = useRef()
+  function moveHighlight(e, i) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    const next = i + (e.key === 'ArrowRight' ? 1 : -1)
+    const marker = ruler.current.querySelectorAll('.bar-marker')[next]
+    if (!marker) return
+    marker.focus({ preventScroll: true })
+    marker.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    focusBar(next)
+  }
+  useEffect(() => {
+    const element = ruler.current
+    const wheel = e => {
+      const node = scroll.current
+      if (e.ctrlKey || e.shiftKey || e.deltaX || node.scrollWidth <= node.clientWidth) return
+      e.preventDefault()
+      node.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? node.clientWidth : 1)
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [scroll])
+  return <div className="grid-ruler" ref={ruler} title="Drag or scroll the ruler to move through the pattern"
+    onPointerDown={e => {
+      dragged.current = false
+      if (e.button || e.pointerType === 'touch') return
+      const handle = e.target.closest('.bar-marker') ?? e.currentTarget
+      handle.setPointerCapture(e.pointerId)
+      drag.current = { id: e.pointerId, x: e.clientX, left: scroll.current.scrollLeft }
+    }}
+    onPointerMove={e => {
+      const d = drag.current
+      if (d?.id !== e.pointerId) return
+      if (Math.abs(d.x - e.clientX) > 4) dragged.current = true
+      if (dragged.current) scroll.current.scrollLeft = d.left + d.x - e.clientX
+    }}
+    onLostPointerCapture={() => { drag.current = null }}>
+    <strong>{title}<MoveHorizontal size={14} aria-hidden="true" /></strong>
+    <div className="ruler-bars">
+      {Array.from({ length: bars }, (_, i) =>
+        <div key={i} className="ruler-bar" aria-current={i === barIndex ? 'true' : undefined}>
+          <button className="bar-marker" aria-pressed={i === barIndex}
+            tabIndex={i === barIndex ? 0 : -1} onKeyDown={e => moveHighlight(e, i)}
+            title={'Highlight bar ' + (i + 1) + ' for bar edits'}
+            onClick={e => { if (!e.detail || !dragged.current) focusBar(i) }}>Bar {i + 1}</button>
+          {i >= first && i < last && <div className="ruler-steps" aria-hidden="true">
+            {Array.from({ length: steps }, (_, j) =>
+              <span key={j} className={j % (steps / 4) ? '' : 'beat'}>{j + 1}</span>)}
+          </div>}
+        </div>)}
+    </div>
+  </div>
+}
+
 export function Grid({ clock, steps, children, scroll, title, width = 36, className = '', ...props }) {
-  const { length, start } = clock
-  return <div className={'music-scroll ' + className} ref={scroll} {...props}>
-    <div className="music-grid" style={{ '--min': width * steps + 'px', '--steps': steps }}>
-      <div className="grid-ruler">
-        <strong>{title}</strong>
-        <div>{Array.from({ length: steps }, (_, i) => <span key={i} className={i % (steps/4) ? '' : 'beat'}>
-          {i + 1}
-        </span>)}</div>
-      </div>
-      {children}
-      <div className="grid-overlay">
-        {length - start < bar && <div className="grid-end" style={{ left: 100 * (length - start) / bar + '%' }} />}
+  const { length, bars, barIndex, focusBar, viewport, zoom } = clock
+  // Render the visible pads plus neighboring bars. A 64-bar pattern can
+  // otherwise create over 32,000 buttons for the default kit alone.
+  const [leftBar, setLeftBar] = useState(barIndex)
+  const first = bars <= 4 ? 0 : Math.max(0, Math.min(leftBar, bars - 1) - 1)
+  const last = bars <= 4 ? bars : Math.min(bars, leftBar + Math.ceil(1.5 / zoom) + 2)
+  useLayoutEffect(() => {
+    const node = scroll.current
+    const view = viewport.current
+    view.node = node
+    let previousWidth
+    function restore() {
+      const { unit, width } = dimensions(node, bars)
+      if (!unit || width <= 0 || width === previousWidth) return
+      previousWidth = width
+      // Preserve the left tick on zoom and resize unless the focused bar
+      // would disappear from the narrower viewport.
+      const target = Math.min(view.target, bars - 1)
+      const outside = view.left + width / unit <= target || view.left >= target + 1
+      node.scrollLeft = (outside ? target : view.left) * unit
+      view.editedAt = undefined
+      view.x = node.scrollLeft
+      view.left = view.x / unit
+      setLeftBar(Math.floor(view.left))
+    }
+    restore()
+    const observer = new ResizeObserver(restore)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [bars, steps, scroll, viewport, zoom])
+  function pan(e) {
+    const node = e.currentTarget
+    const view = viewport.current
+    if (node.scrollLeft === view.x || !node.clientWidth) return
+    const { unit, width } = dimensions(node, bars)
+    view.x = node.scrollLeft
+    view.left = view.x / unit
+    setLeftBar(Math.floor(view.left))
+    // A keyboard edit can reveal a note before its scroll event arrives.
+    if (view.x !== view.editedAt) focusBar(Math.floor((view.x + width / 2) / unit))
+    view.editedAt = undefined
+  }
+  const style = { '--min': width * steps * bars + 'px', '--bars': bars, '--steps': steps * bars, '--grid-zoom': zoom }
+  return <div className={'music-scroll ' + className} ref={scroll} onScroll={pan} {...props}>
+    <div className="music-grid" style={style}>
+      <Ruler {...{ scroll, title, bars, barIndex, focusBar, steps, first, last }} />
+      {typeof children === 'function' ? children({ firstStep: first * steps, lastStep: last * steps }) : children}
+      <div className="grid-overlay" aria-hidden="true">
+        {Array.from({ length: bars - 1 }, (_, i) =>
+          <i key={i} className="bar-divider" style={{ left: 100 * (i + 1) / bars + '%' }} />)}
+        {length < bar * bars && <div className="grid-end" style={{ left: 100 * length / (bars * bar) + '%' }} />}
         <Needle {...clock} />
       </div>
     </div>
@@ -109,13 +221,35 @@ export function VisualEditor({ file, project, voices, audio, history, travel, pr
   const { phrase } = pattern
   const { events, length } = phrase
   const clips = project.clips.filter(c => c.patternId === file.id)
-  const [current, setPage] = useState(() => events.length ? Math.floor(Math.min(...events.map(e => e.tick)) / bar) : 0)
-  const pages = Math.ceil(length / bar)
-  const page = Math.min(pages - 1, current)
-  const start = page * bar
+  const [current, setCurrent] = useState(() => events.length ? Math.floor(Math.min(...events.map(e => e.tick)) / bar) : 0)
+  const bars = Math.ceil(length / bar)
+  const barIndex = Math.min(bars - 1, current)
+  const viewport = useRef({ left: current, target: current })
+  function focusBar(index) {
+    viewport.current.editedAt = viewport.current.node?.scrollLeft
+    viewport.current.target = Math.max(0, Math.min(bars - 1, index))
+    setCurrent(viewport.current.target)
+  }
   const drums = pattern.kind === 'drums'
-  const clock = { start, length, clips, playing: playing && visible, position, arrange: !!back }
+  const [zoom, setZoom] = useState(1)
+  const clock = { bars, barIndex, focusBar, viewport, zoom, length, clips, playing: playing && visible, position, arrange: !!back }
   const [selection, select] = useState()
+  function changeZoom(next) {
+    if (next === zoom) return
+    const view = viewport.current
+    const { unit, width } = dimensions(view.node, bars)
+    // Keep a visible selection in place. Otherwise zoom around the middle
+    // of the view, keeping the start pinned when we're at the beginning.
+    const event = events[drums ? selection : selection?.[0]]
+    const left = view.node.scrollLeft
+    let anchor = left ? width / 2 : 0
+    if (event && Math.floor(event.tick / bar) === barIndex) {
+      const x = event.tick / bar * unit - left
+      if (x >= 0 && x < width) anchor = x
+    }
+    view.left = Math.max(0, (left + anchor * (1 - zoom / next)) / unit)
+    setZoom(next)
+  }
   const localEdit = useRef()
   // Event indexes remain meaningful for edits made by the active editor.
   // A code replacement or history jump can put another event at that index.
@@ -139,33 +273,47 @@ export function VisualEditor({ file, project, voices, audio, history, travel, pr
     }
   }
   function append(mode) {
-    if (save(() => mode === 'blank' ? { ...phrase, length: (pages + 1) * bar }
-      : appendBar(phrase, page, mode === 'variation'))) {
-      setPage(pages)
-      if (clips.length) notify('Pattern extended · Resize clips in Timeline to play the new bar')
+    if (save(() => mode === 'blank' ? { ...phrase, length: (bars + 1) * bar }
+      : appendBar(phrase, barIndex, mode === 'variation'))) {
+      select(undefined)
+      viewport.current.left = bars
+      viewport.current.target = bars
+      setCurrent(bars)
+      if (clips.length) notify('Bar added. Extend the clips in Arrange to hear it.')
     }
   }
-  const filled = events.some(e => e.tick >= start && e.tick < start + bar)
+  function remove() {
+    if (bars <= 1 || !save(() => removeBar(phrase, barIndex))) return
+    select(undefined)
+    const next = Math.min(barIndex, bars - 2)
+    viewport.current.left = Math.min(viewport.current.left, next)
+    focusBar(next)
+    notify('Removed bar ' + (barIndex + 1) + (clips.length ? ' · Clip lengths unchanged' : ''))
+  }
+  const filled = events.some(e => Math.floor(e.tick / bar) === barIndex)
   return <section className="visual-editor" style={{ '--track': file.color }}>
     <div className="phrase-heading">
       {back && <button onClick={back} title="Back to timeline" aria-label="Timeline"><ArrowLeft /><span>Timeline</span></button>}
-      <strong><PatternIcon kind={file.kind} />{drums ? 'Drums' : 'Piano Roll'}</strong>
-      <span>{events.length} {events.length === 1 ? 'event' : 'events'} · {length} ticks</span>
-      {clips.length > 1 && <em>Edits all {clips.length} linked clips</em>}
-      {file.muted && <button className="phrase-muted" onClick={unmute}>Muted layer · Unmute</button>}
-      <div className="grid-tools bar-tools">
-        <IconButton title="Previous bar" disabled={!page} onClick={() => setPage(page - 1)}><ChevronLeft /></IconButton>
-        <Choice label="Bar" value={page} options={Array.from({ length: pages }, (_, i) => [i, (i + 1) + ' / ' + pages])}
-          change={v => setPage(+v)} />
-        <IconButton title="Next bar" disabled={page === pages - 1} onClick={() => setPage(page + 1)}><ChevronRight /></IconButton>
-        <button aria-label="Add bar" title="Append a blank bar" disabled={pages === 64} onClick={() => append('blank')}>
-          <Plus /><span>Add bar</span></button>
-        <button aria-label="Duplicate bar" title="Append a copy of this bar" disabled={pages === 64}
-          onClick={() => append('copy')}><Copy /><span>Duplicate</span></button>
-        {drums && <button aria-label="Variation" title="Append a copy with new accents and a pickup"
-          disabled={pages === 64 || !filled} onClick={() => append('variation')}><Dices /><span>Variation</span></button>}
+      <div className="phrase-info">
+        <strong><PatternIcon kind={file.kind} />{drums ? 'Drums' : 'Piano Roll'}</strong>
+        <span>{events.length} {events.length === 1 ? 'event' : 'events'} · {length % bar ? length + ' ticks' : bars === 1 ? '1 bar' : bars + ' bars'}</span>
       </div>
-      <div className="spacer" />
+      {clips.length > 1 && <em>Edits all {clips.length} linked clips</em>}
+      {file.muted && <button className="phrase-muted" onClick={unmute}>Unmute pattern</button>}
+      <div className="grid-tools bar-tools">
+        <button aria-label="Add bar" title="Append a blank bar" disabled={bars === 64} onClick={() => append('blank')}>
+          <Plus /><span>Add bar</span></button>
+        <button aria-label="Duplicate bar" title={'Append a copy of bar ' + (barIndex + 1)} disabled={bars === 64}
+          onClick={() => append('copy')}><Copy /><span>Duplicate bar {barIndex + 1}</span></button>
+        {drums && <button aria-label="Variation" title={'Append a variation of bar ' + (barIndex + 1) + ' with new accents and a pickup'}
+          disabled={bars === 64 || !filled} onClick={() => append('variation')}><Dices /><span>Variation</span></button>}
+        <button className="remove-bar" aria-label="Remove bar" disabled={bars === 1} onClick={remove}
+          title={bars === 1 ? 'Keep at least one bar' : 'Remove bar ' + (barIndex + 1) + ' and close the gap'}>
+          <Minus /><span>Remove bar {barIndex + 1}</span></button>
+      </div>
+      <div className="grid-zoom" role="group" aria-label="Horizontal zoom">
+        {visible && <ZoomControls value={zoom} onChange={changeZoom} />}
+      </div>
       <IconButton title="Undo project edit" disabled={!history.canUndo} onClick={() => travel('undo')}><Undo2 /></IconButton>
       <IconButton title="Redo project edit" disabled={!history.canRedo} onClick={() => travel('redo')}><Redo2 /></IconButton>
       <button className="secondary" onClick={preview}><CodeXml />View Code</button>

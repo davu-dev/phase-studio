@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 test('inline and global visuals follow playback and retire when stopped', async ({ page }) => {
   await page.goto('/')
   await page.getByTitle('Import', { exact: true }).click()
-  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.getByLabel('Open code as a new project').check()
   await page.locator('dialog input[type=file]').setInputFiles({
     name: 'visual.strudel',
     mimeType: 'text/plain',

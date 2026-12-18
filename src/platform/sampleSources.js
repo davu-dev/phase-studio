@@ -153,7 +153,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
         }
         const allowed = await waiting.get(permission)
         signal.throwIfAborted()
-        if (!allowed) throw Error('Sample permission denied for ' + origin + '. Retry from Samples → Packs.')
+        if (!allowed) throw Error('Sample permission denied for ' + origin + '. Retry from Sample library → Packs.')
         grants.add(origin)
         if (speech) speechGrants.add(url)
       }
@@ -272,12 +272,12 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       const pin = saved.get(url)
       let raw
       const required = requiredURLs.has(url)
-      if (required && pinned.detached?.includes(pin.digest)) throw Error('Sample offline. Relink '+pin.digest+' in Samples → Packs.')
+      if (required && pinned.detached?.includes(pin.digest)) throw Error('Sample offline. Relink '+pin.digest+' in Sample library → Packs.')
       if (pin) raw = (!required && active?.bytes.get(pin.digest)) || await bounded(signal, () => readAsset?.(pin.digest), 20000, 'Reading pinned sample timed out.')
-      if (required && !raw) throw Error('Missing pinned audio. Relink '+pin.digest+' in Samples → Packs.')
+      if (required && !raw) throw Error('Missing pinned audio. Relink '+pin.digest+' in Sample library → Packs.')
       if (!raw && url.startsWith('folder:')) {
         const file = files.get(url)
-        if (!file) throw Error('Sample folder offline. Reconnect it in Samples → Packs.')
+        if (!file) throw Error('Sample folder offline. Reconnect it in Sample library → Packs.')
         raw = new Uint8Array(await bounded(signal, () => file.arrayBuffer(), 20000, 'Reading sample timed out.'))
       }
       if (!raw) raw = await request(url)

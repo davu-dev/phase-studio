@@ -2,9 +2,9 @@ import { test, expect } from '@playwright/test'
 
 test('a committed Hydra scene follows pattern time and leaves with the performance', async ({ page }) => {
   await page.goto('/')
-  await page.getByTitle('Strudel workspace').click()
+  await page.getByRole('button', { name: 'Examples & patterns', exact: true }).click()
   await page.getByRole('button', { name: /Prism/ }).click()
-  await page.getByRole('button', { name: 'Open as new set' }).click()
+  await page.getByRole('button', { name: 'Open as new project' }).click()
   await expect(page.locator('iframe[data-hydra]')).toHaveCount(0)
   await page.locator('.run').click()
   await page.getByRole('button', { name: 'Run trusted code' }).click()
@@ -36,7 +36,7 @@ test('a committed Hydra scene follows pattern time and leaves with the performan
 test('feedStrudel shows the transformed punchcard without a second dry canvas', async ({ page }) => {
   await page.goto('/')
   await page.getByTitle('Import', { exact: true }).click()
-  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.getByLabel('Open code as a new project').check()
   await page.locator('dialog input[type=file]').setInputFiles({
     name: 'feed.strudel',
     mimeType: 'text/plain',
@@ -65,7 +65,7 @@ test('feedStrudel shows the transformed punchcard without a second dry canvas', 
 async function perform(page, source) {
   await page.goto('/')
   await page.getByTitle('Import', { exact: true }).click()
-  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.getByLabel('Open code as a new project').check()
   await page.locator('dialog input[type=file]').setInputFiles({
     name: 'shader.strudel',
     mimeType: 'text/plain',

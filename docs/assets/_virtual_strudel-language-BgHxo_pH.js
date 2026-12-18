@@ -24542,7 +24542,7 @@ function sampleContext(A) {
     if (!o) {
       const U = g.get(r);
       if (c && (!U || c.revision || U.assetId !== c.assetId))
-        throw Error("Sample changed. Pin the played samples in Samples → Packs and play again.");
+        throw Error("Sample changed. Pin the played samples in Sample library → Packs and play again.");
       if (c && c.settings !== localSettings(U))
         throw Error("Sample settings changed. Restore the played settings or play again before converting.");
       return U;
@@ -28386,7 +28386,7 @@ function installControls(A, B, Q) {
   let g = {};
   const E = { pointer: !1, keys: [], widgets: [], global: [], sources: [] }, w = /* @__PURE__ */ new Map(), e = /* @__PURE__ */ new Map(), c = (H) => A.keyAlias.get(H) ?? H, D = (H, p) => "uiSlider_" + H + "_" + p;
   function r(H, p) {
-    if (H.length >= 64) throw Error("Use at most 64 live controls or visualizations per set.");
+    if (H.length >= 64) throw Error("Use at most 64 live controls or visualizations per project.");
     return H.push(p), p;
   }
   function o(H, p, K) {

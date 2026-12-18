@@ -1,9 +1,9 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { Eraser, Plus, Trash2, Volume2 } from 'lucide-react'
 import { drumNames } from '../synthDrums'
 import { ticksPerCycle as bar } from '../studio/time'
 import { drumLanes } from './phraseEdits'
-import { audition, Audition, Choice, Grid, NumberBox, SampleSettings, voiceChoice } from './EditorTools'
+import { audition, Audition, Choice, Grid, NumberBox, revealTick, SampleSettings, voiceChoice } from './EditorTools'
 
 const drums = {
   bd: 'Kick', sd: 'Snare', hh: 'Hi-hat', oh: 'Open hat', cp: 'Clap', rim: 'Rim',
@@ -13,7 +13,7 @@ const drums = {
 
 export default function DrumGrid({ audio, phrase, clock, save, voices: patches, selection: selected = -1, select }) {
   const { steps = 16, swing = 0, events, length } = phrase
-  const { start } = clock
+  const scroll = useRef()
   const [erase, setErase] = useState(false)
   const lanes = drumLanes(phrase)
   const labels = new Map([...Object.entries(drums), ...patches.map(p => [p.slug, p.name])])
@@ -21,12 +21,10 @@ export default function DrumGrid({ audio, phrase, clock, save, voices: patches, 
   const unused = [...sounds].filter(sound => !lanes.includes(sound))
   const step = bar / steps
   const cells = new Map()
-  const here = e => e && e.tick >= start && e.tick < start + bar
-  const hit = here(events[selected]) ? events[selected] : null
-  const active = hit && Math.floor((hit.tick - start) / step)
+  const hit = events[selected]
+  const active = hit && Math.floor(hit.tick / step)
   events.forEach((e, i) => {
-    if (!here(e)) return
-    const key = e.sound + ':' + Math.floor((e.tick - start) / step)
+    const key = e.sound + ':' + Math.floor(e.tick / step)
     if (!cells.has(key)) cells.set(key, [])
     cells.get(key).push(i)
   })
@@ -34,7 +32,11 @@ export default function DrumGrid({ audio, phrase, clock, save, voices: patches, 
     if (save({ ...phrase, events: events.filter((_, i) => index !== i) })) select(-1)
   }
   function edit(change) {
-    save({ ...phrase, events: events.map((e, i) => i === selected ? { ...e, ...change } : e) })
+    if (!save({ ...phrase, events: events.map((e, i) => i === selected ? { ...e, ...change } : e) })) return
+    if (change.tick != null) {
+      revealTick(scroll.current, change.tick, clock.bars)
+      clock.focusBar(Math.floor(change.tick / bar))
+    }
   }
   function lane(sound) {
     return hit?.sound===sound ? hit : events.find(e=>e.sound===sound) ?? voiceChoice(audio,sound)
@@ -49,6 +51,7 @@ export default function DrumGrid({ audio, phrase, clock, save, voices: patches, 
       }) })) audition(choice, audio)
   }
   function tap(sound, tick, indexes, index) {
+    clock.focusBar(Math.floor(tick / bar))
     if (index == null) {
       if (erase) return
       const {sample} = lane(sound)
@@ -64,17 +67,21 @@ export default function DrumGrid({ audio, phrase, clock, save, voices: patches, 
       audition(events[next], audio)
     }
   }
-  function navigate(e, lane, step, index) {
+  function navigate(e, lane, column, index) {
     if (e.ctrlKey || e.metaKey || e.altKey) return
-    if (e.key === 'ArrowLeft') step--
-    else if (e.key === 'ArrowRight') step++
+    if (e.key === 'ArrowLeft') column--
+    else if (e.key === 'ArrowRight') column++
     else if (e.key === 'ArrowUp') lane--
     else if (e.key === 'ArrowDown') lane++
     else if (['Backspace', 'Delete'].includes(e.key) && index != null) remove(index)
     else return
     e.preventDefault()
-    const rows = e.currentTarget.closest('.music-grid').querySelectorAll('.kit-pads')
-    rows[lane]?.children[step]?.focus()
+    const rows = scroll.current.querySelectorAll('.kit-pads')
+    const pad = rows[lane]?.querySelector('[data-step="' + column + '"]')
+    if (!pad || pad.disabled) return
+    pad.focus({ preventScroll: true })
+    pad.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    clock.focusBar(Math.floor(column / steps))
   }
   return <>
     <div className="grid-tools">
@@ -84,8 +91,9 @@ export default function DrumGrid({ audio, phrase, clock, save, voices: patches, 
       <button disabled={!unused.length} onClick={() => save({ ...phrase, kit: [...lanes, unused[0]] })}><Plus />Lane</button>
       <span className="grid-hint">Tap a step to add or select · Tap again to remove</span>
     </div>
-    <Grid clock={clock} steps={steps} title="Kit" className="kit-scroll" width={40}>
-      {lanes.map((sound, row) =>
+    <Grid clock={clock} steps={steps} scroll={scroll} title="Kit" className="kit-scroll" width={40}
+      tabIndex={0} aria-label="Drum pad grid">
+      {({ firstStep, lastStep }) => lanes.map((sound, row) =>
         <div key={row} className="kit-row">
           <div className="kit-name">
             <Audition label={sound} event={lane(sound)} audio={audio}><Volume2 /></Audition>
@@ -93,18 +101,21 @@ export default function DrumGrid({ audio, phrase, clock, save, voices: patches, 
               options={[sound, ...unused].map(s => [s, labels.get(s) ?? s])} />
           </div>
           <div className="kit-pads">
-            {Array.from({ length: steps }, (_, i) => {
-              const tick = start + i * step
+            {Array.from({ length: lastStep - firstStep }, (_, offsetInView) => {
+              const i = firstStep + offsetInView
+              const tick = i * step
+              const barNumber = Math.floor(i / steps) + 1
+              const stepNumber = i % steps + 1
+              const name = sound + (barNumber > 1 ? ' bar ' + barNumber : '') + ' step ' + stepNumber
               const indexes = cells.get(sound + ':' + i) ?? []
               const index = indexes.includes(selected) ? selected : indexes[0]
               const e = events[index]
               const offset = e && e.tick - tick
-              return <button key={i} aria-label={sound + ' step ' + (i + 1)} aria-pressed={!!e}
-                disabled={tick >= length} title={e ? sound + ' · tick ' + e.tick + ' · ' + Math.round(e.velocity * 100) + '%'
-                  : sound + ' · step ' + (i + 1)}
+              return <button key={i} data-step={i} aria-label={name} aria-pressed={!!e}
+                disabled={tick >= length} title={e ? name + ' · tick ' + e.tick + ' · ' + Math.round(e.velocity * 100) + '%' : name}
                 className={[(i % (steps/4) === 0 ? 'beat' : ''), index === selected ? 'chosen' : '',
                   e?.chance === 0 ? 'skipped' : '', e?.velocity >= 0.9 ? 'accent' : ''].join(' ')}
-                style={{ '--velocity': e?.velocity ?? 0 }}
+                style={{ gridColumn: i + 1, '--velocity': e?.velocity ?? 0 }}
                 onKeyDown={e => navigate(e, row, i, index)}
                 onClick={() => tap(sound, tick, indexes, index)}>
                 {e && <><i />{indexes.length > 1 ? indexes.indexOf(index) + 1 + '/' + indexes.length
@@ -117,7 +128,8 @@ export default function DrumGrid({ audio, phrase, clock, save, voices: patches, 
     </Grid>
     <div className="grid-tools grid-inspector">
       {hit ? <>
-        <strong>{hit.sound} · {active + 1}</strong>
+        <strong>{hit.sound}</strong>
+        <span>Bar {Math.floor(active / steps) + 1} · Step {active % steps + 1}</span>
         <SampleSettings key={selected} event={hit} audio={audio} change={sample=>save({...phrase,
           events:events.map((event,i)=>{
             if (i!==selected) return event
@@ -127,7 +139,7 @@ export default function DrumGrid({ audio, phrase, clock, save, voices: patches, 
         <NumberBox label="Velocity %" max={100} value={+(hit.velocity * 100).toFixed(2)} change={v => edit({ velocity: v / 100 })} />
         <NumberBox label="Chance %" max={100} value={+((hit.chance ?? 1) * 100).toFixed(2)} change={v => edit({ chance: v / 100 })} />
         <Choice label="Rolls" value={hit.rolls ?? 1} options={[1, 2, 3, 4, 5, 6, 7, 8]} change={v => edit({ rolls: +v })} />
-        <NumberBox label="Tick" name="Hit tick" min={start} max={Math.min(start + bar - 1, length - hit.duration)}
+        <NumberBox label="Tick" name="Hit tick" max={length - hit.duration}
           value={hit.tick} change={tick => edit({ tick })} />
         <button onClick={() => remove(selected)}><Trash2 />Delete hit</button>
       </> : <span>Tap a pad to add or select a hit. Tap again to delete. Use the speaker to audition a lane.</span>}

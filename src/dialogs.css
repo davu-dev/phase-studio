@@ -1,0 +1,190 @@
+/* Keep related choices together without boxing each row. */
+.dialog-content .studio-preferences h3,
+.dialog-content .shortcut-list h3 {
+  margin: 19px 0 4px;
+  font-size: .8125rem;
+  font-weight: 610;
+  color: var(--accent);
+}
+.studio-preferences .dialog-line,
+.shortcut-list .dialog-line {
+  min-height: 40px;
+  padding: 6px 0;
+  border-color: var(--border);
+}
+.studio-preferences .dialog-line:has(+ h3),
+.shortcut-list .dialog-line:last-child {
+  border: none;
+}
+.studio-preferences label:has(input[type='checkbox']),
+.studio-preferences input[type='checkbox'] {
+  cursor: pointer;
+}
+.dialog-content .studio-preferences p {
+  font-size: .875rem;
+  margin: 6px 0 12px;
+}
+.shortcut-list {
+  max-height: 55dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 6px;
+  margin-bottom: 14px;
+}
+.shortcut-list .dialog-line kbd {
+  text-align: right;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 0;
+}
+.dialog-content .reference-tabs button {
+  padding: 0 7px;
+  min-height: 36px;
+}
+.dialog-content .snippets {
+  gap: 0;
+}
+.dialog-content .snippets button {
+  min-height: 42px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  grid-template-columns: 112px minmax(0, 1fr) 15px;
+}
+.dialog-content .snippets button:hover,
+.dialog-content .sounds-list button:hover {
+  background: var(--hover);
+}
+.dialog-content .snippets button small {
+  color: var(--text);
+  font-size: .8125rem;
+}
+.dialog-content .snippets button code {
+  color: var(--muted);
+}
+.dialog-content .snippets button svg {
+  color: var(--accent);
+}
+.dialog-content .sounds-list button {
+  min-height: 34px;
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--text);
+}
+.dialog-content .help h3 {
+  color: var(--accent);
+}
+.dialog-content .help p {
+  font-size: .875rem;
+  margin-top: 5px;
+}
+.dialog-content .dropzone {
+  min-height: 124px;
+  margin-bottom: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg);
+}
+.dialog-content .dropzone strong {
+  font-size: .94rem;
+  font-weight: 580;
+}
+.dialog-content .dropzone.over,
+.dialog-content .dropzone:hover {
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg));
+  border-color: var(--accent);
+}
+.import-guide,
+.render-form .render-settings {
+  margin: 12px 0;
+}
+.import-guide summary,
+.render-form .render-settings summary {
+  padding: 10px 0;
+  cursor: pointer;
+  font-size: .875rem;
+  font-weight: 550;
+  color: var(--accent);
+}
+.dialog-content .import-guide .info-row {
+  font-size: .8125rem;
+  align-items: start;
+}
+.import-guide .info-row strong {
+  color: var(--text);
+  display: block;
+}
+.import-guide .info-row svg {
+  margin-top: 2px;
+}
+.render-form .switcher button {
+  height: auto;
+  min-height: 40px;
+  padding: 6px 10px;
+}
+.render-form .switcher button.active {
+  color: var(--accent);
+}
+.render-form .render-summary {
+  margin: 8px 0;
+  text-align: center;
+}
+.render-form .cycle-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.render-form .cycle-range .dialog-line {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  border: none;
+}
+.render-form .cycle-range .dialog-line input[type='number'] {
+  width: 100%;
+  text-align: left;
+  min-height: 38px;
+}
+.render-estimate {
+  margin-top: 7px;
+  display: grid;
+  gap: 4px;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+.script-warning {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  background: var(--dark);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: .8125rem;
+  line-height: 1.5;
+}
+.script-warning strong {
+  color: var(--text);
+  font-weight: 590;
+}
+@media (max-width: 480px) {
+  .dialog-content .snippets button {
+    grid-template-columns: minmax(0, 1fr) 18px;
+    gap: 3px;
+    padding: 10px 0;
+  }
+  .dialog-content .snippets button svg {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+  .render-form .switcher button {
+    flex-direction: column;
+    gap: 0;
+  }
+  .render-form select {
+    max-width: 65%;
+  }
+  .studio-preferences .dialog-line {
+    min-height: 44px;
+  }
+}

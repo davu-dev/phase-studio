@@ -1,16 +1,16 @@
 .new-pattern {
-  color: var(--gold);
+  color: var(--accent);
   font-size: 12px;
   min-height: 32px;
   padding: 0 9px;
   gap: 4px;
   white-space: nowrap;
-  background: #ffca6110;
+  background: #64e4c112;
 }
 .new-pattern svg { width: 16px }
 .tabs .new-pattern { margin-left: 6px }
 .visual-editor {
-  --edge: #34363b;
+  --edge: #303742;
   --label: 68px;
   --row: 26px;
   flex: 1;
@@ -19,9 +19,9 @@
   min-height: 0;
   overflow: auto;
   isolation: isolate;
-  color: #b4b7bf;
+  color: #c2cad6;
   font-size: 12px;
-  background: #141517;
+  background: #111419;
   container-type: inline-size;
 }
 .visual-editor button {
@@ -31,7 +31,7 @@
   font-size: 12px;
 }
 .visual-editor button svg { width: 16px }
-.phrase-heading, .grid-tools, .grid-tools label, .phrase-heading strong, .tool-set {
+.phrase-heading, .phrase-info, .grid-zoom, .grid-tools, .grid-tools label, .phrase-heading strong, .tool-set {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -53,7 +53,15 @@
   gap: 8px;
 }
 .phrase-heading strong svg { width: 19px }
-.phrase-heading em, .phrase-muted { color: var(--gold); font-style: normal }
+.grid-zoom {
+  margin-left: auto;
+  gap: 2px;
+  padding-right: 8px;
+  border-right: 1px solid var(--border);
+}
+.grid-zoom .icon { padding: 0; width: 32px }
+.grid-zoom .zoom-percent { padding: 0; font-family: var(--mono); width: 44px }
+.phrase-heading em, .phrase-muted { color: var(--accent); font-style: normal }
 .phrase-heading span, .grid-tools > span { color: var(--muted) }
 .phrase-heading .secondary { color: var(--text) }
 .grid-tools {
@@ -78,8 +86,8 @@
   appearance: textfield;
 }
 .grid-tools button[aria-pressed=true] {
-  color: var(--gold);
-  background: #ffca6117;
+  color: var(--accent);
+  background: #64e4c119;
 }
 .tool-set {
   padding: 2px;
@@ -95,17 +103,22 @@
 .grid-inspector strong { color: var(--track) }
 .grid-inspector button { background: #28292e; color: #dedfe3 }
 .music-scroll {
+  --ruler: 46px;
   flex: 1;
   min-height: 180px;
   overflow: auto;
-  scroll-padding: 34px 0 0 var(--label);
+  scroll-padding: var(--ruler) 0 0 var(--label);
   background: #101114;
   overscroll-behavior: contain;
+  scrollbar-color: #535f70 #101419;
+  scrollbar-width: auto;
 }
-.music-scroll:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px }
+.music-scroll:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px }
 .music-grid {
   position: relative;
-  width: max(100%, calc(var(--min) + var(--label)));
+  /* At 100% show up to 1.5 bars. Scale time, keeping the labels fixed. */
+  --lane-width: max(100% - var(--label), var(--min), (100% - var(--label)) * var(--bars) / 1.5);
+  width: calc(var(--label) + var(--lane-width) * var(--grid-zoom));
 }
 .grid-ruler, .key-row, .kit-row {
   display: grid;
@@ -116,11 +129,14 @@
   z-index: 4;
   top: 0;
   font: 11px var(--mono);
-  background: #1d1e22;
-  color: #888c95;
-  height: 34px;
+  background: var(--bar);
+  color: var(--faint);
+  height: var(--ruler);
+  cursor: grab;
+  user-select: none;
   border-bottom: 1px solid var(--edge);
 }
+.grid-ruler:active { cursor: grabbing }
 .grid-ruler strong, .pitch-key, .kit-name {
   position: sticky;
   left: 0;
@@ -132,18 +148,58 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--bar);
 }
-.grid-ruler > div, .kit-pads {
+.ruler-bars {
+  display: grid;
+  grid-template-columns: repeat(var(--bars), minmax(0, 1fr));
+}
+.ruler-bar {
+  position: relative;
+  background: linear-gradient(#ffffff07 22px, transparent 22px);
+  box-shadow: inset 1px 0 #64e4c180;
+}
+.ruler-bar::before {
+  content: '';
+  position: absolute;
+  border-top: 7px solid var(--accent);
+  border-right: 7px solid transparent;
+}
+.ruler-bar[aria-current] { background: linear-gradient(#64e4c110 22px, transparent 22px) }
+.grid-ruler .bar-marker {
+  display: block;
+  position: sticky;
+  left: var(--label);
+  width: max-content;
+  min-height: 22px;
+  height: 22px;
+  padding: 0 10px;
+  font: 600 12px/22px 'Inter Variable', sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #c4cdda;
+}
+.ruler-bar[aria-current] .bar-marker { color: var(--accent) }
+.grid-ruler .bar-marker:hover { color: var(--accent); background: var(--tint) }
+.ruler-steps {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+.kit-pads {
   display: grid;
   grid-template-columns: repeat(var(--steps), minmax(0, 1fr));
 }
-.grid-ruler span {
+.ruler-steps span {
+  line-height: calc(var(--ruler) - 23px);
   align-content: center;
   text-align: center;
   border-left: 1px solid #ffffff0b;
 }
 .grid-ruler .beat {
-  color: var(--gold);
+  color: var(--text);
   border-color: #ffffff26;
 }
 .grid-overlay {
@@ -152,6 +208,12 @@
   z-index: 2;
   pointer-events: none;
   overflow: hidden;
+}
+.bar-divider {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: #64e4c18c;
 }
 .grid-end, .grid-needle {
   position: absolute;
@@ -165,8 +227,8 @@
 }
 .grid-needle {
   width: 2px;
-  background: #ffda85;
-  box-shadow: 0 0 9px #ffcb6280;
+  background: #66e9cb;
+  box-shadow: 0 0 9px #64e4c15e;
 }
 .key-row { height: var(--row) }
 .visual-editor .pitch-key {
@@ -184,18 +246,18 @@
   color: #c2c4cb;
 }
 .visual-editor .pitch-key.octave { font-weight: 760; background: #fff }
-.visual-editor .pitch-key:is(:hover, :active):not(:disabled) { color: #101114; background: var(--gold) }
+.visual-editor .pitch-key:is(:hover, :active):not(:disabled) { color: #101114; background: var(--accent) }
 .pitch-lane {
   height: var(--row);
   position: relative;
   border-bottom: 1px solid #101114;
   background-color: #212329;
   background-image: linear-gradient(90deg, #ffffff22 1px, transparent 1px), linear-gradient(90deg, #ffffff0c 1px, transparent 1px);
-  background-size: 25% 100%, calc(100% / var(--steps)) 100%;
+  background-size: calc(25% / var(--bars)) 100%, calc(100% / var(--steps)) 100%;
   cursor: crosshair;
 }
 .black .pitch-lane { background-color: #191b20 }
-.guide .pitch-lane { box-shadow: inset 0 0 0 100vw #ffca6111 }
+.guide .pitch-lane { box-shadow: inset 0 0 0 100vw #64e4c110 }
 .pitch-lane:hover { background-color: #303239 }
 .visual-editor .roll-note, .ghost-note {
   position: absolute;
@@ -206,7 +268,7 @@
 }
 .visual-editor .roll-note {
   background: color-mix(in srgb, var(--track) calc(45% + var(--velocity) * 55%), #242529);
-  color: #141517;
+  color: #111419;
   font: 600 11px var(--mono);
   justify-content: flex-start;
   min-height: 0;
@@ -251,7 +313,7 @@
   position: relative;
   background: #2b2d33;
   border: 1px solid #373940;
-  margin: 5px 3px;
+  margin: 5px min(3px, calc(3px * var(--grid-zoom)));
   box-shadow: inset 0 -3px 0 #0002;
   font: 600 11px var(--mono);
   min-width: 0;
@@ -263,7 +325,7 @@
 }
 .visual-editor .kit-pads button[aria-pressed=true] {
   background: color-mix(in srgb, var(--track) calc(32% + var(--velocity) * 62%), #292b31);
-  color: #141517;
+  color: #111419;
 }
 .visual-editor .kit-pads button.accent { box-shadow: inset 0 3px #ffffff9c }
 .kit-pads button[aria-pressed=true] i {
@@ -290,19 +352,24 @@
   border: 0;
   margin: 0 10px;
 }
+.bar-tools .remove-bar span { color: inherit }
+.bar-tools .remove-bar:hover:enabled { color: var(--danger) }
 @container (max-width: 1060px) {
-  .bar-tools button span { display: none }
+  .bar-tools button:not(.remove-bar) span { display: none }
+}
+@container (max-width: 1180px) {
+  .phrase-heading:has([aria-label="Timeline"]) .bar-tools button:not(.remove-bar) span { display: none }
 }
 @container (max-width: 925px) {
   .grid-hint { display: none }
   .grid-tools { gap: 6px 9px; align-items: flex-end }
   .bar-tools { gap: 2px; align-items: center }
   .grid-tools label { flex-direction: column; align-items: stretch; gap: 2px; font-size: 11px }
-  .bar-tools label { flex-direction: row; align-items: center; gap: 4px }
 }
-@container (max-width: 735px) {
-  .phrase-heading .bar-tools { order: 4; margin: 0 }
-  .phrase-heading > span { order: 5; margin-left: auto }
+@container (max-width: 885px) {
+  .phrase-info { margin-right: auto }
+  .phrase-heading .bar-tools { order: 4; margin: 0; flex: 1 0 calc(100% - 120px) }
+  .grid-zoom { order: 5; padding: 0; border: 0 }
 }
 @container (max-width: 580px) {
   .phrase-heading, .grid-tools { padding: 6px 8px }
@@ -317,17 +384,23 @@
   .kit-row { height: 55px }
   .phrase-heading button[aria-label="Timeline"] span { display: none }
   .phrase-heading .bar-tools { gap: 0 }
-  .phrase-heading > span { font-size: 10px }
+  .phrase-info { align-items: flex-start; flex-direction: column; gap: 1px; font-size: 10px }
+  .grid-zoom { gap: 0 }
   .grid-inspector { align-items: center }
   .piano-tools label { flex: 1; min-width: 47px }
   .piano-tools select { width: 100%; min-width: 0 }
   .piano-tools label:first-of-type { flex: 1.45 }
   .piano-tools label:nth-of-type(2) { flex: 1.3 }
 }
+@container (max-width: 350px) {
+  .bar-tools button { padding-inline: 5px; gap: 3px }
+  .bar-tools .remove-bar svg { display: none }
+  .grid-zoom .icon { width: 30px }
+}
 @media (max-width: 1050px) {
   .tabs .new-pattern span { display: none }
   .tabs .new-pattern { padding: 0 8px }
   .tabs .new-pattern::after { content: 'New' }
 }
-.control-list summary { cursor: pointer; color: var(--gold) }
+.control-list summary { cursor: pointer; color: var(--accent) }
 .control-list[open] { width: 100% }

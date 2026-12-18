@@ -184,7 +184,7 @@ export function createRuntime(pin = runtimePin, ports = {}) {
       }
     },
     async query(arc) {
-      if (!current) throw Error('No evaluated set.')
+      if (!current) throw Error('No project code has been evaluated yet.')
       const active = current
       try {
         const result = await active.session.request({ arc })

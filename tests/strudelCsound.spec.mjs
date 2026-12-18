@@ -106,7 +106,7 @@ test('export starting inside a Csound gate keeps the remaining note', async ({ p
 test('local orchestra imports as editable text and only runs with trusted code', async ({ page }) => {
   await page.goto('/')
   await page.getByTitle('Import', { exact: true }).click()
-  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.getByLabel('Open code as a new project').check()
   await page.locator('dialog input[type=file]').setInputFiles([
     {
       name: 'chime.orc', mimeType: 'text/plain',
@@ -133,7 +133,7 @@ test('loadOrc waits for URL and source review and repeats consent on rerun', asy
   })
   await page.goto('/')
   await page.getByTitle('Import', { exact: true }).click()
-  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.getByLabel('Open code as a new project').check()
   await page.locator('dialog input[type=file]').setInputFiles({
     name: 'remote.strudel', mimeType: 'text/plain',
     buffer: Buffer.from("loadOrc('" + url + "')\nnote('a4').csound('Tone')"),

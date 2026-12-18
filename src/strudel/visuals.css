@@ -4,12 +4,12 @@
   min-height: 20px;
   vertical-align: middle;
   margin: -2px 7px 0 4px;
-  accent-color: #ffcb6a;
+  accent-color: var(--accent);
   cursor: ew-resize;
   touch-action: pan-y;
 }
 .phase-editor .cm-strudel-slider:focus-visible {
-  outline: 2px solid #ffd074;
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .phase-editor .cm-strudel-plot {
@@ -39,8 +39,8 @@
   border-color: #68717f;
 }
 .phase-editor .cm-strudel-steps button[aria-pressed='true'] {
-  background: #ffc760;
-  border-color: #ffdb96;
+  background: var(--accent);
+  border-color: var(--focus);
 }
 .phase-editor .cm-strudel-steps button:hover:not(:disabled) {
   box-shadow: 0 0 0 2px #fff9;

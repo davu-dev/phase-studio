@@ -63,6 +63,25 @@ export function stepsToPhrase(kit, rows, steps = 16, swing = 0) {
   return checkPhrase({ length: bar, events, kit: [...kit], steps, swing }, 'drums')
 }
 
+// Delete onsets in the cut and close the gap. A held note that started
+// earlier keeps the portions on either side as a single, shorter note.
+export function removeBar(phrase, index) {
+  if (phrase.length <= bar || !Number.isInteger(index) || index < 0 || index >= Math.ceil(phrase.length / bar))
+    return phrase
+  const start = index * bar
+  const end = Math.min(start + bar, phrase.length)
+  const removed = end - start
+  const events = []
+  for (const event of phrase.events) {
+    if (event.tick >= end) events.push({ ...event, tick: event.tick - removed })
+    else if (event.tick < start) {
+      const overlap = clamp(event.tick + event.duration - start, 0, removed)
+      events.push(overlap ? { ...event, duration: event.duration - overlap } : event)
+    }
+  }
+  return checkPhrase({ ...phrase, length: phrase.length - removed, events })
+}
+
 // Append after the last complete or partial bar. Copy onsets only, clipping
 // gates crossing the boundary on the new bar, leaving the original intact.
 export function appendBar(phrase, page, vary = false) {

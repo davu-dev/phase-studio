@@ -14,7 +14,7 @@ const button = (page, name) => page.getByRole('button', { name, exact: true })
 async function openMaker(page, transient = false) {
   await page.goto('/')
   await page.locator('.project-selector').click()
-  await page.locator('.popover button').filter({ hasText: 'New project' }).click()
+  await page.locator('.popover button').filter({ hasText: 'New blank project' }).click()
   await page.locator('[data-initial]').fill('Session')
   await page.locator('dialog button[type=submit]').click()
   await button(page, 'Sample library').click()

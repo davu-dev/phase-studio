@@ -1,13 +1,13 @@
 {
   "id": "./",
-  "name": "Phase · Strudel Studio",
+  "name": "Phase Studio",
   "short_name": "Phase",
-  "description": "Write, arrange and render music in a browser studio.",
+  "description": "Write Strudel patterns, shape sounds and arrange music in your browser.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#111214",
-  "theme_color": "#111214",
+  "background_color": "#0e1015",
+  "theme_color": "#0e1015",
   "icons": [
     { "src": "./icons/phase-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "./icons/phase-512.png", "sizes": "512x512", "type": "image/png" }

@@ -115,10 +115,10 @@ test('recordings stay separate from code and canceled or oversized conversions a
   await load(page, [song, { name: 'beat.strudel', mimeType: 'text/plain', buffer: Buffer.from("s('bd')") }])
   await expect(page.locator('dialog .failure')).toContainText('separately from code')
   const input = page.locator('dialog input[type=file]')
-  const newSet = page.getByLabel('Open code as a new Strudel set')
+  const newSet = page.getByLabel('Open code as a new project')
   await newSet.check()
   await input.setInputFiles(song)
-  await expect(page.locator('dialog .failure')).toContainText('new Strudel set')
+  await expect(page.locator('dialog .failure')).toContainText('new project')
   await newSet.uncheck()
   await page.evaluate(() => {
     // PCM alone fills the limit, so the WAV header would push it over.
@@ -403,7 +403,7 @@ async function startDelayedBackupAndSwitch(page) {
   await page.getByText('Project backup').click()
   await page.waitForFunction(() => !!window.finishRead)
   await page.locator('.project-selector').click()
-  await page.getByText('New project', { exact: true }).click()
+  await page.getByText('New blank project', { exact: true }).click()
   await page.locator('[data-initial]').fill('Other song')
   await page.locator('dialog button[type=submit]').click()
   await expect(page.locator('.project-selector')).toHaveText('Other song')

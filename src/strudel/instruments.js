@@ -32,7 +32,7 @@ export function validateVoice(value, duration, impulses) {
       throw Error('Use a list of up to 20 ZZFX parameters.')
   }
   for (const fx of [value, ...(value.FX ?? [])]) {
-    if (fx.ir != null && !impulses?.get(fx)) throw Error('Select a loaded impulse from Samples.')
+    if (fx.ir != null && !impulses?.get(fx)) throw Error('Select a loaded impulse from the Sample library.')
     bounded('Room size', fx.roomsize, 0, 12)
     bounded('Room fade', fx.roomfade, 0, 12)
     bounded('Release', fx.release, 0, 60)

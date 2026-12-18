@@ -31,36 +31,39 @@ import { VisualSurface, useControls, Gestures } from './strudel/VisualSurface.js
 function drawWaves(ctx, w, h, time, drive) {
   const grad = ctx.createLinearGradient(0, 0, w, 0)
   for (const [p, c] of [
-    [0, '#ffb142'],
-    [0.16, '#ffcb62'],
-    [0.3, '#ff8b52'],
-    [0.46, '#fa667d'],
-    [0.6, '#ef79b6'],
-    [0.74, '#b68aff'],
-    [0.9, '#9072ff'],
-    [1, '#697ffe'],
+    [0, '#42cab4'],
+    [0.18, '#66f5cb'],
+    [0.35, '#41d9e9'],
+    [0.52, '#679cff'],
+    [0.72, '#a896ff'],
+    [0.87, '#d198ff'],
+    [1, '#977bff'],
   ])
     grad.addColorStop(p, c)
   ctx.lineJoin = 'round'
   ctx.strokeStyle = grad
   const pi = Math.PI
-  // Cross-sections of a twisted ribbon. Idle is a still frame, live motion follows the audio envelope.
-  for (let row = 0; row < 48; row++) {
-    const a = row / 47
+  // Draw a fine braided waveform. An idle frame stays still until playback.
+  const t = time * 0.85
+  const lines = w > 640 ? 42 : 28
+  const steps = Math.max(1, Math.min(600, Math.ceil(w / 2)))
+  for (let row = 0; row <= lines; row++) {
+    const a = row / lines
+    const twist = a * pi
     ctx.beginPath()
-    for (let i = 0; i <= 420; i++) {
-      const x = i / 420
-      const t = time * 0.72
-      const amp = Math.sin(x * pi) ** 0.44
-      const swell = 0.67 + 0.19 * Math.sin(5 * pi * x + 2 * a + t) + 0.15 * Math.sin(8 * pi * x - 3 * a)
-      const s1 = Math.sin(x * 7.9 * pi + 2.9 * a + 1.4 + t + 1.2 * Math.sin(x * 5 * pi + t * 0.75 + 2 * a))
-      const s2 = Math.sin(x * 5.1 * pi - 5 * a + t * 0.44 - 0.6)
-      const s3 = Math.cos(x * 13 * pi + 2 * a + t * 0.2)
-      const y = (0.63 * s1 + 0.42 * s2 + 0.17 * s3) * amp * swell
-      ctx.lineTo(x * w, h * (0.5 + y * (0.44 + drive * 0.1)))
+    for (let i = 0; i <= steps; i++) {
+      const x = i / steps
+      const phase = x * pi
+      const envelope = Math.sin(phase) ** 0.68
+      const main = Math.sin(7 * phase + t + 2.6 * a + Math.sin(4 * phase + t * 0.42 + twist))
+      const cross = Math.sin(4 * phase - twist * 1.7 + t * 0.58)
+      const edge = Math.cos(11 * phase + t * 1.2 - twist)
+      const y = (0.56 * main + 0.36 * cross + 0.08 * edge) * envelope
+      ctx.lineTo(x * w, h * (0.5 + y * (0.44 + drive * 0.06)))
     }
-    ctx.lineWidth = row === 0 || row === 47 ? 1.4 : 0.85
-    ctx.globalAlpha = row === 0 || row === 47 ? 0.9 : 0.15 + 0.32 * Math.pow(Math.cos(a * pi), 2)
+    const rim = row === 0 || row === lines
+    ctx.lineWidth = rim ? 1.4 : 0.85
+    ctx.globalAlpha = rim ? 0.95 : 0.17 + 0.32 * Math.cos(twist) ** 2
     ctx.stroke()
   }
   ctx.globalAlpha = 1
@@ -105,8 +108,8 @@ function Visualizer({ playing, mode }) {
       if (mode === 'Waves') drawWaves(ctx, w, h, t, energy)
       else {
         const gradient = ctx.createLinearGradient(0, 0, w, 0)
-        gradient.addColorStop(0, '#ffd06a')
-        gradient.addColorStop(0.5, '#f57291')
+        gradient.addColorStop(0, '#64e4c1')
+        gradient.addColorStop(0.5, '#65b8ff')
         gradient.addColorStop(1, '#9c88ff')
         ctx.strokeStyle = ctx.fillStyle = gradient
         if (mode === 'Scope') {
@@ -192,16 +195,24 @@ export function Transport({
     setDraft(null)
   }
   return (
-    <section className="transport">
+    <section className="transport" aria-label="Playback">
+      <div className="switcher playback-mode" role="group" aria-label="Playback mode">
+        <button className={arrange ? '' : 'active'} aria-pressed={!arrange}
+          title="Live plays all unmuted patterns together" onClick={() => switchMode('live')}><Live />Live</button>
+        <button className={arrange ? 'active' : ''} aria-pressed={arrange}
+          title="Arrange plays clips on the timeline" onClick={() => switchMode('arrange')}>
+          <ListMusic />Arrange
+        </button>
+      </div>
       <button
         className="primary run"
+        aria-label={pending ? 'Loading' : playing ? 'Update' : paused ? 'Resume' : 'Play'}
         title="Play or update project (⌘ Enter)"
         onClick={run}
         disabled={pending}
       >
         {playing ? <RotateCw size={15} /> : <Play fill="currentColor" size={15} />}{' '}
-        {pending ? 'Loading' : playing ? 'Update' : paused ? 'Resume' : 'Play'}
-        <kbd>⌘ ↵</kbd>
+        <span>{pending ? 'Loading' : playing ? 'Update' : paused ? 'Resume' : 'Play'}</span>
         {playing && dirty && <i className="dirty" />}
       </button>
       {(arrange || !recording) && playing && (
@@ -212,6 +223,17 @@ export function Transport({
       <IconButton title="Stop (⌘ .)" className="stop" onClick={halt}>
         <Square size={13} fill="currentColor" />
       </IconButton>
+      {review ? (
+        <button className="capture-live" onClick={toggleCapture}>Review take</button>
+      ) : !arrange && (
+        <button className="capture-live" aria-pressed={recording}
+          aria-label={recording ? 'Finish capture' : 'Capture performance'}
+          disabled={pending && !recording} onClick={toggleCapture}
+          title={recording ? 'Finish capture and review take' : 'Capture pattern and mixer changes as you play. The microphone stays off.'}>
+          {recording ? <Square fill="currentColor" /> : <Circle fill="currentColor" />}
+          <span>{recording ? 'Finish' : 'Capture'}</span>
+        </button>
+      )}
       <b className="divide" />
       <label className="tempo" title={fixedTempo ? 'Take tempo follows this control. Code tempo commands are ignored.' :
         'Tempo in beats per minute. Code tempo commands take priority.'}>
@@ -236,26 +258,8 @@ export function Transport({
         />
         <span>BPM{fixedTempo && <small>Take</small>}{calculated && <small title="Calculated in code">Calculated</small>}</span>
       </label>
-      <b className="divide" />
       <Time pausedSeconds={pausedSeconds} playing={playing} bpm={bpm} arrange={arrange} position={position} locate={locate} />
-      <div className="spacer" />
-      <div className="switcher playback-mode">
-        <button className={arrange ? '' : 'active'} aria-pressed={!arrange}
-          title="Live · Play all patterns" onClick={() => switchMode('live')}><Live />Live</button>
-        <button className={arrange ? 'active' : ''} aria-pressed={arrange}
-          title="Arrange · Open timeline and play placed clips" onClick={() => switchMode('arrange')}>
-          <ListMusic />Arrange
-        </button>
-        {review ? <button className="capture-live" onClick={toggleCapture}>Review take</button> :
-          !arrange && <button className="capture-live" aria-pressed={recording}
-          aria-label={recording ? 'Finish capture' : 'Capture performance'}
-          disabled={pending && !recording} onClick={toggleCapture}
-          title={recording ? 'Finish capture and review take' : 'Capture Live pattern and mix changes · No microphone'}>
-          {recording ? <Square fill="currentColor" /> : <Circle fill="currentColor" />}
-          {recording ? 'Finish' : 'Capture'}
-        </button>}
-      </div>
-      <div className="monitor">
+      <div className="monitor" role="group" aria-label="Monitor volume">
         <IconButton
           title={volume ? 'Mute output' : 'Unmute output'}
           onClick={() => {
@@ -291,6 +295,8 @@ export default function Bottom({
   height,
   resize,
 }) {
+  const lastPanel = useRef('Visualizer')
+  useEffect(() => { if (panel) lastPanel.current = panel }, [panel])
   const [mode, setMode] = useState('Waves')
   const run=useControls(playing)
   const global=!!run?.spec.global.length
@@ -306,10 +312,11 @@ export default function Bottom({
   }, [logs, panel])
   return (
     <section
+      aria-label="Studio panels"
       className={'bottom ' + (expanded ? 'expanded' : '') + (!panel ? ' folded' : '')}
       style={{ '--bottom-size': height + 'px' }}
     >
-      <div className="dragbar" onPointerDown={resize} />
+      <div className="dragbar" title={panel && !expanded ? 'Drag to resize the panel' : undefined} onPointerDown={resize} />
       <header>
         {[
           ['Visualizer', Activity],
@@ -318,6 +325,7 @@ export default function Bottom({
         ].map(([name, Icon]) => (
           <button
             key={name}
+            aria-pressed={panel === name}
             className={'panel-tab ' + (panel === name ? 'selected' : '')}
             onClick={() => setPanel(name)}
           >
@@ -354,7 +362,7 @@ export default function Bottom({
           title={panel ? 'Collapse panel' : 'Show panel'}
           onClick={() => {
             setExpanded(false)
-            setPanel(panel ? '' : 'Visualizer')
+            setPanel(panel ? '' : lastPanel.current)
           }}
         >
           {panel ? <ChevronDown /> : <ChevronUp />}
@@ -367,7 +375,7 @@ export default function Bottom({
       {panel === 'Mixer' && <Mixer files={tracks} onMix={onMix} playing={playing} />}
       {panel === 'Console' && (
         <div className="log-list" ref={logList}>
-          {logs.length === 0 && <p>No messages</p>}
+          {logs.length === 0 && <p className="console-empty">Messages and errors will appear here when you play a pattern.</p>}
           {logs.map((entry, i) => (
             <div key={i} className={entry.type}>
               <time>{entry.time}</time>

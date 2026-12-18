@@ -12,6 +12,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AudioLines,
   Cable,
+  CircleHelp,
+  ArrowUpRight,
   PanelsTopLeft,
   LibraryBig,
   ScanLine,
@@ -49,6 +51,7 @@ import {
 } from 'lucide-react'
 import { unzipSync, strFromU8 } from 'fflate'
 import Editor from './Editor'
+import QuickActions from './QuickActions'
 import PianoRoll from './visual/PianoRoll'
 import DrumGrid from './visual/DrumGrid'
 import { VisualEditor } from './visual/EditorTools'
@@ -201,7 +204,7 @@ function initialPrefs() {
   try {
     data = JSON.parse(localStorage.getItem('phase.prefs')) || {}
   } catch {}
-  return { wrap: innerWidth <= 820, font: 16, minimap: true, volume: 0.8, lineNumbers:true,
+  return { wrap: innerWidth <= 820, font: 16, minimap: false, volume: 0.8, lineNumbers:true,
     activeLine:true, strudelKeys:true, preset:'custom', ...data, spaces:data.spaces === 4 ? 4 : 2 }
 }
 export default function App() {
@@ -244,7 +247,7 @@ function StudioView({ initial, store }) {
     [logs, setLogs] = useState([])
   const [panel, setPanel] = useState(project.mode === 'arrange' ? '' : 'Visualizer'),
     [expanded, setExpanded] = useState(false),
-    [height, setHeight] = useState(Math.round(Math.min(295, innerHeight * 0.292)))
+    [height, setHeight] = useState(Math.round(Math.min(340, innerHeight * (innerWidth <= 680 ? 0.265 : innerHeight <= 780 ? 0.27 : 0.32))))
   const arrange = project.mode === 'arrange'
   const [sync,setSync] = useState(false)
   const [recording, setRecording] = useState(false)
@@ -316,7 +319,7 @@ function StudioView({ initial, store }) {
   },[])
   function openPattern({title,code,name:filename,layers=[]}, prebake) {
     const safe = title.replace(/[^\p{L}\p{N} _.-]/gu,' ').trim().slice(0,58)
-    const name = unique(!safe || /^\.+$/.test(safe) ? 'Strudel set' : safe, studio.projects)
+    const name = unique(!safe || /^\.+$/.test(safe) ? 'Untitled' : safe, studio.projects)
     const part = newFile(filename || 'main.strudel', code)
     part.code = code
     const files = prebake ? [newFile('prebake.strudel',prebake.code),part] : [part]
@@ -395,7 +398,7 @@ function StudioView({ initial, store }) {
   }, [active, view])
   useEffect(() => {
     function keys(e) {
-      if (permission || dialog || e.defaultPrevented) return
+      if (permission || dialog || e.defaultPrevented || e.target.closest?.('dialog')) return
       if (e.key === 'Escape') {
         if (menu) setMenu(null)
         else if (expanded) setExpanded(false)
@@ -410,6 +413,7 @@ function StudioView({ initial, store }) {
       } else if (key === 'enter') run()
       else if (key === '.') halt()
       else if (key === 's') state.commit(true)
+      else if (key === 'k') openTool('actions')
       else if (key === 'b') showExplorer(!explorer)
       else if (key === 'n' && e.shiftKey) createFile()
       else if (key === 'f' && view === 'editor' && file && !file.kind) ed.current?.find()
@@ -588,6 +592,7 @@ function StudioView({ initial, store }) {
       createSound()
       return
     }
+    if (next === 'editor') setExpanded(false)
     setView(next)
     if (innerWidth <= 820) showExplorer(false)
   }
@@ -614,7 +619,7 @@ function StudioView({ initial, store }) {
     if (edit && mode === 'live' && !files.length) {
       setDialog({
         title: 'Create a Live pattern', action: 'Create pattern', value: 'main.strudel',
-        hint: 'Live plays patterns. Your audio tracks will stay in Arrange.',
+        hint: 'Add a pattern to play in Live. Your audio clips stay on the timeline.',
         confirm: name => {
           const blank = newFile(name, '', project.tracks.length)
           update({ active: blank.id, open: [blank.id] }, [
@@ -680,7 +685,7 @@ function StudioView({ initial, store }) {
       rename = kind === 'Rename',
       removing = kind === 'Delete'
     setDialog({
-      title: kind + ' project',
+      title: kind === 'New' ? 'New blank project' : kind + ' project',
       value: rename ? project.name : unique(copy ? project.name.slice(0, 67) + ' copy' : 'Untitled', studio.projects),
       action: removing ? 'Delete' : rename ? 'Rename' : 'Create',
       remove: removing,
@@ -688,6 +693,8 @@ function StudioView({ initial, store }) {
         ? 'Delete “' +
           project.name +
           '” and all its code and sounds from this browser? This cannot be undone.'
+        : kind === 'New audio' ? 'Start on the timeline and add audio or video from your device.'
+        : kind === 'New' ? 'Start with an empty Strudel file. You can add more patterns and arrange them later.'
         : '',
       confirm: (value) => {
         if (removing) {
@@ -766,7 +773,8 @@ function StudioView({ initial, store }) {
     } catch (e) { notify(e.message) }
   }
   const patternMenu = (
-    <MenuButton title="New pattern" aria-label="New pattern" className="new-pattern" align="right" menu={<>
+    <MenuButton title="New pattern" aria-label="New pattern" className="new-pattern" menu={<>
+      <h4>New pattern</h4>
       <button onClick={() => newVisual('notes')}><Piano /> Piano Roll</button>
       <button onClick={() => newVisual('drums')}><PatternIcon kind="drums" /> Drums</button>
       <button onClick={() => createFile()}><CodeXml /> Code file <small>⌘ ⇧ N</small></button>
@@ -810,7 +818,7 @@ function StudioView({ initial, store }) {
   function createFile(source) {
     const suggestion = source ? baseName(source.name) + ' copy.strudel' : 'pattern.strudel'
     setDialog({
-      title: source ? 'Duplicate file' : 'New file',
+      title: source ? 'Duplicate file' : 'New code file',
       value: unique(suggestion, files, true),
       label: 'File name',
       action: 'Create',
@@ -887,11 +895,11 @@ function StudioView({ initial, store }) {
       <>
         <button onClick={() => changeFile(f.id, { muted: !f.muted, solo: false })}>
           <VolumeX />
-          {f.muted ? 'Unmute' : 'Mute'} layer
+          {f.muted ? 'Unmute' : 'Mute'} pattern
         </button>
         <button onClick={() => changeFile(f.id, { solo: !f.solo, muted: false })}>
           <AudioLines />
-          {f.solo ? 'Unsolo' : 'Solo'} layer
+          {f.solo ? 'Unsolo' : 'Solo'} pattern
         </button>
         <hr />
         <button
@@ -1008,7 +1016,7 @@ function StudioView({ initial, store }) {
     }
     const recordings = list.some(isRecording)
     if (newSet && (recordings || list.some(f=>/\.json$|\.phase.*\.zip$/i.test(f.name))))
-      throw Error('Choose code files or a ZIP of patterns for the new Strudel set.')
+      throw Error('Choose code files or a ZIP of patterns for the new project.')
     const size = list.reduce((a, f) => a + f.size, 0)
     async function preflight(assets) {
       const missing = []
@@ -1121,8 +1129,8 @@ function StudioView({ initial, store }) {
     checkTarget()
     if (!incoming.length && !sounds.length) throw Error('No supported files found.')
     if (newSet) {
-      const name = unique(baseName(incoming[0].name) || 'Strudel set', studio.projects)
-      if (changeProject(createStrudelSet(name,incoming))) notify('Opened Strudel set · Press Play to run')
+      const name = unique(baseName(incoming[0].name) || 'Untitled', studio.projects)
+      if (changeProject(createStrudelSet(name,incoming))) notify('Project opened · Press Play to run the code')
       return
     }
     if (incoming.length) trusted.current = null
@@ -1161,8 +1169,9 @@ function StudioView({ initial, store }) {
           {p.id === project.id && <Check />}
         </button>
       ))}
+      <hr />
       <button onClick={() => projectDialog('New')}>
-        <Plus /> New project
+        <Plus /> New blank project
       </button>
       <button onClick={() => projectDialog('New audio')}>
         <AudioLines /> New audio project
@@ -1176,8 +1185,8 @@ function StudioView({ initial, store }) {
           <Undo2 /> Previous versions
         </button>
       )}
-      <button onClick={()=>setDialog({kind:'workspace'})}><PanelsTopLeft/> Strudel workspace</button>
-      <button onClick={()=>setDialog({kind:'connections'})}><Cable/> Connections</button>
+      <button onClick={() => openTool('connections')}><Cable /> Connections</button>
+      <hr />
       <button onClick={() => projectDialog('Rename')}>
         <Pencil /> Rename project
       </button>
@@ -1221,77 +1230,101 @@ function StudioView({ initial, store }) {
         {collapsed[key] ? <ChevronRight /> : <ChevronDown />}
         {title}
       </button>
-      <IconButton title={key === 'files' ? 'New file' : 'New sound'} onClick={add}>
+      <IconButton title={key === 'files' ? 'New code file' : 'New sound'} onClick={add}>
         <Plus />
       </IconButton>
     </div>
   )
+  function openTool(kind) {
+    if (innerWidth <= 820) showExplorer(false)
+    setDialog({ kind })
+  }
+  const studioNav = (
+    <nav className="studio-nav" aria-label="Studio">
+      {(explorer || view !== 'editor') && (
+        <button aria-pressed={view === 'editor'} title="Code Editor" aria-label="Code Editor" onClick={() => toggleView('editor')}>
+          <CodeXml /><span>Editor</span>
+        </button>
+      )}
+      {(explorer || view !== 'lab') && (
+        <button aria-pressed={view === 'lab'} title="Sound Lab" aria-label="Sound Lab" onClick={() => toggleView('lab')}>
+          <AudioLines /><span>Sound Lab</span>
+        </button>
+      )}
+      <button className="library-launch" title="Sample library" aria-label="Sample library" onClick={() => openTool('library')}>
+        <LibraryBig /><span>Sample library</span>
+      </button>
+    </nav>
+  )
+  const quickSearch = (
+    <button className="quick-search" onClick={() => openTool('actions')} title="Quick actions" aria-label="Quick actions">
+      <Search /><span>Quick actions</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>
+    </button>
+  )
   return (
     <div className="app" {...state.gestureEvents}>
       <header className="app-header">
-        <div className="brand">
-          <Logo />
-          <span>Phase</span>
+        <div className="identity">
+          <IconButton className="toggle-tree" title={explorer ? 'Hide explorer (⌘ B)' : 'Show explorer (⌘ B)'}
+            aria-expanded={explorer} onClick={() => showExplorer(!explorer)}>
+            {explorer ? <PanelLeftClose /> : <PanelLeft />}
+          </IconButton>
+          <div className="brand"><Logo /><span>Phase</span></div>
+          <b className="divide" />
+          <MenuButton className="project-selector" title="Projects" menu={projectMenu}>
+            <span>{project.name}</span><ChevronDown size={15} />
+          </MenuButton>
         </div>
-        <b className="divide" />
-        <MenuButton className="project-selector" title="Projects" menu={projectMenu}>
-          <Folder size={17} />
-          <span>{project.name}</span>
-          <ChevronDown size={15} />
-        </MenuButton>
-        <div className="modes switcher">
-          <button
-            className={view === 'editor' ? 'active' : ''}
-            title="Code Editor"
-            onClick={() => toggleView('editor')}
-          >
-            <CodeXml /> <span>Code Editor</span>
+        <Transport
+          pausedSeconds={resolved?.seconds}
+          recording={recording} review={!!reviewTake} toggleCapture={toggleCapture}
+          playing={playing}
+          dirty={dirty}
+          pending={pending}
+          run={() => run()}
+          halt={halt}
+          pause={pause}
+          paused={paused}
+          arrange={arrange}
+          switchMode={switchMode}
+          position={position}
+          locate={locate}
+          fixedTempo={project.tempoSource === 'transport'} calculated={resolved?.calculated}
+          bpm={bpm}
+          setTempo={setTempo}
+          volume={prefs.volume}
+          setVolume={(volume) => setPrefs({ ...prefs, volume })}
+        />
+        <div className="header-tools">
+          {!explorer && studioNav}
+          <button className="import" title="Import" aria-label="Import" onClick={() => openTool('import')}>
+            <Upload />
+            <span>Import</span>
           </button>
-          <button
-            className={view === 'lab' ? 'active' : ''}
-            title="Sound Lab"
-            onClick={() => toggleView('lab')}
+          <MenuButton
+            align="right"
+            className="secondary export"
+            title="Export" aria-label="Export"
+            menu={<ExportMenu playing={playing} print={print} togglePrint={togglePrint} readAsset={readMedia} notify={notify} song={state.documentSong} project={project} active={file} sound={sound} setDialog={setDialog} />}
           >
-            <AudioLines /> <span>Sound Lab</span>
-          </button>
+            <Download />
+            <span>Export</span>
+            <ChevronDown size={14} />
+          </MenuButton>
+          <IconButton title="Settings" onClick={() => openTool('settings')}>
+            <Settings />
+          </IconButton>
         </div>
-        <div className="spacer" />
-        <button className="library-launch" title="Sample library" aria-label="Sample library"
-          onClick={() => setDialog({ kind: 'library' })}>
-          <LibraryBig /><span>Samples</span>
-        </button>
-        <button className="import" title="Import" onClick={() => setDialog({ kind: 'import' })}>
-          <Upload />
-          <span>Import</span>
-        </button>
-        <MenuButton
-          align="right"
-          className="secondary export"
-          title="Export"
-          menu={<ExportMenu playing={playing} print={print} togglePrint={togglePrint} readAsset={readMedia} notify={notify} song={state.documentSong} project={project} active={file} sound={sound} setDialog={setDialog} />}
-        >
-          <Download />
-          <span>Export</span>
-          <ChevronDown size={14} />
-        </MenuButton>
-        <b className="divide" />
-        <IconButton title="Settings" onClick={() => setDialog({ kind: 'settings' })}>
-          <Settings />
-        </IconButton>
       </header>
       <main>
         {explorer && (
           <>
             <div className="scrim" onClick={() => showExplorer(false)} />
-            <aside>
-              <header>
-                <h3>Explorer</h3>
-                <div className="spacer" />
-                <IconButton title="Hide explorer (⌘ B)" onClick={() => showExplorer(false)}>
-                  <PanelLeftClose />
-                </IconButton>
-              </header>
+            <aside aria-label="Project explorer">
               <div className="tree">
+                {quickSearch}
+                {studioNav}
+                <hr />
                 {group('files', 'Patterns', () => createFile())}
                 {!collapsed.files &&
                   files.map((f) => (
@@ -1301,9 +1334,9 @@ function StudioView({ initial, store }) {
                       style={{ '--track': f.color }}
                       onContextMenu={(e) => contextMenu(e, fileMenu(f))}
                     >
-                      <button className="tree-item" onClick={() => openFile(f.id)}>
-                        {f.kind ? <PatternIcon kind={f.kind} /> : <FileCode2 />}
-                        <span>{f.name}</span>
+                      <button className="tree-item" aria-label={'Open pattern ' + f.name} aria-current={active === f.id && view === 'editor' ? 'page' : undefined} onClick={() => openFile(f.id)}>
+                        {f.kind ? <PatternIcon kind={f.kind} /> : <i className="track-dot" />}
+                        <span>{f.name.replace(/\.strudel$/i, '') || f.name}</span>
                         {f.solo ? (
                           <small>S</small>
                         ) : (
@@ -1354,54 +1387,22 @@ function StudioView({ initial, store }) {
                 )}
               </div>
               <div className="help-links">
-                <button title="Strudel workspace" onClick={()=>setDialog({kind:'workspace'})}>
-                  <PanelsTopLeft/> Strudel workspace
+                <button title="Examples &amp; patterns" aria-label="Examples &amp; patterns" onClick={() => openTool('workspace')}>
+                  <PanelsTopLeft/><span>Examples &amp; patterns</span><span className="compact-name">Examples</span>
                 </button>
-                <button onClick={()=>setDialog({kind:'connections'})}>
-                  <Cable/> Connections
-                </button>
-                <button onClick={() => setDialog({ kind: 'reference' })}>
-                  <BookOpen />
-                  Strudel reference
-                </button>
-                <button onClick={() => setDialog({ kind: 'shortcuts' })}>
-                  <Keyboard />
-                  Keyboard shortcuts
-                </button>
+                <button onClick={() => openTool('connections')} title="Connections"><Cable/><span>Connections</span></button>
+                <MenuButton title="Help and shortcuts" aria-label="Help and shortcuts" up menu={<>
+                  <button onClick={() => openTool('reference')}><BookOpen /> Strudel reference</button>
+                  <button onClick={() => openTool('shortcuts')}><Keyboard /> Keyboard shortcuts</button>
+                  <button onClick={() => openTool('actions')}><Search /> Quick actions</button>
+                </>}>
+                  <CircleHelp /><span>Help &amp; shortcuts</span><ChevronRight />
+                </MenuButton>
               </div>
             </aside>
           </>
         )}
         <div className="workspace" ref={panelRef}>
-          <div className="transport-row">
-            <IconButton
-              className={'toggle-tree ' + (explorer ? 'opened' : '')}
-              title="Show explorer (⌘ B)"
-              onClick={() => showExplorer(!explorer)}
-            >
-              <PanelLeft />
-            </IconButton>
-            <Transport
-              pausedSeconds={resolved?.seconds}
-              recording={recording} review={!!reviewTake} toggleCapture={toggleCapture}
-              playing={playing}
-              dirty={dirty}
-              pending={pending}
-              run={() => run()}
-              halt={halt}
-              pause={pause}
-              paused={paused}
-              arrange={arrange}
-              switchMode={switchMode}
-              position={position}
-              locate={locate}
-              fixedTempo={project.tempoSource === 'transport'} calculated={resolved?.calculated}
-              bpm={bpm}
-              setTempo={setTempo}
-              volume={prefs.volume}
-              setVolume={(volume) => setPrefs({ ...prefs, volume })}
-            />
-          </div>
           <div className={'code-view ' + (view === 'lab' ? 'hidden' : '')}>
             {arrange && (
               <Timeline key={project.id} song={state.documentSong} visible={view === 'timeline' && !expanded}
@@ -1438,11 +1439,11 @@ function StudioView({ initial, store }) {
                 </div>
                 {patternMenu}
                 {file && (
-                  <div className="tab-tools">
-                    {!file.kind && <button className="phrase-action" aria-label="Make visual copy" title="Make visual copy" onClick={visualCopy}>
+                  <div className="tab-tools" role="group" aria-label="Pattern tools">
+                    {!file.kind && <button className="phrase-action" aria-label="Make visual copy" title="Copy this code to Piano Roll or Drums" onClick={visualCopy}>
                       <Piano /><span>Make visual copy</span>
                     </button>}
-                    <button className="phrase-action" aria-label="Capture selection" title="Capture selection" onClick={() => openCapture()}>
+                    <button className="phrase-action" aria-label="Capture selection" title="Turn notes from playback into a new pattern" onClick={() => openCapture()}>
                       <ScanLine /><span>Capture selection</span>
                     </button>
                     {!file.kind && <IconButton title="Find and replace (⌘ F)" onClick={() => ed.current.find()}>
@@ -1455,6 +1456,9 @@ function StudioView({ initial, store }) {
                       className="icon"
                       menu={
                         <>
+                          <button className="compact-action" onClick={() => openTool('actions')}><Search /> Quick actions</button>
+                          {!file.kind && <button className="compact-action" onClick={() => ed.current.find()}><Search /> Find and replace</button>}
+                          <button className="compact-action" onClick={() => openCapture()}><ScanLine /> Capture selection</button>
                           <button onClick={() => travel('undo')}>
                             <Undo2 /> Undo
                           </button>
@@ -1504,6 +1508,7 @@ function StudioView({ initial, store }) {
                   onCursor={setCursor}
                   onRun={() => run()}
                   onStop={halt}
+                  onQuickActions={() => openTool('actions')}
                   onSave={() => state.commit(true)}
                   patches={patches}
                   instruments={sampleSounds(project.instruments)}
@@ -1519,18 +1524,28 @@ function StudioView({ initial, store }) {
                   playing={playing && view === 'editor' && !expanded && !!file && !file.kind}
                   getActiveEvents={getActiveEvents}
                 />
+                {file && !file.kind && !file.code && (
+                  <div className="blank-pattern" role="group" aria-label="Starter patterns">
+                    <p>Write Strudel on line 1 or try a starter pattern.</p>
+                    <div>
+                      <button onClick={() => insert('s("bd hh sd hh")')}><AudioLines />Add a beat</button>
+                      <button onClick={() => insert('note("c4 eb4 g4 bb4").s("triangle")')}><Piano />Add a melody</button>
+                      <button onClick={() => openTool('workspace')}>Browse examples <ArrowUpRight /></button>
+                    </div>
+                  </div>
+                )}
                 {prefs.minimap && file && !file.kind && <Minimap code={file.code} go={(n) => ed.current?.goToLine(n)} />}
               </div>
               {!file && (
                 <div className="empty-editor">
                   <Logo />
-                  <h2>No open files</h2>
+                  <h2>{files.length ? 'Choose a pattern to edit' : 'Create your first pattern'}</h2>
                   {files.length > 0 && <button className="secondary" onClick={() => openFile(files[0].id)}>
                     Open {files[0].name}
                   </button>}
-                  <button onClick={() => createFile()}>
+                  <button className="primary" onClick={() => createFile()}>
                     <Plus />
-                    New file
+                    New code file
                   </button>
                 </div>
               )}
@@ -1570,7 +1585,7 @@ function StudioView({ initial, store }) {
         </div>
       </main>
       <footer className="status">
-        <span className={'readiness ' + (playing ? 'running' : err ? 'failed' : '')}>
+        <span role="status" className={'readiness ' + (playing ? 'running' : err ? 'failed' : '')}>
           <i />
           {pending
             ? 'Loading'
@@ -1589,25 +1604,23 @@ function StudioView({ initial, store }) {
             Unsaved changes
           </button>
         ) : (
-          <span>
+          <span className="save-status">
             <CheckCheck />
             {!state.status.saved ? 'Saving…' : state.draft ? 'Draft saved' : 'Saved in this browser'}
           </span>
         )}
-        {!arrange && <label title="Share tempo and phase with other synced Phase tabs. Uses a shared tempo and ignores per-event tempo changes.">
+        {!arrange && <label className="tab-sync" title="Match tempo and playback position across Phase tabs. While synced, individual tempo changes are ignored.">
           <input type="checkbox" disabled={playing || pending} checked={sync} onChange={e=>setSync(e.target.checked)}/> Sync tabs
         </label>}
         <div className="spacer" />
         {view === 'timeline' ? <span>{project.tracks.length} {project.tracks.length === 1 ? 'track' : 'tracks'} · {project.clips.length} {project.clips.length === 1 ? 'clip' : 'clips'}</span>
-        : view === 'editor' && file?.kind ? <span>Visual · {file.kind}</span>
+        : view === 'editor' && file?.kind ? <span>{file.kind === 'notes' ? 'Piano Roll' : 'Drums'}</span>
         : view === 'editor' && file ? (
           <>
             <span>
               Ln {cursor.line}, Col {cursor.col}
             </span>
             <b className="divide" />
-            <span className="spaces">Spaces: {prefs.spaces}</span>
-            <b className="divide spaces" />
             <span title={'Strudel ' + project.runtimePin}>
               <Braces /> Strudel
             </span>
@@ -1620,7 +1633,16 @@ function StudioView({ initial, store }) {
         )}
       </footer>
       {permission}
-      {dialog?.kind === 'connections' ? <Connections onClose={()=>setDialog(null)}/> :
+      {dialog?.kind === 'actions' ? <QuickActions close={() => setDialog(null)}
+        files={files} sounds={labSounds} openFile={openFile} selectSound={selectSound}
+        openTool={openTool} newFile={() => createFile()} newVisual={newVisual}
+        newProject={projectDialog} switchMode={switchMode} toggleView={toggleView}
+        panel={name => {
+          if (view === 'lab') toggleView(arrange ? 'timeline' : 'editor')
+          setExpanded(false)
+          setPanel(name)
+        }}
+      /> : dialog?.kind === 'connections' ? <Connections onClose={()=>setDialog(null)}/> :
       dialog?.kind === 'workspace' ? <Workspace file={file} shared={dialog.shared} close={()=>setDialog(null)}
         open={openPattern} insert={code=>{trusted.current=null; setDialog(null); insert(code)}}/> :
       dialog?.kind === 'make-instrument' ?

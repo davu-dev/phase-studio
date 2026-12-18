@@ -124,16 +124,18 @@ export default function Workspace({ file, shared, close, open, insert }) {
         ? imported
         : { title: 'Shared pattern', ...patternMetadata(shared), code: shared }
   return (
-    <Modal title="Strudel workspace" width={750} onClose={close}>
-      <div className="pattern-shelf">
-        <div className="switcher">
+    <Modal title="Examples &amp; patterns" width={800} onClose={close}>
+      <div className="pattern-shelf" role="region" aria-label="Examples &amp; patterns">
+        <div className="switcher" role="group" aria-label="Pattern sources">
           {['Examples', 'Collections', 'Current file', 'From link', ...(shared ? ['Shared pattern'] : [])].map(
             (name) => (
               <button
                 key={name}
                 aria-pressed={name === tab}
                 className={name === tab ? 'active' : ''}
-                disabled={name === 'Current file' && (!file || file.kind)}
+                disabled={name === 'Current file' && (!file || !!file.kind)}
+                title={name === 'Current file' ? (!file || file.kind
+                  ? 'Open a code file to save or share it' : 'Save or share ' + file.name) : undefined}
                 onClick={() => switchTo(name)}
               >
                 {name}
@@ -146,7 +148,7 @@ export default function Workspace({ file, shared, close, open, insert }) {
             <section>
               <input
                 type="search"
-                placeholder="Search patterns"
+                placeholder={saved ? 'Search your collection' : 'Search examples'}
                 aria-label="Search patterns and collections"
                 value={query}
                 onChange={(e) => {
@@ -169,16 +171,31 @@ export default function Workspace({ file, shared, close, open, insert }) {
                   </button>
                 ))}
                 {!rows.length && (
-                  <p>
+                  <p role="status">
                     {saved && !clips.length
-                      ? 'Save a pattern from Current file or import a collection.'
-                      : 'No matching patterns.'}
+                      ? 'Use Current file to save a pattern or import a collection below.'
+                      : 'No patterns match your search.'}
                   </p>
                 )}
               </div>
             </section>
           )}
           <section>
+            {browse && !item && (
+              <div className="shelf-empty">
+                {saved && !clips.length ? (
+                  <>
+                    <LibraryBig aria-hidden="true" />
+                    <strong>Your collection is empty</strong>
+                    {file && !file.kind && <button className="secondary" onClick={() => switchTo('Current file')}>
+                      Save to collection…
+                    </button>}
+                  </>
+                ) : (
+                  <button className="secondary" onClick={() => {search(''); select(0)}}>Clear search</button>
+                )}
+              </div>
+            )}
             {paste && (
               <form
                 className="shelf-actions link-reader"
@@ -203,7 +220,7 @@ export default function Workspace({ file, shared, close, open, insert }) {
                 <button className="secondary" disabled={!link.trim()}>
                   Read link
                 </button>
-                <small>Phase reads the source locally. Opening a set keeps playback stopped.</small>
+                <small>Paste a Strudel link to preview the code in this browser. Opening it won’t run the code.</small>
               </form>
             )}
             {current && (
@@ -241,7 +258,7 @@ export default function Workspace({ file, shared, close, open, insert }) {
             {item && (
               <>
                 {!current && <h3>{item.title}</h3>}
-                {!current && (
+                {!current && (item.by || item.license || item.tags) && (
                   <small>
                     {[item.by && 'By ' + item.by, item.license, item.tags].filter(Boolean).join(' · ')}
                   </small>
@@ -254,8 +271,8 @@ export default function Workspace({ file, shared, close, open, insert }) {
                 {current ? (
                   <div className="shelf-actions">
                     <button
-                      className="secondary"
-                      onClick={() => attempt(() => store(saveClip(clips, item), 'Saved on this device'))}
+                      className="primary"
+                      onClick={() => attempt(() => store(saveClip(clips, item), 'Pattern saved in this browser'))}
                     >
                       <LibraryBig /> Save to collection
                     </button>
@@ -263,23 +280,22 @@ export default function Workspace({ file, shared, close, open, insert }) {
                       className="secondary"
                       onClick={() => attempt(() => setUrl(sharedCode(location.href, item)))}
                     >
-                      <Link /> Review link
+                      <Link /> Phase link
                     </button>
                     <button className="secondary" onClick={() => attempt(() => setUrl(strudelLink(item.code)))}>
                       <Link /> Strudel link
                     </button>
                   </div>
                 ) : (
-                  <small>Opens a new project. Review the code before you run it.</small>
+                  <small>Review the code before playing. Your current project stays unchanged.</small>
                 )}
                 {url && (
                   <>
                     <p>
                       {url.startsWith('https://strudel.cc/#') &&
                         'This link opens strudel.cc. Only open trusted code there. '}
-                      Anyone with the link can read this file, including comments, keys and URLs in the code.
-                      Check the source above before copying. Other files, sample data and device settings stay
-                      here.
+                      Anyone with the link can read this file. Check for private comments, keys and URLs before sharing.
+                      Other files, samples and device settings stay here.
                     </p>
                     <div className="shelf-actions">
                       <input
@@ -372,8 +388,8 @@ export default function Workspace({ file, shared, close, open, insert }) {
         {clips.length > 0 && !current && (
           <>
             <label className="dialog-line">
-              Prebake script
-              <select value={clips.indexOf(helper)} onChange={(e) => setPrebake(clips[Number(e.target.value)])}>
+              <span>Prebake script<small>Run a saved pattern before the other files in the new project.</small></span>
+              <select aria-label="Prebake script" value={clips.indexOf(helper)} onChange={(e) => setPrebake(clips[Number(e.target.value)])}>
                 <option value="-1">None</option>
                 {clips.map((clip, index) => (
                   <option key={index} value={index}>
@@ -384,7 +400,7 @@ export default function Workspace({ file, shared, close, open, insert }) {
             </label>
             {helper && (
               <details open>
-                <summary>Runs first in the new set after approval</summary>
+                <summary>Review the code that runs first after approval</summary>
                 <pre tabIndex={0}>{helper.code}</pre>
               </details>
             )}
@@ -397,24 +413,24 @@ export default function Workspace({ file, shared, close, open, insert }) {
           </p>
         )}
         <footer>
-          <a href="https://strudel.cc/learn/" target="_blank" rel="noreferrer">
-            <BookOpen size={15} /> Strudel docs
+          <a href="https://strudel.cc/learn/" target="_blank" rel="noreferrer" aria-label="Strudel docs" title="Strudel docs">
+            <BookOpen size={15} /><span>Strudel docs</span>
           </a>
           <span className="spacer" />
           <button
             className="secondary"
             onClick={() => attempt(() => open({ title: 'Untitled', code: '' }, current ? null : helper))}
           >
-            <FilePlus2 /> Blank set
+            <FilePlus2 /> New blank project
           </button>
           {saved && item && (
-            <button className="secondary" onClick={() => insert(item.code)}>
+            <button className="secondary insert-pattern" onClick={() => insert(item.code)}>
               Insert
             </button>
           )}
           {!current && (
             <button className="primary" disabled={!item} onClick={() => attempt(() => open(item, helper))}>
-              <Plus /> Open as new set
+              <Plus /> Open as new project
             </button>
           )}
         </footer>

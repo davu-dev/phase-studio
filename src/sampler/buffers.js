@@ -116,7 +116,7 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
           } else if (value.bank ? !modeledKit(value.bank, soundKey(selector)) :
             !voices.has(soundKey(selector)) &&
               !supportsSound(selector, song.patches, song.instruments)) {
-            throw Error('Sample is missing. Check the bank, name and pack in Samples → Packs.')
+            throw Error('Sample is missing. Check the bank, name and pack in Sample library → Packs.')
           }
         }
         if (!event.sample) {

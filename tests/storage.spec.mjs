@@ -196,7 +196,7 @@ test('switching projects leaves the competing draft and other tab’s new song a
   await ready(peer)
   await typeCode(page, 's("sd")')
   await expect(page.getByText('Draft saved')).toBeVisible()
-  await menu(peer, 'New project')
+  await menu(peer, 'New blank project')
   await peer.locator('[data-initial]').fill('Separate')
   await peer.locator('dialog button[type=submit]').click()
   await saved(peer)
@@ -216,7 +216,7 @@ test('switching projects leaves the competing draft and other tab’s new song a
 
 test('Cmd redo survives returning to the original source without reviving a cleared draft', async ({ page }) => {
   await page.goto('/')
-  await menu(page, 'New project')
+  await menu(page, 'New blank project')
   await page.locator('[data-initial]').fill('Cleared')
   await page.locator('dialog button[type=submit]').click()
   const text = page.locator('.cm-content')
@@ -280,7 +280,7 @@ test('a stale delete keeps the other tab’s edits and the local new project', a
   await menu(other, 'Delete project')
   await other.locator('dialog button[type=submit]').click()
   await expect(other.getByText('Unsaved changes', { exact: true })).toBeVisible()
-  await menu(other, 'New project')
+  await menu(other, 'New blank project')
   await other.locator('[data-initial]').fill('Extra')
   await other.locator('dialog button[type=submit]').click()
   await other.getByText('Unsaved changes', { exact: true }).click()
@@ -327,7 +327,7 @@ for (const action of ['import', 'restore']) {
     }
     await page.waitForFunction(() => !!window.release)
     await page.keyboard.press('Escape')
-    await menu(page, 'New project')
+    await menu(page, 'New blank project')
     await page.locator('[data-initial]').fill('Keep this')
     await page.locator('dialog button[type=submit]').click()
     await tempo(page, 111)

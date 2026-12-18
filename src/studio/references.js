@@ -172,7 +172,7 @@ export function validateSong(song) {
 }
 
 function inspectSong(song, newId) {
-  if (song?.version !== 2) throw Error('Unsupported song version.')
+  if (song?.version !== 2) throw Error('Unsupported project version.')
   // Older documents and their saved checkpoints have no Strudel pin.
   // Upgrade only their metadata, leaving the source and mix intact.
   if (!('profile' in song) || song.profile === 'phase') {
@@ -204,7 +204,7 @@ function inspectSong(song, newId) {
   if (song.master?.id !== 'master') throw Error('Missing master output.')
   register(song.master, 'master')
   for (const group of groups) {
-    if (!Array.isArray(song[group])) throw Error('Missing song collection: ' + group)
+    if (!Array.isArray(song[group])) throw Error('Missing project data for ' + group)
     for (const row of song[group]) register(row, group)
   }
   if (newId) {

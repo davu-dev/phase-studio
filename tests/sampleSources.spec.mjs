@@ -11,7 +11,7 @@ async function edit(page, code) {
 async function open(page) {
   await page.goto('/')
   await page.locator('.project-selector').click()
-  await page.locator('.popover button').filter({ hasText: 'New project' }).click()
+  await page.locator('.popover button').filter({ hasText: 'New blank project' }).click()
   await page.locator('[data-initial]').fill('Sampler')
   await page.locator('dialog button[type=submit]').click()
 }

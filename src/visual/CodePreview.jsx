@@ -39,9 +39,9 @@ export default function CodePreview({ file, project, apply, detach, close }) {
   const cancel = () => finish()
   return (
     <Modal title="View Code" width={680} onClose={cancel}>
-      {locked ? <p>Read-only with swing, chance or rolls. Choose Keep as code to edit a separate muted layer.
-        The original grid stays linked to its clips.</p> : <p>Edit literal notes, drums, rests and stacks. Applying updates all linked clips and regenerates the text.
-        Keep as code saves the exact text as a separate muted layer.</p>}
+      {locked ? <p>Swing, chance or rolls make this preview read-only. Choose <strong>Keep as code</strong> to edit a separate muted copy.
+        The grid stays linked to its clips.</p> : <p>Edit notes, drums, rests and stacks. <strong>Apply changes</strong> updates the grid and all linked clips.
+        <strong> Keep as code</strong> saves your text in a separate muted pattern.</p>}
       <textarea readOnly={locked} className="phrase-code" aria-label="Phrase code" spellCheck={false} autoCapitalize="off"
         autoCorrect="off" value={source} onChange={e => change(e.target.value)} />
       {locked ? null : parsed.ok ? <small>{parsed.phrase.events.length} events · {parsed.phrase.length} ticks</small>

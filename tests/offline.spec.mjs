@@ -60,7 +60,7 @@ test('second launch without network under /phase-studio/ renders after an incomp
     const reopened = await context.newPage()
     await reopened.goto(url)
     await reopened.getByTitle('Import', { exact: true }).click()
-    await reopened.getByLabel('Open code as a new Strudel set').check()
+    await reopened.getByLabel('Open code as a new project').check()
     await reopened.locator('dialog input[type=file]').setInputFiles({
       name: 'offline.strudel', mimeType: 'text/plain', buffer: Buffer.from("note('a4').s('sine').lpf(1200)"),
     })

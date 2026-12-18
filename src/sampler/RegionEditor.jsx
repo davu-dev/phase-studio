@@ -13,7 +13,7 @@ const dragType = 'application/x-phase-sample'
 
 export function SampleStrip({ song, place, open }) {
   return <div className="sample-strip">
-    <button onClick={open} title="Open sample library"><AudioLines />Samples</button>
+    <button onClick={open} title="Open Sample library"><AudioLines />Open Sample library</button>
     {song.assets.map(asset =>
       <button key={asset.id} draggable title={'Drag to a track or place ' + asset.name + ' at the playhead'}
         onClick={() => place(asset)}

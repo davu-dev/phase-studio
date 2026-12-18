@@ -6,14 +6,14 @@ export function SetWarning({ song }) {
   const names = conflicts(song)
   return (
     <>
-      <p>
-        Strudel runs JavaScript in file order. Even muted or unplaced files can run code and contact the network.
-        Only run code you trust.
-      </p>
-      <p>Only connect devices you want the code to control.</p>
+      <div className="script-warning" role="note" aria-label="Code safety">
+        <strong>Only run code you trust.</strong>
+        Strudel runs JavaScript in file order. Even muted or unplaced files can contact the network
+        and control connected devices.
+      </div>
       {!!names.length && (
         <p className="failure">
-          Local sounds override Strudel names in this set. Running it uses your local versions of {names.join(', ')}.
+          Local sounds take priority. This project will use your versions of {names.join(', ')}.
         </p>
       )}
     </>
@@ -24,7 +24,8 @@ export function TrustDialog({ song, confirm, close }) {
   const [mapped, setMapped] = useState(false)
   const conflict = conflicts(song).length > 0
   return (
-    <Modal title="Run this Strudel set?" onClose={close}>
+    <Modal title="Run this project’s code?" width={460} onClose={close}>
+      <p><strong>{song.name}</strong> · {song.patterns.length} {song.patterns.length === 1 ? 'pattern' : 'patterns'}</p>
       <SetWarning song={song} />
       {conflict && (
         <label className="dialog-line">

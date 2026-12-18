@@ -3,7 +3,7 @@ import { Eraser, ListChecks, MousePointer2, Pencil, Plus, Trash2 } from 'lucide-
 import { ticksPerCycle as bar } from '../studio/time'
 import { instruments } from '../synthVoices'
 import { editNotes } from './phraseEdits'
-import { audition, Audition, Choice, Grid, NumberBox, SampleSettings, voiceChoice } from './EditorTools'
+import { audition, Audition, Choice, Grid, NumberBox, revealTick, SampleSettings, voiceChoice } from './EditorTools'
 
 const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
 const label = n => names[n % 12] + (Math.floor(n / 12) - 1)
@@ -16,10 +16,9 @@ const hints = {
   Select: 'Tap notes to toggle selection · Drag the group · Tap empty space to clear',
   Erase: 'Tap a note to remove it',
 }
-const percent = ticks => ticks / bar * 100 + '%'
 
 export default function PianoRoll({ audio, project, voices: patches, phrase, clock, save, notify, selection = [], select }) {
-  const { start } = clock
+  const { bars, barIndex, focusBar } = clock
   const { patterns, active } = project
   const { events, length } = phrase
   const [tool, setTool] = useState('Draw')
@@ -34,8 +33,9 @@ export default function PianoRoll({ audio, project, voices: patches, phrase, clo
   const drag = useRef()
   const scroll = useRef()
   const step = bar / steps
-  const visible = e => e.tick < start + bar && e.tick + e.duration > start
-  const selected = selection.filter(i => events[i] && visible(events[i]))
+  const columns = bars * steps
+  const percent = ticks => ticks / (bars * bar) * 100 + '%'
+  const selected = selection.filter(i => events[i])
   const first = events[selected[0]]
   const sound = first?.sound ?? voice
   const sample = first ? first.sample : events.find(e=>e.sound===sound)?.sample ?? voiceChoice(audio,sound).sample
@@ -54,14 +54,13 @@ export default function PianoRoll({ audio, project, voices: patches, phrase, clo
     scroll.current.scrollTop = lane.offsetTop + lane.offsetHeight / 2 -
       (scroll.current.clientHeight + ruler.offsetHeight) / 2
   }
-  // Recenter on the first chord when opening a page or resizing the viewport,
-  // but never fight a musician scrolling between consecutive edits.
-  const pitchesOnPage = events.filter(visible)
-  const firstTick = Math.min(...pitchesOnPage.map(e => e.tick))
-  const opening = pitchesOnPage.filter(e => e.tick === firstTick).map(e => e.midi)
+  // Opening and resizing can center pitches. Panning through the phrase must
+  // leave the vertical position and the current selection alone.
+  const firstTick = Math.min(...events.map(e => e.tick))
+  const opening = events.filter(e => e.tick === firstTick).map(e => e.midi)
   const middle = opening.length ? Math.round((Math.min(...opening) + Math.max(...opening)) / 2) : 62
   const focusPitch = useRef(middle)
-  focusPitch.current = middle
+  focusPitch.current = first?.midi ?? middle
   useLayoutEffect(() => {
     const recenter = () => center(focusPitch.current)
     let previous = 0
@@ -72,18 +71,27 @@ export default function PianoRoll({ audio, project, voices: patches, phrase, clo
     })
     observer.observe(scroll.current)
     recenter()
-    select([])
     window.addEventListener('resize', recenter)
     return () => {
+      if (drag.current) {
+        cancelAnimationFrame(drag.current.frame)
+        drag.current.release()
+        drag.current = null
+      }
       observer.disconnect()
       window.removeEventListener('resize', recenter)
     }
-  }, [start])
+  }, [])
 
   function apply(operation, indexes = selected) {
     let next
     if (save(() => next = editNotes(phrase, indexes, operation))) {
       if (operation.type === 'erase') select([])
+      if (['move', 'resize', 'quantize'].includes(operation.type)) {
+        const event = next.events[indexes[0]]
+        revealTick(scroll.current, operation.type === 'resize' ? event.tick + event.duration - 1 : event.tick, bars)
+        focusBar(Math.floor(event.tick / bar))
+      }
       return next
     }
   }
@@ -92,6 +100,7 @@ export default function PianoRoll({ audio, project, voices: patches, phrase, clo
     const note = { tick, midi, duration: Math.min(step, length - tick), ...choice, velocity: 0.8 }
     const next = apply({ type: 'draw', note, intervals: chords[chord] })
     if (next) {
+      focusBar(Math.floor(tick / bar))
       const added = next.events.slice(events.length)
       select(added.map((_, i) => i + events.length))
       if (added.length > 1) {
@@ -110,6 +119,7 @@ export default function PianoRoll({ audio, project, voices: patches, phrase, clo
     e.stopPropagation()
     const target = scroll.current
     target.focus({ preventScroll: true })
+    focusBar(Math.floor(events[i].tick / bar))
     if (tool === 'Erase') return apply({ type: 'erase' }, [i])
     if (e.shiftKey || e.ctrlKey || e.metaKey) return toggle(i)
     const multi = tool === 'Select'
@@ -120,14 +130,14 @@ export default function PianoRoll({ audio, project, voices: patches, phrase, clo
     target.setPointerCapture(e.pointerId)
     drag.current = {
       id: e.pointerId, indexes, i, x: e.clientX, y: e.clientY, box, resize, phrase,
+      scrollLeft: target.scrollLeft, right: target.getBoundingClientRect().left + target.clientWidth,
       deselect: multi && selected.includes(i), release: audition(events[i], audio, true),
     }
   }
-  function move(e) {
-    const d = drag.current
-    if (!d || d.id !== e.pointerId) return
-    const ticks = Math.round((e.clientX - d.x) / d.box.width * steps) * step
-    const semitones = d.resize ? 0 : Math.round((d.y - e.clientY) / d.box.height)
+  function dragTo(d, x, y) {
+    const dx = x - d.x + scroll.current.scrollLeft - d.scrollLeft
+    const ticks = Math.round(dx / d.box.width * columns) * step
+    const semitones = d.resize ? 0 : Math.round((d.y - y) / d.box.height)
     if (ticks === d.ticks && d.pitch === semitones) return
     d.pitch = semitones
     d.ticks = ticks
@@ -139,22 +149,48 @@ export default function PianoRoll({ audio, project, voices: patches, phrase, clo
     d.next = next
     preview(next)
   }
+  function move(e) {
+    const d = drag.current
+    if (!d || d.id !== e.pointerId) return
+    const { clientX: x, clientY: y } = e
+    cancelAnimationFrame(d.frame)
+    dragTo(d, x, y)
+    // Scroll at the edges while dragging, including behind the sticky keys.
+    if (Math.abs(x - d.x) < 5) return
+    const left = d.box.left + d.scrollLeft
+    const over = Math.min(0, x - left - 24) || Math.max(0, x - d.right + 24)
+    if (!over) return
+    const speed = Math.max(-16, Math.min(16, over / 2))
+    function pan() {
+      const target = scroll.current
+      if (!target || drag.current !== d) return
+      const previous = target.scrollLeft
+      target.scrollLeft += speed
+      if (target.scrollLeft === previous) return
+      dragTo(d, x, y)
+      d.frame = requestAnimationFrame(pan)
+    }
+    d.frame = requestAnimationFrame(pan)
+  }
   function finish(e) {
     const d = drag.current
     if (!d || e.pointerId !== d.id) return
     if (e.type === 'lostpointercapture' && scroll.current.hasPointerCapture(e.pointerId)) return
+    cancelAnimationFrame(d.frame)
     d.release()
     if (e.type === 'pointerup' && d.phrase === phrase) {
-      if (d.next && (d.ticks || d.pitch)) save(d.next)
-      else if (d.deselect) toggle(d.i)
+      if (d.next && (d.ticks || d.pitch)) {
+        if (save(d.next)) focusBar(Math.floor(d.next.events[d.i].tick / bar))
+      } else if (d.deselect) toggle(d.i)
       else if (tool === 'Draw') select([d.i])
     }
     drag.current = null
     preview(null)
   }
   function key(e) {
+    if (e.target.closest('.bar-marker')) return
     const all = e.key.toLowerCase() === 'a' && (e.ctrlKey || e.metaKey)
-    if (all) selectBar()
+    if (all) selectAll()
     else if (!selected.length || e.ctrlKey || e.metaKey || e.altKey) return
     else if (e.key === 'Escape') select([])
     else if (['Delete', 'Backspace'].includes(e.key)) apply({ type: 'erase' })
@@ -170,19 +206,21 @@ export default function PianoRoll({ audio, project, voices: patches, phrase, clo
     } else return
     e.preventDefault()
   }
-  function selectBar() {
-    select(events.flatMap((e, i) => visible(e) ? [i] : []))
+  function selectAll() {
+    select(events.map((_, i) => i))
     scroll.current.focus({ preventScroll: true })
   }
   function bounds(e) {
-    const tick = Math.max(e.tick, start)
-    return { left: percent(tick - start), width: percent(Math.min(e.tick + e.duration, start + bar) - tick) }
+    return { left: percent(e.tick), width: percent(Math.min(e.duration, length - e.tick)) }
   }
   function add() {
-    const tick = first ? first.tick + first.duration : start
-    if (tick >= Math.min(length, start + bar)) return notify('Choose another start tick or add a bar.')
-    const midi = first?.midi ?? 60
+    const start = barIndex * bar
+    const here = first && first.tick < start + bar && first.tick + first.duration > start
+    const tick = here ? first.tick + first.duration : start
+    if (tick >= length) return notify('Choose another start tick or add a bar.')
+    const midi = here ? first.midi : 60
     draw(midi, tick)
+    revealTick(scroll.current, tick, bars)
     if (chord === 'Single') center(midi)
   }
   const rows = new Map()
@@ -191,16 +229,17 @@ export default function PianoRoll({ audio, project, voices: patches, phrase, clo
     rows.get(event.midi).push(node)
   }
   ghosts.forEach((e, i) => {
-    if (visible(e)) place(e, <i key={'g' + i} className="ghost-note" style={bounds(e)} />)
+    if (e.tick < length) place(e, <i key={'g' + i} className="ghost-note" style={bounds(e)} />)
   })
   shown.forEach((e, i) => {
-    if (visible(e)) place(e, <button key={i} className="roll-note" aria-label={label(e.midi) + ' at tick ' + e.tick}
+    place(e, <button key={i} className="roll-note" aria-label={label(e.midi) + ' at tick ' + e.tick}
       aria-pressed={selected.includes(i)} style={{ ...bounds(e), '--velocity': e.velocity }}
       title={label(e.midi) + ' · ' + e.sound + ' · ' + e.tick + ' + ' + e.duration + ' ticks'}
       onPointerDown={event => startDrag(event, i)}
       onClick={event => {
         event.stopPropagation()
         if (event.detail) return
+        focusBar(Math.floor(e.tick / bar))
         if (tool === 'Erase') return apply({ type: 'erase' }, [i])
         if (tool === 'Select' || event.shiftKey) toggle(i)
         else select([i])
@@ -240,16 +279,21 @@ export default function PianoRoll({ audio, project, voices: patches, phrase, clo
           <Audition className={'pitch-key' + (midi % 12 ? '' : ' octave')} label={label(midi)}
             audio={audio} event={{ midi, ...choice }}>{label(midi)}</Audition>
           <div data-pitch={midi} className="pitch-lane" onClick={e => {
-            if (tool !== 'Draw') return select([])
             const box = e.currentTarget.getBoundingClientRect()
-            draw(midi, start + Math.floor((e.clientX - box.left) / box.width * steps) * step)
+            const tick = Math.floor((e.clientX - box.left) / box.width * columns) * step
+            if (tick < 0 || tick >= length) return
+            if (tool === 'Draw') draw(midi, tick)
+            else {
+              focusBar(Math.floor(tick / bar))
+              select([])
+            }
           }}>{rows.get(midi)}</div>
         </div>
       })}
     </Grid>
     <div className="grid-tools grid-inspector">
       <button aria-label="Add note" title="Add note at bar start or after selection" onClick={add}><Plus />Note</button>
-      <button title="Select this bar" onClick={selectBar}><ListChecks />All</button>
+      <button title="Select all notes in this pattern" onClick={selectAll}><ListChecks />All</button>
       {at ? <>
         <strong>{selected.length > 1 ? selected.length + ' notes' : label(at.midi)}</strong>
         <SampleSettings key={selected[0]} event={at} audio={audio} change={sample=>

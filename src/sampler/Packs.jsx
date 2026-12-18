@@ -31,7 +31,7 @@ function Permission({ request }) {
     <p>Allow sample requests to <strong>{origin}</strong> while this project is open?</p>
     <p className="pack-url">{url}</p>
     <small>The host sees your IP address, the full URL and any words in it. Requests omit cookies and the referring page.
-      Permissions stay on this device. Revoke access under Samples → Packs.</small>
+      Permissions stay on this device. Revoke access under Sample library → Packs.</small>
     {speech && <p>Shabda may send these words to Google Cloud for speech synthesis. <strong>{decodeURIComponent(new URL(url).pathname).split('/').at(-1).replace(/\.json$/,'')}</strong></p>}
     <footer>
       <button className="secondary" onClick={() => answer(false)}>Deny</button>
@@ -194,7 +194,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   }
   return <div className="packs">
     <label className="dialog-line">
-      <span>Use Strudel samples<small>Strudel defaults and drum machines replace matching Phase sounds, including bd and piano.</small></span>
+      <span>Use Strudel samples<small>Use Strudel’s library for matching sounds such as <code>bd</code> and <code>piano</code>.</small></span>
       <input type="checkbox" checked={packs.defaults} disabled={!!busy}
         onChange={e=>load({defaults:e.currentTarget.checked})} />
     </label>
@@ -202,6 +202,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       <summary>Pack sounds override {conflicts.length} matching Phase {conflicts.length === 1 ? 'name' : 'names'}</summary>
       <small>{conflicts.join(', ')}</small>
     </details>}
+    <h3>Add a sample pack</h3>
     <form className="pack-form" onSubmit={e => {
       e.preventDefault()
       load({sources:[...new Set([...packs.sources,url.trim()])]})
@@ -210,7 +211,10 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
         placeholder="Manifest URL or github:owner/repo" disabled={!!busy}/>
       <button className="primary" disabled={!!busy || !url.trim()}><Globe />Load</button>
     </form>
-    <small>Try local: for the sampler server or shabda/speech:the_drum for speech. Play code containing samples() to see its sounds here.</small>
+    <details className="pack-examples">
+      <summary>Which sources can I use?</summary>
+      <small>Paste a link to a sample manifest, use <code>local:</code> for a sampler server or try <code>shabda/speech:the_drum</code> for speech. Sounds loaded with <code>samples()</code> appear here after playback.</small>
+    </details>
     <div className="pack-form">
       <input type="file" hidden multiple webkitdirectory="" ref={input} onChange={e=>{
         if (e.target.files.length) choose([...e.target.files])
@@ -227,7 +231,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       }}><Piano />Import WebAudioFont</button>
       <button disabled={!!busy} className="secondary" onClick={()=>load()}>Reload maps</button>
     </div>
-    <small>WebAudioFont accepts local GM presets (.js or .json) up to 16 MiB. Phase reads sample data only.</small>
+    <small>WebAudioFont reads only the sample data in local GM presets (.js or .json, up to 16 MiB).</small>
     <details className="pack-import">
       <summary>More sound sources</summary>
       <input type="file" hidden ref={bankInput} accept=".sf2" aria-label="SoundFont bank" onChange={e=>{
@@ -242,7 +246,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
         <button className="secondary" disabled={!!busy} onClick={()=>{reconnect.current=undefined; bankInput.current.click()}}>Open SF2 bank</button>
         <button className="secondary" disabled={!!busy} onClick={()=>{reconnect.current=undefined; waveKind.current='ir'; waveInput.current.click()}}>Import impulse response</button>
       </div>
-      <small>SF2 plays matching key and velocity layers together. Use .velocity(0.5) to change dynamics. The default is MIDI 90. Impulse WAVs can be mono or stereo, up to 12 seconds.</small>
+      <small>SF2 plays all layers matching the key and velocity. Try <code>.velocity(0.5)</code> to change the default of MIDI 90. Impulse responses accept mono or stereo WAVs up to 12 seconds.</small>
       {bank && <div className="pack-form">
         <select aria-label="SF2 preset" value={bank.index} onChange={e=>setBank({...bank,index:+e.target.value})}>
           {bank.choices.map(x=><option key={x.index} value={x.index}>{x.bank} · {x.program} · {x.name}</option>)}
@@ -255,7 +259,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
         </select>
         <button className="secondary" disabled={!!busy} onClick={()=>{reconnect.current=undefined;waveKind.current='table';waveInput.current.click()}}>Import wavetable</button>
       </div>
-      <small>Choose a WAV with up to 256 equal cycles. Blend with .wt(0.5) or sweep the table with .wt(0).wtrate(1).wtdepth(1) in Strudel.</small>
+      <small>Use a WAV with up to 256 equal cycles. Blend with <code>.wt(0.5)</code> or sweep with <code>.wt(0).wtrate(1).wtdepth(1)</code>.</small>
       <div className="pack-form">
         <select aria-label="General MIDI instrument" value={program} onChange={e=>setProgram(+e.target.value)}>
           {programs.map((name,i)=><option key={i} value={i}>{i} · {name}</option>)}
@@ -264,7 +268,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       </div>
       <small>Fetch one preset from felixroos.github.io. Check the sample license before sharing.</small>
     </details>
-    <small>Pin selected audio to keep it offline. Remote hosts must allow CORS. Reconnect a folder after reopening to load its unpinned sounds.</small>
+    <small>Pin sounds for offline use. Reconnect folders to play unpinned sounds after reopening. Remote sources must allow CORS.</small>
     {packs.sources.map(source => <div className="dialog-line" key={source}>
       <span>{source}</span>
       <IconButton title={'Remove '+source} disabled={!!busy} onClick={()=>load({sources:packs.sources.filter(s=>s!==source)})}><Trash2/></IconButton>
@@ -287,12 +291,16 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
     <Dependencies song={song} host={host} readAsset={readAsset} update={update} run={run} busy={busy}>
       {pin=><>
         <div className="sample-toolbar">
-          <label className="sample-search"><Search size={17} />
+          {!!entries.length && <label className="sample-search"><Search size={17} />
             <input type="search" aria-label="Search packs" placeholder="Search bank or sound" value={query}
               onChange={e=>{search(e.target.value);show(40)}} />
-          </label>
+          </label>}
           <small>{list.length} {list.length === 1 ? 'sound' : 'sounds'} · {(count.bytes/1048576).toFixed(2)} MiB cached</small>
         </div>
+        {!!entries.length && !list.length && <div className="sample-empty">
+          <strong>No matching sounds</strong>
+          <button className="secondary" onClick={()=>{search('');show(40)}}>Clear search</button>
+        </div>}
         {!!list.length && <ul className="sample-list">
           {list.slice(0,limit).map(entry=><li key={entry.name} className="recording">
             <details>

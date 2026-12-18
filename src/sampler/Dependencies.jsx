@@ -31,7 +31,7 @@ export function DependencyReport({song,range}) {
   const {external,missing,attributions} = sampleDependencies(song,range)
   return <div className="pack-url">
     {!!external.length && <p className="failure">External or redistribution unverified · {external.join(', ')}</p>}
-    {!!missing.length && <p className="failure">Missing originals · {missing.map(compact).join(', ')}. Relink under Samples → Packs.</p>}
+    {!!missing.length && <p className="failure">Missing originals · {missing.map(compact).join(', ')}. Relink under Sample library → Packs.</p>}
     {!!attributions.length && <details><summary>Credits and licenses</summary>{attributions.map(a=><small key={a}>{a}</small>)}</details>}
     <small>Only pinned audio is portable. Dynamic names may need more files on Play. System speech and live network synthesis require a separate permitted capture.</small>
   </div>

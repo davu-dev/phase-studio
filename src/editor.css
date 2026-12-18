@@ -26,19 +26,19 @@
   scrollbar-width: thin;
 }
 .phase-editor .cm-editor .cm-content {
-  padding: 18px 0 48px;
-  caret-color: #ffd074;
+  padding: 22px 0 48px;
+  caret-color: var(--accent);
 }
 .phase-editor .cm-line {
   padding: 0 24px 0 3px;
 }
 .phase-editor .cm-editor .cm-gutters {
-  background-color: #111214;
-  color: #65666e;
+  background-color: var(--bg);
+  color: #778193;
   border: 0;
 }
 .phase-editor .cm-lineNumbers .cm-gutterElement {
-  min-width: 49px;
+  min-width: 52px;
   padding: 0 6px 0 8px;
 }
 .phase-editor .cm-foldGutter .cm-gutterElement {
@@ -52,7 +52,7 @@
   opacity: 1;
 }
 .phase-editor .cm-foldGutter span:hover {
-  color: #ffd074;
+  color: var(--accent);
 }
 .phase-editor .cm-foldPlaceholder {
   color: #dcdde3;
@@ -61,14 +61,14 @@
 }
 .phase-editor .cm-editor .cm-activeLine,
 .phase-editor .cm-editor .cm-activeLineGutter {
-  background: #d9ddff0c;
+  background: #d0dbff09;
 }
 .phase-editor .cm-editor .cm-activeLineGutter {
   color: #b4b6bf;
 }
 .phase-editor .cm-editor .cm-cursor,
 .phase-editor .cm-editor .cm-dropCursor {
-  border-left-color: #ffd074;
+  border-left-color: var(--accent);
 }
 .phase-editor .cm-editor .cm-selectionLayer .cm-selectionBackground {
   background: #343844;
@@ -84,7 +84,7 @@
   background: #536378;
 }
 .phase-editor .cm-sounding {
-  background: #ffd074;
+  background: var(--accent);
   border-radius: 2px;
 }
 .phase-editor .cm-sounding,
@@ -122,7 +122,7 @@
   color: #fff6df;
 }
 .phase-editor .cm-editor .cm-completionMatchedText {
-  color: #ffd074;
+  color: var(--accent);
   text-decoration: none;
 }
 .phase-editor .cm-completionDetail {
@@ -144,7 +144,7 @@
 .phase-editor .cm-panel .cm-button {
   font: inherit;
   padding: 5px 8px;
-  background: #111214;
+  background: var(--bg);
   border: 1px solid #3c3e46;
   border-radius: 5px;
   color: #e6e8ed;
@@ -161,14 +161,14 @@
   background: #393c44;
 }
 .phase-editor .cm-panel :is(button, input):focus-visible {
-  outline: 1px solid #ffd074;
+  outline: 1px solid var(--accent);
   outline-offset: 1px;
 }
 .phase-editor .cm-panel.cm-search label {
   font-size: 12px;
 }
 .phase-editor .cm-panel.cm-search input[type='checkbox'] {
-  accent-color: #ffd074;
+  accent-color: var(--accent);
   vertical-align: middle;
 }
 .phase-editor .cm-panel.cm-search button[name='close'] {
@@ -180,10 +180,10 @@
   width: 24px;
 }
 .phase-editor .cm-editor .cm-searchMatch {
-  background: #ffd07438;
+  background: var(--accent)38;
 }
 .phase-editor .cm-editor .cm-searchMatch-selected {
-  background: #ffd07465;
+  background: var(--accent)65;
 }
 @media (max-width: 620px) {
   .phase-editor .cm-lineNumbers .cm-gutterElement {

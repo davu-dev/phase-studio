@@ -22,7 +22,7 @@ test('one drag, one undo across project switches and local code undo', async ({ 
   await expect(fader).toHaveValue(original)
   await redo(page)
   await expect(fader).toHaveValue(changed)
-  await project(page, 'New project')
+  await project(page, 'New blank project')
   await page.locator('[data-initial]').fill('Isolation')
   await page.locator('dialog button[type=submit]').click()
   const text = page.locator('.cm-content')
@@ -73,7 +73,7 @@ test('only playback changes mark playing dirty and Lab follows song undo', async
 
 test('save preserves the caret, blur commits once, and reopening cannot revive old drafts', async ({ page }) => {
   await page.goto('/')
-  await project(page, 'New project')
+  await project(page, 'New blank project')
   await page.locator('[data-initial]').fill('Drafts')
   await page.locator('dialog button[type=submit]').click()
   const text = page.locator('.cm-content')
@@ -111,7 +111,7 @@ test('tempo and its source rewrite undo together, and deleting a pattern is reve
   await undo(page)
   await expect(tempo).toHaveValue('128')
   await expect(text).toContainText('128')
-  await page.getByTitle('New file', { exact: true }).click()
+  await page.getByTitle('New code file', { exact: true }).click()
   await page.locator('[data-initial]').fill('motif')
   await page.locator('dialog button[type=submit]').click()
   await text.click()

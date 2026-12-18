@@ -1,192 +1,134 @@
-@media (max-width: 1280px) {
-  .app-header {
-    gap: 6px;
-  }
-  aside {
-    width: 222px;
-  }
-  .minimap {
-    right: 8px;
-  }
-  .tree-item {
-    padding-left: 19px;
-  }
-  .audition {
-    margin-left: 16px;
-  }
+/* Header, editor and monitor layout. Collapse labels before shortening project names. */
+@media (max-width: 1510px) {
+  .app-header { padding-inline: 14px; gap: 10px }
+  .header-tools { gap: 5px }
+  .capture-live span { display: none }
+  .capture-live { padding-inline: 8px }
+  .playback-mode { margin-right: 7px }
+  .transport > .divide { margin-inline: 4px }
+  .monitor .range { width: 62px }
+  .time { gap: 9px; margin-inline: 6px }
+  .identity { gap: 7px }
+  .identity .divide { margin: 0 }
 }
-@media (max-width: 1170px) {
-  .minimap {
-    display: none;
-  }
-  .app-header {
-    padding: 0 13px;
-  }
-  .project-selector {
-    max-width: 17vw;
-  }
-  .brand + .divide {
-    margin-left: 9px;
-  }
-  .switcher button {
-    padding: 0 11px;
-  }
-  .monitor .range {
-    width: 74px;
-  }
-  .transport > .divide {
-    margin: 0 5px;
-  }
-  .file-tab {
-    padding-left: 12px;
-    padding-right: 6px;
-    gap: 3px;
-  }
+@media (max-width: 1410px) {
+  .header-tools .import span, .pips { display: none }
+  .header-tools .import { padding: 0; width: 35px }
+  .playback-mode button { padding: 0 9px }
+  .tab-tools .phrase-action span { display: none }
+  .tab-tools .phrase-action { padding-inline: 6px }
+  .brand { font-size: 19px; gap: 6px }
+  .brand svg { width: 29px }
+  .file-tab { gap: 5px; padding: 0 7px 0 12px }
+  .minimap { display: none }
 }
-@media (max-width: 980px) {
-  :root {
-    --padding: 14px;
+@media (max-width: 1330px) {
+  .monitor .range { display: none }
+}
+@media (max-width: 1220px) {
+  :root { --padding: 15px; --sidebar: 204px }
+  .identity .divide, .brand span, .playback-mode svg, .export > span,
+  .export svg:last-child, .transport > .divide, .tempo > svg { display: none }
+  .app-header { min-height: 58px; gap: 8px; padding-inline: 10px }
+  .identity { gap: 4px }
+  .transport { gap: 5px }
+  .header-tools { gap: 3px }
+  .header-tools .export { padding: 0; width: 35px }
+  .header-tools .studio-nav button, .header-tools .icon, .header-tools .import { width: 32px }
+  .playback-mode { margin-right: 4px }
+  .run { padding-inline: 10px }
+  .tempo { gap: 4px; padding-inline: 3px }
+  .time { font-size: 13px; margin: 0 3px }
+  .project-selector { font-size: .83rem; padding-inline: 3px; gap: 5px }
+  .help-links, .tree { padding-inline: 8px }
+  .studio-nav .library-launch span { display: inline }
+  .panel-tab { margin-right: 13px }
+  .lab-toolbar { gap: 2px }
+  .tab-tools { padding-left: 4px; gap: 0; margin-right: 8px }
+  .status { padding-inline: 13px; gap: 10px }
+}
+@media (min-width: 1060px) and (max-width: 1220px) {
+  .brand span { display: inline }
+  .brand + .divide { display: block }
+  .identity { gap: 8px }
+  .playback-mode svg { display: block }
+}
+@media (max-width: 900px) {
+  .app-header { flex-wrap: wrap; justify-content: space-between; padding: 6px 11px; gap: 6px 0 }
+  .identity .toggle-tree { order: -2; margin: 0 }
+  .identity { flex: 1 }
+  .project-selector { max-width: 36vw; font-size: .875rem }
+  .transport {
+    order: 3;
+    width: calc(100% + 22px);
+    margin: 0 -11px;
+    padding: 6px 11px 0;
+    border-top: 1px solid var(--border);
+    justify-content: center;
+    gap: 8px;
   }
-  .app-header {
-    height: 58px;
-  }
-  .app-header > .divide,
-  .import span,
-  .pips,
-  .monitor span,
-  .run kbd {
-    display: none;
-  }
-  .brand {
-    font-size: 19px;
-    gap: 5px;
-  }
-  .brand svg {
-    width: 30px;
-  }
-  .project-selector {
-    font-size: 12px;
-  }
-  .transport-row,
-  aside header {
-    height: 53px;
-  }
-  .project-selector > svg:first-child {
-    display: none;
-  }
-  aside {
-    width: 201px;
-  }
-  .tree {
-    padding: 0 6px 10px;
-  }
-  .panel-tab {
-    margin-right: 10px;
-  }
-  .lab-toolbar {
-    gap: 2px;
-  }
+  .header-tools { gap: 6px }
+  .header-tools .import span, .header-tools .export span, .brand, .brand span, .identity .divide, .playback-mode svg, .monitor .range, .tempo > svg { display: inline-flex }
+  .header-tools .import, .header-tools .export { width: auto; padding-inline: 10px; font-size: .82rem }
+  .transport .monitor { margin-left: auto }
+  .transport .time { margin-left: 9px }
+  .playback-mode { margin-right: 8px }
+  .tabs { height: 44px }
+  .header-tools .studio-nav span { display: none }
 }
 @media (max-width: 820px) {
   aside {
     position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
+    inset: 0 auto 0 0;
     z-index: 8;
     box-shadow: 10px 0 40px #0005;
-    width: min(280px, 88vw);
+    width: min(288px, 88vw);
   }
-  .scrim {
-    display: block;
-    position: absolute;
-    inset: 0;
-    z-index: 7;
-    background: #0006;
-  }
-  .toggle-tree.opened {
-    display: flex;
-  }
-  .switcher button {
-    padding: 0 10px;
-  }
-  .modes button span {
-    display: none;
-  }
-  .modes button {
-    min-width: 51px;
-  }
-  .project-selector {
-    max-width: 23vw;
-  }
-  .tree-row .more {
-    opacity: 1;
-  }
-  .status {
-    padding: 0 14px;
-    gap: 12px;
-  }
+  .scrim { display: block; position: absolute; inset: 0; z-index: 7; background: #02040994 }
+  .tree-row .more { opacity: 1; width: 34px; height: 34px }
+  .tree-row, .tree .studio-nav button, .help-links button { height: 40px }
+  .help-links, .tree { padding-inline: 12px }
+  .status .tab-sync { margin-left: auto }
+  .status .spacer, .status .spacer ~ * { display: none }
+  .project-selector { max-width: 32vw }
 }
-@media (max-width: 680px) {
-  .brand span,
-  .export span,
-  .export svg:last-child,
-  .time span span,
-  .transport .pips,
-  .status .spaces,
-  .tab-tools .icon:first-child,
-  .panel-tab svg,
-  .monitor .range {
-    display: none;
-  }
-  .app-header .export {
-    padding: 0 7px;
-    height: 31px;
-  }
-  .project-selector {
-    max-width: 28vw;
-    padding: 0 4px;
-    gap: 3px;
-  }
-  .import {
-    padding: 0 5px;
-  }
-  .transport,
-  .monitor {
-    gap: 5px;
-  }
-  .transport > .divide {
-    margin: 0 4px;
-  }
-  .time {
-    font-size: 12px;
-  }
-  .run {
-    padding: 0 9px;
-  }
-  .status {
-    font-size: 10.5px;
-    gap: 8px;
-  }
-  .status span {
-    gap: 4px;
-  }
-  .panel-tab {
-    font-size: 12px;
-    margin-right: 7px;
-    gap: 3px;
-  }
-  .bottom header {
-    padding: 0 7px 0 12px;
-    gap: 0;
-  }
-  .bottom .select {
-    min-width: 66px;
-    font-size: 11px;
-    padding: 0 6px;
-    gap: 4px;
-    margin-right: 4px;
-  }
+@media (max-width: 730px) {
+  :root { --padding: 12px }
+  .header-tools .import span, .header-tools .export span, .identity .divide, .brand span,
+  .playback-mode svg, .time span span, .tempo > svg, .monitor .range, .panel-tab svg { display: none }
+  .identity { gap: 4px }
+  .brand svg { width: 24px }
+  .header-tools .import, .header-tools .export, .header-tools .icon, .header-tools .studio-nav button { width: 35px; padding: 0 }
+  .transport { justify-content: space-between; gap: 4px }
+  .playback-mode { margin-right: 2px }
+  .transport .monitor, .transport .time { margin: 0 }
+  .tempo { gap: 3px; font-size: 10px }
+  .tempo input { font-size: 14px; width: 28px }
+  .readout { font-size: 12px }
+  .readout small, .readout button { font-size: 10px }
+  .transport .run { width: 36px; padding: 0 }
+  .transport .run span { display: none }
+  .status { font-size: 11px; padding-inline: 11px; gap: 9px; height: 29px }
+  .status span { gap: 5px }
+  .panel-tab { margin-right: 12px; font-size: 12px; gap: 3px }
+  .bottom header { padding: 0 8px 0 12px; gap: 0 }
+  .bottom .select { min-width: 0; font-size: 11px; padding: 0 5px; gap: 2px; margin-right: 4px }
+  .tab-tools .phrase-action[aria-label="Capture selection"], .tab-tools > .icon[title^="Find"] { display: none }
+  .popover .compact-action { display: flex }
+  .tab-tools { margin-right: 5px }
+  .tabs .new-pattern { margin-left: 3px }
+  .tree { overscroll-behavior: contain }
+  .file-tab { padding-left: 10px; gap: 4px }
+  .file-tab button:first-child { font-size: .8rem }
+  .file-tab:not(.active) .icon { display: none }
+  .file-tab .icon { width: 26px; height: 32px }
+  .blank-pattern { left: 43px; right: 14px }
+  .channel .range { margin-left: 0; min-width: 32px }
+  .dialog-content { padding: 16px }
+  .dialog-content footer { flex-wrap: wrap }
+  .snippets button { grid-template-columns: 74px 1fr 13px }
+  .dialog-content .dialog-line { gap: 8px }
+  .dialog-line select { max-width: 60% }
   .lab {
     padding: 0 10px 10px;
     gap: 10px;
@@ -232,187 +174,101 @@
   .keys .key span {
     display: none;
   }
-  .dialog-content {
-    padding: 16px;
-  }
-  .snippets button {
-    grid-template-columns: 74px 1fr 13px;
-  }
 }
-@media (max-width: 480px) {
-  :root {
-    --padding: 9px;
-  }
-  .app-header {
-    gap: 3px;
-    padding: 0 7px;
-    height: 52px;
-  }
-  .app-header .icon {
-    width: 26px;
-  }
-  .app-header .icon svg {
-    width: 16px;
-  }
-  .modes button {
-    min-width: 33px;
-    padding: 0 7px;
-    height: 27px;
-  }
-  .modes button svg {
-    width: 16px;
-  }
-  .modes {
-    padding: 3px;
-    gap: 0;
-  }
-  .project-selector {
-    max-width: 25vw;
-  }
-  .tempo > svg,
-  .status .spacer ~ *,
-  .status .divide:nth-child(2),
-  .tempo + .divide {
-    display: none;
-  }
-  .transport > .divide {
-    display: none;
-  }
-  .tempo small {
-    font-size: 9px;
-  }
-  .transport .run {
-    padding: 0 6px;
-    gap: 4px;
-  }
-  .transport .stop {
-    width: 28px;
-  }
-  .transport-row {
-    height: 49px;
-  }
-  .tempo {
-    gap: 3px;
-  }
-  .tempo input {
-    font-size: 13px;
-    width: 25px;
-  }
-  .tempo span {
-    font-size: 10px;
-  }
-  .toggle-tree {
-    margin-right: 3px;
-  }
-  .panel-tab {
-    margin-right: 4px;
-    font-size: 11px;
-  }
-  .tabs {
-    height: 38px;
-  }
-  .tab-tools {
-    margin: 0 6px;
-  }
-  .bottom header .icon {
-    width: 23px;
-  }
-  .wave-mode.select {
-    min-width: 0;
-    gap: 0;
-    padding: 0 4px;
-  }
-  .channel .range {
-    margin-left: 0;
-    min-width: 32px;
-  }
-  .status {
-    height: 26px;
-  }
+@media (max-width: 520px) {
+  .app-header { padding-inline: 7px }
+  .transport { padding-inline: 7px; margin-inline: -7px; width: calc(100% + 14px) }
+  .identity .toggle-tree { width: 33px; height: 36px }
+  .project-selector { flex-shrink: 1; max-width: none }
+  .header-tools { gap: 1px }
+  .header-tools .studio-nav { gap: 1px }
+  .playback-mode { padding: 2px; gap: 1px }
+  .playback-mode button { padding: 0 7px; font-size: 12px }
+  .transport .run, .transport .icon, .transport .capture-live { min-width: 32px; width: 32px; height: 34px; padding: 0 }
+  .capture-live:not([aria-pressed]) { font-size: 10px; line-height: 1.1 }
+  .tempo small { font-size: 9px }
+  .status .divide { display: none }
+  .bottom header .panel-tab { margin-right: 8px }
+  .bottom header .icon { width: 27px }
+  .bottom .select { margin-right: 1px }
 }
-@media (max-width: 375px) {
-  .bottom header .icon:nth-last-child(2) {
-    display: none;
-  }
-  .project-selector {
-    max-width: 20vw;
-  }
+@media (max-width: 400px) {
+  .transport:has([title="Pause"]) .tempo > span { display: none }
+  .transport { gap: 2px }
+  .bottom header .panel-tab { margin-right: 5px }
+  .bottom header { padding-left: 9px; padding-right: 4px }
+  .bottom header .panel-tab { font-size: 11.5px }
+  .status:has(.print-active) .tab-sync { display: none }
+}
+@media (max-width: 350px) {
+  .transport:has([title="Pause"]) .readout > span { display: none }
+  .transport:has([title="Pause"]) { gap: 0; padding-inline: 4px }
+  .transport:has([title="Pause"]) .time { font-size: 10px }
+  .transport:has([title="Pause"]) .readout { letter-spacing: -1px }
+  .status { gap: 6px; padding-inline: 7px }
+}
+@media (max-width: 365px) {
+  .brand { display: none }
+  .playback-mode button { padding: 0 4px }
+  .tempo > span, .bottom header .icon:nth-last-child(2) { display: none }
+  .transport .icon, .transport .capture-live, .transport .run { min-width: 29px; width: 29px }
+  .transport .time { font-size: 11px }
+  .status .save-status svg { display: none }
+  .header-tools .studio-nav button, .header-tools .icon, .header-tools .import, .header-tools .export { width: 31px }
 }
 @media (max-height: 600px) {
-  .bottom {
-    flex-basis: min(var(--bottom-size), 39%);
-  }
-  .bottom.folded {
-    flex-basis: 43px;
-  }
-  .bottom.expanded {
-    flex: 1;
-  }
-  .transport-row {
-    height: 45px;
-  }
-  .app-header {
-    height: 48px;
-  }
+  .bottom { flex-basis: min(var(--bottom-size), 39%) }
+  .bottom.folded { flex-basis: 43px }
+  .bottom.expanded { flex: 1 }
+  .app-header { min-height: 48px }
+  .tree-row, .tree .studio-nav button, .help-links button { height: 33px }
+}
+@media (max-height: 470px) and (min-width: 810px) and (max-width: 900px) {
+  .app-header { flex-wrap: nowrap; gap: 4px }
+  .app-header .transport { width: auto; margin: 0; padding: 0; border: none; order: 0 }
+  .identity .brand, .identity .divide, .header-tools .import span, .header-tools .export span,
+  .playback-mode svg, .tempo > svg, .monitor .range, .run span { display: none }
+  .header-tools .import, .header-tools .export { width: 32px; padding: 0 }
+  .transport .run { width: 36px; padding: 0 }
+  .transport { gap: 3px }
+  .header-tools { gap: 1px }
 }
 
-.playback-mode {
-  margin-right: 8px;
-  padding: 3px;
+
+/* Keep the starter tracks and instruments in sight on laptop screens. */
+@media (min-width: 821px) and (max-height: 875px), (max-height: 600px) {
+  .tree { padding-block: 10px }
+  .tree hr { margin-block: 11px }
+  .quick-search { margin-bottom: 10px }
+  .help-links { flex-direction: row; gap: 3px; padding: 8px 11px; align-items: center }
+  .help-links button { width: 34px; height: 34px; padding: 0; justify-content: center }
+  .help-links button:first-child { flex: 1; justify-content: start; padding-left: 9px; gap: 9px }
+  .help-links span, .help-links button svg:nth-child(3) { display: none }
+  .help-links .compact-name { display: inline }
 }
-.playback-mode button {
-  height: 27px;
-  padding: 0 10px;
-  font-size: 12px;
-  gap: 5px;
+@media (min-width: 821px) and (max-height: 785px) {
+  .tree .studio-nav button { height: 33px }
+  .group { margin-bottom: 3px; height: 29px }
+  .tree-row { height: 32px; margin-bottom: 1px }
+  .tree hr { margin-block: 8px }
+  .quick-search { margin-bottom: 7px }
 }
-@media (max-width: 1140px) {
-  .playback-mode button svg,
-  .transport .run kbd {
-    display: none;
-  }
-  .playback-mode button {
-    padding: 0 7px;
-  }
-}
-@media (min-width: 681px) and (max-width: 960px) {
-  .transport .monitor .range,
-  .transport .pips {
-    display: none;
-  }
-}
-@media (max-width: 680px) {
-  .transport-row {
-    position: relative;
-    height: 86px;
-    padding-bottom: 38px;
-  }
-  .playback-mode {
-    position: absolute;
-    bottom: 5px;
-    left: var(--padding);
-    right: var(--padding);
-    margin: 0;
-    padding: 2px;
-  }
-  .playback-mode button svg {
-    display: block;
-  }
-  .playback-mode button {
-    height: 26px;
-  }
+@media (max-width: 500px) {
+  .mixer { padding: 6px 9px }
+  .channel { gap: 5px }
+  .channel span { width: 26%; gap: 6px; font-size: .78rem }
+  .channel button { width: 29px; height: 30px }
+  .channel small { width: 36px; font-size: .7rem }
+  .action-results button small { max-width: 42%; white-space: normal; text-align: right }
 }
 
-.playback-mode .capture-live svg {
-  display: block;
-  width: 9px;
-  height: 9px;
-  color: #fa818e;
+
+/* The gesture tools appear only during interactive playback. */
+@media (max-width: 520px) {
+  .bottom header:has(.strudel-gestures) .panel-tab { font-size: 0; margin-right: 3px; width: 30px }
+  .bottom header:has(.strudel-gestures) .panel-tab svg { display: block }
+  .bottom header:has(.strudel-gestures) .panel-tab i { position: absolute; top: 7px; right: 2px }
 }
-.playback-mode .capture-live[aria-pressed="true"] {
-  background: #5d2836;
-  color: #ffdae1;
-}
-@media (min-width:681px) and (max-width:1080px) {
-  .transport .monitor .range, .transport .pips { display: none; }
+@media (max-width: 365px) {
+  .bottom header:has(.strudel-gestures) .panel-tab { margin-right: 0; width: 25px }
 }

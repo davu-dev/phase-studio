@@ -76,7 +76,7 @@ export function MakeInstrument({ asset, voices, readAsset, close, save, trimFram
       <label className="field">Instrument name
         <input data-initial required maxLength="72" value={name} onChange={e => rename(e.target.value)} />
       </label>
-      <p className="sample-selector"><code>.s("{slug}")</code></p>
+      <p className="sample-selector">Use <code>.s("{slug}")</code> in your pattern.</p>
       <small>{asset.name} · {((end - start) / asset.sampleRate).toFixed(2)} s</small>
       {error ? <p className="failure" role="alert">{error}</p> : <>
         <p role="status">{rootText(root)}</p>
@@ -85,7 +85,7 @@ export function MakeInstrument({ asset, voices, readAsset, close, save, trimFram
             onChange={e => tune(e.target.value)} />
         </label>
         {weak && <>
-          <p>Choose the original pitch. For a drum, choose the key that should play it at its recorded speed.</p>
+          <p>Set the original pitch. For a drum, use the pitch that should play the recording at its original speed.</p>
           <label className="dialog-line">Confirm manual root
             <input type="checkbox" checked={confirmed} onChange={e => confirm(e.target.checked)} />
           </label>
@@ -175,6 +175,7 @@ export function WaveEditor({ buffer, instrument: p, asset, edit, trimFrames, cha
           className={'wave-handle ' + (i < 2 ? 'trim' : 'loop') + (i % 2 ? ' end' : '')}
           style={{ left: x(value) }} title={label + ' · ' + value} aria-label={label + ' handle'}
           role="slider" aria-valuenow={value} aria-valuemin={min} aria-valuemax={max}
+          aria-valuetext={stamp(value) + ' · frame ' + value}
           onKeyDown={e => {
             const step = e.shiftKey ? 100 : 1
             const next = { ArrowLeft: value - step, ArrowRight: value + step, Home: min, End: max }[e.key]
@@ -197,7 +198,7 @@ export function WaveEditor({ buffer, instrument: p, asset, edit, trimFrames, cha
     <div className="wave-scale">
       <small>{stamp(left)}</small>
       {zoom > 1 ? <input aria-label="Waveform position" type="range" min={0} max={frames - width}
-        value={left} onChange={e => pan(+e.target.value)} /> : <small>Drag handles or edit source frames below</small>}
+        value={left} onChange={e => pan(+e.target.value)} /> : <small>Drag the handles or enter frame numbers below</small>}
       <small>{stamp(left + width)}</small>
     </div>
     <div className="sampler-controls">
@@ -216,7 +217,7 @@ export function WaveEditor({ buffer, instrument: p, asset, edit, trimFrames, cha
         {fields.slice(2)}
         <NumberField label="Crossfade" value={p.crossfadeFrames} max={Math.floor((loop.end - loop.start) / 2)}
           change={crossfadeFrames => edit({ crossfadeFrames })} />
-      </> : <small>Plays the trim once. Choose Sustain to loop held notes.</small>}
+      </> : <small>Plays once. Choose Sustain to loop while you hold a key.</small>}
     </div>}
   </section>
 }
@@ -241,10 +242,10 @@ export default function Sampler({ asset, instrument: p, edit, voices, readAsset,
           <NumberField label="Root Hz" value={p.rootHz} min={8} max={22000} step={.01} change={rootHz => edit({ rootHz })} />
           <NumberField label="Fine cents" value={p.fineCents} min={-100} max={100} change={fineCents => edit({ fineCents })} />
         </div>
-        <small>One-shot · A3 {duration(220)} s · A4 {duration(440)} s</small>
+        <small>Single pass · A3 {duration(220)} s · A4 {duration(440)} s</small>
       </section>
       <section className="amp">
-        <header><h3>Amplitude</h3><small>Time in seconds</small></header>
+        <header><h3>Volume envelope</h3><small>Times in seconds</small></header>
         <div className="sampler-controls">
           {Object.entries(p.adsr).map(([key, value]) => <NumberField key={key}
             label={key[0].toUpperCase() + key.slice(1)} value={value} step={.001} max={key === 'sustain' ? 1 : 16}
@@ -263,7 +264,7 @@ export default function Sampler({ asset, instrument: p, edit, voices, readAsset,
             const pad = voices.find(v => v.slug === slug)
             previewNote(pad.assetId === p.assetId ? { ...pad, buffer } : pad)()
           }}><Play size={14} />{i + 1}</button>)}</div>
-          : <small>Split this trim into equal hits for Drums, Piano Roll and code.</small>}
+          : <small>Choose a pad count to split the selection into equal hits. Play each in Drums, Piano Roll or code.</small>}
         {!!p.zones.length && <small>First pad · <code>{p.zones[0].slug}</code></small>}
       </section>
     </div>

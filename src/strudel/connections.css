@@ -14,13 +14,14 @@
   flex: 1;
   gap: 7px;
   padding: 8px 4px;
+  min-height: 36px;
   color: var(--muted);
   border-radius: 6px;
   font-weight: 560;
 }
 .port-tabs button[aria-pressed='true'] {
-  color: var(--gold);
-  background: #303033;
+  color: var(--accent);
+  background: var(--bar);
 }
 .port-title {
   display: flex;
@@ -49,9 +50,25 @@
   padding: 14px;
   border-radius: 8px;
   overflow-wrap: anywhere;
-  display: grid;
-  gap: 8px;
-  font-size: 0.8125rem;
+  font-size: .8125rem;
+}
+.port-example summary {
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 550;
+}
+.port-example > code,
+.port-example > small {
+  display: block;
+  margin-top: 9px;
+  user-select: text;
+}
+.port-title + .port-title {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.port-title small + button {
+  margin-top: 9px;
 }
 .port-fields {
   display: grid;
@@ -66,13 +83,13 @@
 }
 .connections .port-note {
   padding-top: 14px;
-  border-top: 1px solid #383a40;
+  border-top: 1px solid var(--border);
 }
 .connections .port-error {
   color: var(--danger);
 }
 .connections .port-ready {
-  color: #99d9ae;
+  color: var(--accent);
 }
 .connections footer {
   margin: 0;
@@ -82,6 +99,13 @@
 @media (max-width: 440px) {
   .port-fields {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .port-tabs button,
+  .connections .secondary {
+    min-height: 40px;
+  }
+  .connections .port-fields input {
+    font-size: 16px;
   }
   .port-tabs svg {
     display: none;

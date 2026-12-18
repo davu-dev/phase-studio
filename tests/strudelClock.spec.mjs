@@ -188,7 +188,7 @@ test('Stop cancels trigger-time callbacks, superseded evaluations and lost clock
 test('Pause preserves the live tempo and elapsed time after a change', async ({ page }) => {
   await page.goto('/')
   await page.getByTitle('Import', { exact: true }).click()
-  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.getByLabel('Open code as a new project').check()
   await page.locator('dialog input[type=file]').setInputFiles({
     name: 'Pause.strudel',
     mimeType: 'text/plain',

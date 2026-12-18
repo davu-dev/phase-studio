@@ -22,9 +22,9 @@
   container-type: inline-size;
 }
 .sampler section {
-  border-radius: 10px;
-  background: #191a1e;
-  border: 1px solid #303137;
+  border-radius: 9px;
+  background: var(--bar);
+  border: 1px solid var(--border);
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -41,7 +41,7 @@
 }
 .sampler header {
   min-height: 30px;
-  color: var(--gold);
+  color: var(--text);
 }
 .sampler header h3, .sampler strong {
   font-size: .875rem;
@@ -54,7 +54,7 @@
   overflow: hidden;
 }
 .sampler small {
-  color: #aaadb7;
+  color: var(--muted);
   font-size: .75rem;
   font-variant-numeric: tabular-nums;
 }
@@ -66,16 +66,16 @@
   grid-column: 1 / -1;
   gap: 6px;
 }
-.sampler .wave-editor header { color: #6ad3c2 }
+.sampler .wave-editor header > svg { color: var(--accent) }
 .wave-editor header code { min-width: 3em; text-align: center }
 .wave-display {
   flex: 1;
   position: relative;
   overflow: hidden;
   min-height: clamp(112px, 18vh, 245px);
-  border: 1px solid #35363d;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background-color: #101215;
+  background-color: var(--bg);
   background-image: linear-gradient(#a6adcf10 1px, transparent 1px), linear-gradient(90deg, #a6adcf10 1px, transparent 1px);
   background-size: 6.25% 25%;
 }
@@ -101,7 +101,7 @@
   touch-action: none;
   cursor: ew-resize;
   align-items: flex-start;
-  color: var(--gold);
+  color: var(--accent);
   border-radius: 0;
 }
 .wave-display .loop {
@@ -136,7 +136,7 @@
 .wave-handle svg { stroke: #18191c }
 .wave-scale { text-align: center }
 .wave-scale small:first-child, .wave-scale small:last-child { white-space: nowrap }
-.wave-scale input { flex: 1; min-width: 0; accent-color: #69d6c5 }
+.wave-scale input { flex: 1; min-width: 0; accent-color: var(--accent) }
 .sampler-controls { align-items: flex-end; flex-wrap: wrap }
 .sampler-controls label {
   display: flex;
@@ -144,36 +144,34 @@
   gap: 4px;
   flex: 1 0 74px;
   min-width: 0;
-  color: #b5b8c3;
+  color: var(--muted);
   font-size: .75rem;
 }
 .sampler input[type=number], .sampler select, .sampler button:not(.icon, .wave-handle) {
-  border-radius: 5px;
-  border: 1px solid #37383f;
-  background: #121316;
-  height: 32px;
+  border-radius: 6px;
+  border: 1px solid #333b46;
+  background: var(--bg);
+  height: 34px;
   min-width: 0;
   padding: 0 8px;
-  color: #eaebef;
+  color: var(--text);
   font-size: .8125rem;
 }
 .sampler input[type=number] { width: 100%; font-family: var(--mono) }
-.sampler button:not(.icon, .wave-handle) { background: #23242a }
-.sampler button:hover:not(:disabled, .wave-handle) { background: #33353e }
+.sampler button:not(.icon, .wave-handle) { background: #21262f }
+.sampler button:hover:not(:disabled, .wave-handle) { background: #333b46 }
 .sampler button[aria-pressed=true]:not(.icon) {
-  background: #ffca6112;
-  border-color: #ffca6199;
-  color: var(--gold);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bar));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--bar));
+  color: var(--accent);
 }
 .sampler .play-mode { margin-top: 3px }
 .play-mode small { align-self: center; flex: 1 1 200px }
 .sampler .tuning button { height: 28px; font-size: .75rem }
-.sampler .amp h3 { color: #ff9289 }
 .sampler .amp label { flex-basis: 42% }
-.sampler .pads h3 { color: #c7a5ff }
 .pad-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px }
 .sampler .pad-grid button { gap: 3px; color: #d6bfff }
-.sampler .pad-grid button:active { background: var(--gold); color: #18191c }
+.sampler .pad-grid button:active { background: var(--accent); color: #18191c }
 .pad-grid button svg { width: 12px }
 @container (max-width: 875px) {
   .sampler .tuning, .sampler .amp { grid-column: span 3 }
@@ -192,6 +190,7 @@
   .sampler .play-mode button { flex-basis: 42% }
   .wave-scale small:nth-child(2) { display: none }
   .sampler button:not(.icon, .wave-handle), .sampler input[type=number] { height: 38px }
+  .sampler input[type=number], .sampler select { font-size: 1rem }
 }
 @media (max-width: 520px) {
   .sample-actions { margin-left: 0 }
@@ -209,8 +208,4 @@
 @container (min-width: 876px) {
   .sampler section { gap: 7px; padding: 8px 12px }
   .sampler .wave-display { min-height: clamp(84px, 14vh, 225px) }
-}
-@media (max-width: 560px) {
-  .sampler + .piano .key:nth-child(n + 25) { display: none }
-  .sampler + .piano .key.black { left: calc(1.5 * var(--position)); width: 4.5% }
 }

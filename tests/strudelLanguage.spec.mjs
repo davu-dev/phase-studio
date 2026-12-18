@@ -3,13 +3,13 @@ import { expect, test } from '@playwright/test'
 test('a normal new project shares helpers with appended files and exposes live controls', async ({ page }) => {
   await page.goto('/')
   await page.locator('.project-selector').click()
-  await page.locator('.popover button').filter({ hasText: 'New project' }).click()
+  await page.locator('.popover button').filter({ hasText: 'New blank project' }).click()
   await page.locator('[data-initial]').fill('Shared helpers')
   await page.locator('dialog button[type=submit]').click()
   await page.locator('.cm-content').click()
   await page.keyboard.insertText('const riff = note("a3 c4 e4 c4")')
   await page.getByTitle('Import', { exact: true }).click()
-  await expect(page.getByLabel('Open code as a new Strudel set')).not.toBeChecked()
+  await expect(page.getByLabel('Open code as a new project')).not.toBeChecked()
   await page.locator('dialog input[type=file]').setInputFiles({
     name: 'melody.strudel', mimeType: 'text/plain',
     buffer: Buffer.from('lead: riff.s("sine").gain(slider(0.4, 0, 1, 0.1))'),
@@ -27,10 +27,10 @@ test('a normal new project shares helpers with appended files and exposes live c
   await expect(page.locator('.channel')).toHaveCount(2)
 })
 
-test('open a raw Strudel set without running it and play shared layers', async ({ page }) => {
+test('open Strudel files as a new project without running them and play shared layers', async ({ page }) => {
   await page.goto('/')
   await page.getByTitle('Import', { exact: true }).click()
-  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.getByLabel('Open code as a new project').check()
   await page.locator('dialog input[type=file]').setInputFiles([
     { name: 'helper.js', mimeType: 'text/javascript', buffer: Buffer.from("const tone = x=>note(x).s('sine')") },
     {
@@ -42,7 +42,7 @@ test('open a raw Strudel set without running it and play shared layers', async (
   await expect(page.locator('.readiness')).toHaveText('Ready')
   await expect(page.locator('.status')).toContainText('Strudel')
   await page.locator('.run').click()
-  await expect(page.locator('dialog')).toContainText('JavaScript')
+  await expect(page.getByRole('dialog', { name: 'Run this project’s code?' })).toContainText('JavaScript')
   await page.getByRole('button', { name: 'Run trusted code' }).click()
   await expect(page.locator('.readiness')).toHaveText('Playing', { timeout: 12000 })
   await page.getByTitle('theme.strudel', { exact: true }).first().click()
@@ -114,7 +114,7 @@ test('code cannot use project storage or spoof a worker reply', async ({ page })
 async function openSet(page, code) {
   await page.goto('/')
   await page.getByTitle('Import', { exact: true }).click()
-  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.getByLabel('Open code as a new project').check()
   await page.locator('dialog input[type=file]').setInputFiles({
     name: 'one.strudel',
     mimeType: 'text/plain',

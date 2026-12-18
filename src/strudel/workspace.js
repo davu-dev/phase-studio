@@ -102,7 +102,7 @@ function clip(item) {
 }
 
 export function readClips(text) {
-  if (text.length > 2_000_000) throw Error('Keep your library below 2 MB.')
+  if (text.length > 2_000_000) throw Error('Keep your pattern collection below 2 MB.')
   const list = JSON.parse(text)
   if (!Array.isArray(list) || list.length > 500)
     throw Error('Choose a Phase collection with up to 500 patterns.')

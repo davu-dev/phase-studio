@@ -68,23 +68,24 @@ export default function Mixer({ files, onMix, playing }) {
     return () => clearInterval(timer)
   }, [playing])
   return (
-    <div className="mixer" ref={container}>
+    <div className="mixer" ref={container} aria-label="Mixer" role="region">
+      {!files.length && <p className="console-empty">Add a pattern or place audio on the timeline to start mixing.</p>}
       {files.map((f) => (
         <div key={f.id} style={{ '--track': f.color }}>
           <div className="channel">
             <span title={f.name}>
               <i data-track={f.id} className={playing && mixLevel(f, files) ? '' : 'off'} />
-              {f.name}
+              <b>{f.name.replace(/\.strudel$/i, '') || f.name}</b>
             </span>
             <button
-              title={'Mute ' + f.name}
+              title={'Mute ' + f.name} aria-label={'Mute ' + f.name}
               aria-pressed={f.muted}
               onClick={() => onMix(f, { muted: !f.muted, solo: false })}
             >
               M
             </button>
             <button
-              title={'Solo ' + f.name}
+              title={'Solo ' + f.name} aria-label={'Solo ' + f.name}
               aria-pressed={f.solo}
               onClick={() => onMix(f, { solo: !f.solo, muted: false })}
             >

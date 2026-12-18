@@ -12,7 +12,7 @@ export async function verifyLocks(song) {
   const locks = song.sampleLocks
   if (!locks) return
   checkLocks(locks)
-  if (locks.version !== 2) throw Error('Re-pin legacy sample maps in Samples → Packs.')
+  if (locks.version !== 2) throw Error('Re-pin legacy sample maps in Sample library → Packs.')
   let total = 0
   for (const {map,raw,sourceId,mapDigest,revision} of locks.sources) {
     const text = JSON.stringify(map)
@@ -138,7 +138,7 @@ export const materialize = async bytes => bytes instanceof Blob ? new Uint8Array
 
 export async function verifyOriginal(asset, bytes) {
   if (asset.format === 'wav') return verifyWav(asset,bytes)
-  if (!bytes) throw Error('Missing '+asset.name+'. Relink the original file in Samples → Packs.')
+  if (!bytes) throw Error('Missing '+asset.name+'. Relink the original file in Sample library → Packs.')
   if (asset.byteLength !== bytes.length || await sha256(bytes) !== asset.id)
     throw Error('Sample checksum does not match. Relink the original file.')
   validateAudio(bytes)

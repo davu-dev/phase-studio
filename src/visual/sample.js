@@ -53,7 +53,7 @@ export function sampleContext(song) {
     if (!entry) {
       const instrument = local.get(key)
       if (identity && (!instrument || identity.revision || instrument.assetId!==identity.assetId))
-        throw Error('Sample changed. Pin the played samples in Samples → Packs and play again.')
+        throw Error('Sample changed. Pin the played samples in Sample library → Packs and play again.')
       if (identity && identity.settings!==localSettings(instrument))
         throw Error('Sample settings changed. Restore the played settings or play again before converting.')
       return instrument

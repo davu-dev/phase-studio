@@ -68,7 +68,7 @@ function Knob({ label, value, reset, onChange, min = 0, max = 1, unit, curve = '
         aria-valuemax={max}
         aria-valuenow={value}
         aria-valuetext={text}
-        title={label + ' · Drag vertically or use arrow keys. Double-click to reset.'}
+        title={label + ' · Drag up or down, or use the arrow keys. Hold Shift for fine adjustments. Double-click to reset.'}
         onDoubleClick={() => onChange(reset)}
         onKeyDown={(e) => {
           const step = unit === 'int' ? 1 / (max - min) : e.shiftKey ? 0.002 : 0.015
@@ -98,7 +98,7 @@ function Knob({ label, value, reset, onChange, min = 0, max = 1, unit, curve = '
         }}
       >
         <svg viewBox="0 0 44 44">
-          <circle cx="22" cy="22" r="19" pathLength="360" stroke="#41434a" strokeDasharray="272 360" />
+          <circle cx="22" cy="22" r="19" pathLength="360" stroke="#36404d" strokeDasharray="272 360" />
           <circle
             cx="22"
             cy="22"
@@ -168,6 +168,7 @@ function Oscillator({ osc, id, change }) {
       <header>
         <IconButton
           title={(osc.enabled ? 'Disable' : 'Enable') + ' oscillator ' + id[3]}
+          aria-pressed={osc.enabled}
           onClick={() => set({ enabled: !osc.enabled })}
         >
           <Power />
@@ -285,11 +286,24 @@ function Lfo({ patch: p }) {
 }
 function Keyboard({ patch, modal }) {
   const [octave, setOctave] = useState(3),
+    [octaves, setOctaves] = useState(3),
     [down, mark] = useState([])
   const voices = useRef(new Map())
+  const keys = useRef(null)
   const white = [0, 2, 4, 5, 7, 9, 11],
     binding = 'awsedftgyhujkolp;'
-  const cards = Array.from({ length: 36 }, (_, i) => i)
+  const cards = Array.from({ length: 12 * octaves }, (_, i) => i)
+  // Keep the keys playable on a narrow screen. Shift the range with the
+  // octave controls so the highest and lowest notes stay reachable.
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const count = clamp(Math.floor(entry.contentRect.width / 240), 1, 3)
+      setOctaves(count)
+      setOctave(current => Math.min(current, 9 - count))
+    })
+    observer.observe(keys.current)
+    return () => observer.disconnect()
+  }, [])
   function press(key, i) {
     if (voices.current.has(key)) return
     voices.current.set(key, { i, release: previewNote(patch, 12 * (1 + octave) + i) })
@@ -311,7 +325,7 @@ function Keyboard({ patch, modal }) {
       window.removeEventListener('blur', silence)
       silence()
     }
-  }, [octave])
+  }, [octave, octaves])
   useEffect(() => {
     const keyDown = (e) => {
       if (modal || e.repeat || e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return
@@ -346,9 +360,11 @@ function Keyboard({ patch, modal }) {
         className={'key ' + (isWhite ? 'white' : 'black') + (down.includes(i) ? ' held' : '')}
         key={i}
         aria-label={key}
+        aria-pressed={down.includes(i)}
+        aria-keyshortcuts={binding[i]}
         title={key}
         style={
-          isWhite ? {} : { '--position': ((Math.floor(i / 12) * 7 + white.indexOf(step - 1) + 1) / 21) * 100 + '%' }
+          isWhite ? {} : { '--position': ((Math.floor(i / 12) * 7 + white.indexOf(step - 1) + 1) / (7 * octaves)) * 100 + '%' }
         }
         onPointerDown={(e) => {
           e.preventDefault()
@@ -368,7 +384,7 @@ function Keyboard({ patch, modal }) {
     )
   }
   return (
-    <div className="piano">
+    <div className="piano" role="group" aria-label="Preview sound">
       <div className="octave">
         <Piano size={18} />
         <span>Octave</span>
@@ -377,12 +393,12 @@ function Keyboard({ patch, modal }) {
             <Minus />
           </IconButton>
           {octave}
-          <IconButton title="Octave up" disabled={octave >= 6} onClick={() => setOctave(octave + 1)}>
+          <IconButton title="Octave up" disabled={octave >= 9 - octaves} onClick={() => setOctave(octave + 1)}>
             <Plus />
           </IconButton>
         </div>
       </div>
-      <div className="keys">{cards.map(renderKey)}</div>
+      <div className="keys" ref={keys} style={{ '--black-key': 9 / octaves + '%' }}>{cards.map(renderKey)}</div>
     </div>
   )
 }
@@ -440,26 +456,28 @@ export default function Lab({
   const cycle = (dir) => selectSound(patches[(position + dir + patches.length) % patches.length].id)
   return (
     <div className="lab">
-      <div className="lab-toolbar">
-        <IconButton title="Previous sound" onClick={() => cycle(-1)}>
-          <ChevronLeft />
-        </IconButton>
-        <MenuButton
-          className="lab-name"
-          title="Select sound"
-          menu={patches.map((s) => (
-            <button key={s.id} className={s.id === p.id ? 'chosen' : ''} onClick={() => selectSound(s.id)}>
-              <AudioLines />
-              {s.name}
-            </button>
-          ))}
-        >
-          <span>{p.name}</span>
-          <ChevronDown />
-        </MenuButton>
-        <IconButton title="Next sound" onClick={() => cycle(1)}>
-          <ChevronRight />
-        </IconButton>
+      <div className="lab-toolbar" role="group" aria-label="Sound controls">
+        <div className="lab-switch">
+          <IconButton title="Previous sound" disabled={patches.length < 2} onClick={() => cycle(-1)}>
+            <ChevronLeft />
+          </IconButton>
+          <MenuButton
+            className="lab-name"
+            title="Select sound"
+            menu={patches.map((s) => (
+              <button key={s.id} className={s.id === p.id ? 'chosen' : ''} onClick={() => selectSound(s.id)}>
+                <AudioLines />
+                {s.name}
+              </button>
+            ))}
+          >
+            <span>{p.name}</span>
+            <ChevronDown />
+          </MenuButton>
+          <IconButton title="Next sound" disabled={patches.length < 2} onClick={() => cycle(1)}>
+            <ChevronRight />
+          </IconButton>
+        </div>
         <code title="Pattern selector">.s("{p.slug}")</code>
         <div className="spacer" />
         <IconButton
@@ -476,9 +494,9 @@ export default function Lab({
         >
           <Redo2 />
         </IconButton>
-        {!p.assetId && <IconButton title="Randomize sound" onClick={randomize}>
-          <Shuffle />
-        </IconButton>}
+        {!p.assetId && <button className="lab-randomize" title="Randomize sound" aria-label="Randomize sound" onClick={randomize}>
+          <Shuffle /><span>Randomize</span>
+        </button>}
         <IconButton title="New sound" onClick={() => createSound()}>
           <Plus />
         </IconButton>
@@ -491,7 +509,7 @@ export default function Lab({
         >
           <Ellipsis />
         </MenuButton>
-        <button className="primary insert" onClick={() => useSound(p)}>
+        <button className="primary insert" title={'Create a code pattern using ' + p.name} onClick={() => useSound(p)}>
           <CodeXml />
           Add pattern
         </button>
@@ -523,8 +541,8 @@ export default function Lab({
         </section>
         <section className="module envelope">
           <header>
-            <h3>Amp envelope</h3>
-            <small>ADSR</small>
+            <h3>Volume envelope</h3>
+            <small title="Attack, decay, sustain and release">ADSR</small>
           </header>
           <Envelope patch={p} />
           <div className="knobs">
@@ -539,7 +557,7 @@ export default function Lab({
         </section>
         <section className="module lfo">
           <header>
-            <h3>LFO</h3>
+            <h3 title="Low-frequency oscillator">LFO modulation</h3>
             <Select
               title="LFO shape"
               value={p.lfoShape}

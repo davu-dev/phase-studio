@@ -28,6 +28,7 @@ import { renderRange, sampleRate } from './studio/transport'
 import { secondsAt, ticksPerCycle } from './studio/time'
 import { strToU8, zipSync } from 'fflate'
 import { builtInSounds } from './synth'
+import './dialogs.css'
 
 function NameDialog({ dialog: d, close }) {
   const [value, set] = useState(d.value || ''),
@@ -77,25 +78,63 @@ const editorPresets = {
   compact: {font:13, spaces:2, wrap:true, minimap:false, lineNumbers:true, activeLine:true},
   performance: {font:20, spaces:2, wrap:true, minimap:false, lineNumbers:false, activeLine:false},
 }
-const shortcuts = [
-  ['Play / update all layers', '⌘ Enter'],
-  ['Stop playback', '⌘ .'],
-  ['Strudel · play or update', 'Alt Enter'],
-  ['Strudel · stop', 'Alt .'],
-  ['Strudel · previous or next $', 'Alt Q / Alt W'],
-  ['Save locally', '⌘ S'],
-  ['New pattern file', '⌘ ⇧ N'],
-  ['Find / replace', '⌘ F'],
-  ['Toggle line comment', '⌘ /'],
-  ['Show completions', 'Ctrl Space'],
-  ['Undo / redo', '⌘ Z / ⌘ ⇧ Z'],
-  ['Toggle explorer', '⌘ B'],
-  ['Sound Lab keyboard', 'A – K, W E T Y U'],
-  ['Move notes or focus a drum step', 'Arrow keys'],
-  ['Resize notes', 'Shift + ← / →'],
-  ['Select notes in bar', '⌘ A'],
-  ['Remove notes or drum hit', 'Delete'],
-]
+const shortcuts = {
+  Studio: [
+    ['Quick actions', '⌘ K'],
+    ['Play or update', '⌘ Enter'],
+    ['Stop playback', '⌘ .'],
+    ['Save project', '⌘ S'],
+    ['New code file', '⌘ ⇧ N'],
+    ['Undo or redo', '⌘ Z / ⌘ ⇧ Z'],
+    ['Toggle explorer', '⌘ B'],
+  ],
+  'Code editor': [
+    ['Find and replace', '⌘ F'],
+    ['Toggle line comment', '⌘ /'],
+    ['Show completions', 'Ctrl Space'],
+    ['Play or update', 'Alt Enter'],
+    ['Stop playback', 'Alt .'],
+    ['Jump to the previous or next $', 'Alt Q / Alt W'],
+  ],
+  'Notes and drums': [
+    ['Move notes or focus a step', 'Arrow keys'],
+    ['Resize notes', 'Shift + ← / →'],
+    ['Select all notes in Piano Roll', '⌘ A'],
+    ['Remove notes or a drum hit', 'Delete'],
+  ],
+  'Sound Lab': [['Play the keyboard', 'A – K, W E T Y U']],
+}
+
+function Shortcuts({ close }) {
+  const [query, setQuery] = useState('')
+  const apple = /Mac|iPhone|iPad/.test(navigator.platform)
+  const modifier = apple ? '⌘' : 'Ctrl'
+  const filter = query.trim().toLowerCase().replace(/command|cmd/g, '⌘').replace(/control/g, 'ctrl')
+  const groups = Object.entries(shortcuts).map(([group, rows]) => [
+    group, rows
+      .map(([name, key]) => [name, key.replaceAll('⌘', modifier).replaceAll('⇧', 'Shift')])
+      .filter(([name, key]) => (group + ' ' + name + ' ' + key).toLowerCase().includes(filter)),
+  ]).filter(([, rows]) => rows.length)
+  return (
+    <Modal title="Keyboard shortcuts" width={510} onClose={close}>
+      <input type="search" aria-label="Search shortcuts" value={query} autoFocus
+        placeholder="Find a command or key" onChange={e => setQuery(e.target.value)} />
+      <div className="shortcut-list">
+        {groups.map(([group, rows]) => (
+          <section key={group}>
+            <h3>{group}</h3>
+            {rows.map(([name, key]) => (
+              <div className="dialog-line" key={key}>{name}<kbd>{key}</kbd></div>
+            ))}
+          </section>
+        ))}
+        {!groups.length && <p role="status">No shortcuts found. Try a different command or key.</p>}
+      </div>
+      <small>Enable Strudel Alt shortcuts in Settings to use Alt in the editor.{apple && ' On Mac, use Option for Alt.'}</small>
+    </Modal>
+  )
+}
+
 const snippets = [
   ['Rhythm', 's("bd ~ [sd bd] hh*2")'],
   ['Multiple layers', 'stack(s("bd*4"), s("~ cp ~ cp"))'],
@@ -110,10 +149,10 @@ const snippets = [
 function Reference({ close, insert, patches }) {
   const [tab, set] = useState('Patterns')
   return (
-    <Modal title="Strudel reference" width={540} onClose={close}>
-      <div className="switcher">
+    <Modal title="Strudel reference" width={570} onClose={close}>
+      <div className="switcher reference-tabs" role="group" aria-label="Reference topics">
         {['Patterns', 'Sounds', 'Projects'].map((t) => (
-          <button key={t} className={t === tab ? 'active' : ''} onClick={() => set(t)}>
+          <button key={t} aria-pressed={t === tab} className={t === tab ? 'active' : ''} onClick={() => set(t)}>
             {t}
           </button>
         ))}
@@ -121,13 +160,14 @@ function Reference({ close, insert, patches }) {
       {tab === 'Patterns' ? (
         <>
           <p>
-            Click to insert at the cursor. Start separate patterns with <code>$:</code>. A space sequences
-            events, <code>~</code> rests, and <code>*</code> repeats.
+            Choose a snippet to insert it at the cursor. Start a new layer with <code>$:</code>.
+            Use spaces between events, <code>~</code> for a rest and <code>*</code> to repeat.
           </p>
           <div className="snippets">
             {snippets.map(([title, s]) => (
               <button
                 key={s}
+                title={'Insert ' + title.toLowerCase()}
                 onClick={() => {
                   close()
                   insert(s)
@@ -146,8 +186,8 @@ function Reference({ close, insert, patches }) {
       ) : tab === 'Sounds' ? (
         <>
           <p>
-            Click a sound to insert its <code>.s()</code> selector. Open Samples → Packs for Strudel defaults
-            or your own libraries. Play and pin the variants you want in Drums and Piano Roll.
+            Choose a sound to insert <code>.s()</code> at the cursor.
+            Add more sounds in Sample library → Packs.
           </p>
           <div className="sounds-list">
             {[...patches.map((s) => s.slug), ...builtInSounds].map((key) => (
@@ -165,28 +205,22 @@ function Reference({ close, insert, patches }) {
         </>
       ) : (
         <div className="help">
-          <h3>Playing a project</h3>
-          <p>
-            Strudel runs files in order. Define helpers before the files that use them. Give each named layer
-            a unique name or use <code>$:</code> for independent layers. The Mixer controls each track’s sound.
-            Muted and unplaced files can still run code, so comment out unfinished sketches.
-          </p>
-          <p>
-            One cycle is four beats. The last <code>setcpm</code> or <code>setcps</code> in the files
-            overrides the tempo control. Update applies your code and sound edits to playback.
-          </p>
-          <h3>Using Sound Lab</h3>
-          <p>
-            Edit a sound directly or duplicate it first. Each project stores its own patches. Insert a new
-            pattern with a sound or use its unique name inside <code>.s()</code>.
-          </p>
+          <h3>Live and Arrange</h3>
+          <p>Live plays all unmuted patterns together. Arrange plays clips on the timeline.
+            Adjust individual tracks in Mixer. Press Update to hear edits during playback.</p>
+          <h3>File order</h3>
+          <p>Define helpers before you use them. Give each layer a unique name or use <code>$:</code>.
+            Comment out unfinished code, even in muted files or files outside the arrangement.</p>
+          <h3>Tempo</h3>
+          <p>One cycle lasts four beats. The last <code>setcpm</code> or <code>setcps</code> in your files
+            overrides the tempo control.</p>
+          <h3>Sound Lab</h3>
+          <p>Each project has its own sounds. Duplicate a sound before editing to keep the original.
+            Use its name in <code>.s()</code> or add a pattern from Sound Lab.</p>
           <h3>Saving and sharing</h3>
-          <p>
-            Phase autosaves in this browser at this address. Export a project backup to keep a portable copy
-            including permitted originals and mix settings. Select all numbered parts together to restore.
-            Incomplete backups list external files. Relink them by checksum in Samples → Packs.
-            Exported code may load sample URLs whose contents can change.
-          </p>
+          <p>Phase saves to this browser. Use Export → Project backup to keep your work and mix settings.
+            Import all numbered parts together. Relink missing files in Sample library → Packs.
+            Samples loaded from external links can change.</p>
           <a href="https://github.com/davu-dev/phase-studio" target="_blank" rel="noopener noreferrer">
             Phase source code and licenses <SquareArrowOutUpRight size={13} />
           </a>
@@ -288,66 +322,71 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
     </Modal>
   )
   return (
-    <Modal title="Export audio" onClose={cancel}>
-      <form onSubmit={start}>
+    <Modal title="Export audio" width={490} onClose={cancel}>
+      <form className="render-form" onSubmit={start}>
         <p>
           {song.name} · {audible} audible {audible === 1 ? 'layer' : 'layers'}
         </p>
-        <div className="switcher">
+        <div className="switcher" role="group" aria-label="Audio format">
           {['wav', 'mp3'].map((f) => (
             <button
               disabled={busy}
               type="button"
               key={f}
+              aria-pressed={format === f}
+              aria-label={f.toUpperCase()}
               onClick={() => {
                 if (f==='mp3') {setChannels(2);setRate(r=>Math.min(r,48000))}
                 setFormat(f)
               }}
               className={format === f ? 'active' : ''}
             >
-              {f.toUpperCase()}
+              {f.toUpperCase()}<small>{f === 'wav' ? 'Lossless' : 'Smaller file'}</small>
             </button>
           ))}
         </div>
-        <p>{channels===2 ? 'Stereo' : channels===1 ? 'Mono' : channels+' channels'} · {rate/1000} kHz · {format === 'wav' ? '16-bit PCM' : '192 kbps'} · {normalize ? 'Peak normalized' : 'Original levels'}</p>
-        {live && <label className="dialog-line">Start cycle
-          <input type="number" min="0" step="0.25" required disabled={busy} value={startCycle}
-            onChange={e=>{setResolved(null);setStartCycle(e.target.value)}}/>
-        </label>}
-        {live ? <div className="dialog-line">
-          <label htmlFor="cycles">Cycles</label>
-          <input
-            id="cycles"
-            required
-            type="number"
-            disabled={busy}
-            value={cycles}
-            min="1"
-            step="1"
-            onChange={(e) => {setResolved(null);setCycles(e.target.value)}}
-          />
-        </div> : (
-          <label className="dialog-line">
-            Range
-            <select value={selected ? 'selection' : 'all'} disabled={busy}
-              onChange={e => setSelected(e.target.value === 'selection')}>
-              <option value="all">Full arrangement</option>
-              <option value="selection" disabled={!selection}>Selection · once</option>
-            </select>
-          </label>
-        )}
-        {live ? <small>
-          {resolved ? '' : 'About '}{seconds.toFixed(2)} s · {size.toFixed(2)} MB
-          {!resolved && ' at ' + +tempo.toFixed(2) + ' BPM. Duration follows tempo changes in your code.'} Up to 10 minutes.
-        </small> : <small>
-          About {seconds.toFixed(2)} s · {size.toFixed(2)} MB at {+tempo.toFixed(2)} BPM.
-          {song.tempoSource === 'transport' ? ' Take tempo follows the transport.' :
-            calculatedTempo(song, resolved?.tempoFileId) ? ' Calculated in code.' : ' Code can override tempo.'}
-          {' '}Up to 10 minutes. Audio buffer alone uses {(seconds * rate * channels * 4 / 1e6).toFixed(1)} MB.
-        </small>}
+        <small className="render-summary">{channels===2 ? 'Stereo' : channels===1 ? 'Mono' : channels+' channels'} · {rate/1000} kHz · {format === 'wav' ? '16-bit PCM' : '192 kbps'} · {normalize ? 'Peak normalized' : 'Original levels'}</small>
+        <div className={live ? 'cycle-range' : ''}>
+          {live && <label className="dialog-line">Start cycle
+            <input type="number" min="0" step="0.25" required disabled={busy} value={startCycle}
+              onChange={e=>{setResolved(null);setStartCycle(e.target.value)}}/>
+          </label>}
+          {live ? <div className="dialog-line">
+            <label htmlFor="cycles">Cycles</label>
+            <input
+              id="cycles"
+              required
+              type="number"
+              disabled={busy}
+              value={cycles}
+              min="1"
+              step="1"
+              onChange={(e) => {setResolved(null);setCycles(e.target.value)}}
+            />
+          </div> : (
+            <label className="dialog-line">
+              Range
+              <select value={selected ? 'selection' : 'all'} disabled={busy}
+                onChange={e => setSelected(e.target.value === 'selection')}>
+                <option value="all">Full arrangement</option>
+                <option value="selection" disabled={!selection}>Selection · once</option>
+              </select>
+            </label>
+          )}
+        </div>
+        <div className="render-estimate" aria-live="polite">
+          <strong>{live && resolved ? '' : 'About '}{seconds.toFixed(2)} s · {size.toFixed(2)} MB</strong>
+          <small>
+            {+tempo.toFixed(2)} BPM · 10 minutes maximum.
+            {live ? !resolved && ' Tempo changes in your code can affect the duration.' :
+              song.tempoSource === 'transport' ? ' Take tempo follows the transport.' :
+              calculatedTempo(song, resolved?.tempoFileId) ? ' Calculated in code.' : ' Code can override tempo.'}
+          </small>
+        </div>
         {runsPatterns(song) && liveRequirements(song).map(note=><p key={note}>{note}</p>)}
         <details className="render-settings">
           <summary>Output settings</summary>
+          {!live && <small>Estimated memory for audio alone · {(seconds * rate * channels * 4 / 1e6).toFixed(1)} MB</small>}
           <label className="dialog-line">Sample rate
             <select value={rate} disabled={busy} onChange={e=>setRate(Number(e.target.value))}>
               {[44100,48000,...(format==='wav'?[96000]:[])].map(r=><option key={r} value={r}>{r/1000} kHz</option>)}
@@ -370,13 +409,13 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
         </details>
         {usesPacks(song) && <DependencyReport song={song}/>}
         {(runsPatterns(song) || needsMapping) && <SetWarning song={song}/>}
-        {error && <p className="failure">{error}</p>}
+        {error && <p className="failure" role="alert">{error}</p>}
         {needsMapping && <label className="dialog-line">
           Use local sounds for these names
           <input type="checkbox" required checked={mapped} onChange={e=>setMapped(e.target.checked)}/>
         </label>}
         {busy && sampleStatus && <p role="status">{sampleStatus}</p>}
-        {busy && <progress value={progress} max="1" />}
+        {busy && <progress aria-label="Rendering audio" value={progress} max="1" />}
         <footer>
           <button type="button" className="secondary" onClick={cancel}>
             Cancel
@@ -434,13 +473,13 @@ function ImportDialog({ close, load }) {
     })
   }
   return (
-    <Modal title="Import" onClose={dismiss}>
+    <Modal title="Import" width={480} onClose={dismiss}>
       <input
         hidden
         ref={input}
         type="file"
         multiple
-        accept={'.strudel,.js,.mjs,.txt,.orc,.json,.zip,' + recordingAccept}
+        accept={'.strudel,.js,.mjs,.txt,.orc,.zip' + (newSet ? '' : ',.json,' + recordingAccept)}
         onChange={(e) => {
           select(e.target.files)
           e.target.value = ''
@@ -460,30 +499,40 @@ function ImportDialog({ close, load }) {
           select(e.dataTransfer.files)
         }}
       >
-        <Upload size={24} /> Drop files or click to browse
+        <Upload size={24} />
+        <strong>{hover ? 'Drop to import' : 'Choose files or drop them here'}</strong>
+        <small>{newSet ? 'Strudel code or a ZIP of patterns' : 'Patterns, audio, video, sounds or a project backup'}</small>
       </button>
       {progress && <p role="status">{progress}</p>}
       <label className="dialog-line">
-        Open code as a new Strudel set
+        Open code as a new project
         <input type="checkbox" checked={newSet} onChange={e=>setNewSet(e.target.checked)}/>
       </label>
-      <p className="info-row">
-        <FileCode2 /> {newSet ? 'Start a project with these files.' : 'Append code files or a ZIP to this project.'} Files share definitions in order. Import helpers first.
-      </p>
-      <p className="info-row">
-        <FileCode2 /> Import a local .orc file before its Strudel patterns to review the Csound instruments.
-      </p>
-      <p className="info-row">
-        <AudioLines /> Load a Phase sound from a .patch.json file.
-      </p>
-      {!newSet && <p className="info-row">
-        <Music2 /> Add audio or video to Samples. Phase converts supported files to WAV locally, up to 64 MiB per WAV.
-      </p>}
-      <p className="info-row">
-        <FolderOpen /> Open a .phase.zip or .phase.json backup as a new project. Select all numbered parts together.
-      </p>
-      <small>Strudel code runs JavaScript on playback and audio export. Only run code you trust.</small>
-      {error && <p className="failure">{error}</p>}
+      <small aria-live="polite">
+        {newSet ? 'Your current project stays unchanged. Turn this off to import media, sounds or backups.'
+          : 'Code joins this project. Backups always open as separate projects.'}
+      </small>
+      {error && <p className="failure" role="alert">{error}</p>}
+      <details className="import-guide">
+        <summary>Supported files and import tips</summary>
+        <p className="info-row">
+          <FileCode2 /><span><strong>Patterns</strong> Select .strudel, .js, .mjs, .txt or ZIP files.
+            Put helpers and Csound .orc files before the patterns that use them.</span>
+        </p>
+        {!newSet && <>
+          <p className="info-row">
+            <Music2 /><span><strong>Audio and video</strong> Phase converts media to WAV on this device and adds it to the Sample library. Each WAV can be up to 64 MiB.</span>
+          </p>
+          <p className="info-row">
+            <AudioLines /><span><strong>Sounds</strong> Import .patch.json files into Sound Lab.</span>
+          </p>
+          <p className="info-row">
+            <FolderOpen /><span><strong>Project backups</strong> Select a .phase.zip or .phase.json file.
+              For multipart backups, select all numbered parts together.</span>
+          </p>
+        </>}
+      </details>
+      <small>Playback and audio export run JavaScript. Only run code you trust.</small>
     </Modal>
   )
 }
@@ -617,12 +666,12 @@ function PerformanceReview({ dialog, close, createTake, discardTake }) {
     take.played.tempoHistory.length===1 && take.played.inputs.length===1
   const [error, fail] = useState('')
   return (
-    <Modal title="Review performance" width={510} onClose={close}>
+    <Modal title="Review take" width={510} onClose={close}>
       <strong>{take.played.seconds.toFixed(2)} s · {versions} played {versions===1?'version':'versions'}</strong>
-      <p>Create a separate arrangement from the played events. It keeps performed timing, mix changes and resolved values. The original scripts stay available. Editing code won’t change these clips.</p>
-      <p>Replay uses the initial patches. Pin samples before capture. External callbacks are excluded.</p>
-      {!available && <p className="failure">No played onsets. Unmute a track and play a longer section.</p>}
-      <small>This review stays in this tab until reload. Choose Review take to reopen it.</small>
+      <p>Build an arrangement from what you played. Captured clips keep the timing, mix changes and notes you heard, even if you edit the original code.</p>
+      <p>Replay uses your starting sounds and skips external callbacks. Pin samples before capture to keep the same versions.</p>
+      {!available && <p className="failure">No notes or hits were captured. Unmute a track and play a longer section.</p>}
+      <small>Review take reopens this recording until you reload the tab.</small>
       {linkable && <button className="secondary" title="Rerun the original code. Random values may change."
         onClick={()=>{try { createTake({...take,played:undefined,bpm:fixed}) } catch (e) { fail(e.message) }}}>
         Link original patterns
@@ -682,8 +731,7 @@ function Composition({ song, project, selection, close, readAsset, setDialog }) 
           {passes.map(p => <option key={p} value={p}>Pass {p + 1}</option>)}
         </select></label>}
       {liveRequirements(song).map(note=><p key={note}>{note}</p>)}
-      <p>One traversal repeats as Strudel. Chance outcomes are fixed. Track levels, effects, automation and
-        patch settings stay in the project.</p>
+      <p>Export this range as a repeating Strudel pattern. Random choices stay fixed. Use a project backup to keep your mix, effects, automation and sounds.</p>
       {!report && !error && <p role="status">Checking timing and notes…</p>}
       {error && <p className="failure" role="alert">{error}</p>}
       {report && <>
@@ -709,15 +757,15 @@ function Composition({ song, project, selection, close, readAsset, setDialog }) 
       </>}
       {available ? <>
         <p>Last playback · revision {trace.revision} ·
-          Convert audible onsets only, rounded to ticks. This freezes procedural music without rerunning it.</p>
+          Convert the notes and hits you heard without running the code again. Timing rounds to the nearest tick.</p>
         {trace.converted && <p>Played seconds are mapped to {trace.bpm} BPM. Use Capture performance to keep the tempo history.</p>}
         {trace.truncated && <p className="failure">Only the last 8,192 onsets remain.</p>}
         <button className="secondary" disabled={!report && !error} onClick={() => convert(!played)}>
           {played ? 'Use current score' : 'Convert played events'}
         </button>
-      </> : <p>Play a procedural part first to convert the events you heard.</p>}
+      </> : <p>For generative patterns, play the project first to export what you hear.</p>}
       <footer className="score-actions">
-        <button className="secondary" disabled={!project.files.length} onClick={() => exportFiles(project)}>Original files</button>
+        <button className="secondary" disabled={!project.files.length} onClick={() => exportFiles(project)}>All code</button>
         <button className="secondary" onClick={() => usesPacks(song) ? setDialog({kind:'bundle',song}) : exportBackup(song, readAsset, fail)}>Project backup</button>
         <button disabled={!report?.code} className="primary"
           onClick={() => download(song.name.slice(0, 48) + ' - Composition.strudel', report.code, 'text/plain')}>
@@ -797,68 +845,60 @@ export default function Dialogs(props) {
   if (d.kind === 'composition') return <Composition {...props} />
   if (d.kind === 'audio') return <AudioExport {...props} />
   if (d.kind === 'reference') return <Reference {...props} />
-  if (d.kind === 'shortcuts')
-    return (
-      <Modal title="Keyboard shortcuts" onClose={close}>
-        {shortcuts.map(([key, value]) => (
-          <div className="dialog-line" key={key}>
-            {key}
-            <kbd>{value}</kbd>
-          </div>
-        ))}
-        <p>Use Ctrl in place of ⌘ on Windows or Linux.</p>
-      </Modal>
-    )
+  if (d.kind === 'shortcuts') return <Shortcuts close={close} />
   if (d.kind === 'settings')
     return (
-      <Modal title="Studio settings" onClose={close}>
-        <label className="dialog-line">
-          Editor preset
-          <select aria-label="Editor preset" value={prefs.preset}
-            onChange={e=>setPrefs({...prefs,...editorPresets[e.target.value],preset:e.target.value})}>
-            <option value="custom">Custom</option>
-            <option value="studio">Studio</option>
-            <option value="compact">Compact</option>
-            <option value="performance">Performance</option>
-          </select>
-        </label>
-        <label className="dialog-line">
-          Indentation
-          <select value={prefs.spaces} onChange={e=>setPrefs({...prefs,preset:'custom',spaces:+e.target.value})}>
-            <option value="2">2 spaces</option>
-            <option value="4">4 spaces</option>
-          </select>
-        </label>
-        <div className="dialog-line">
-          Editor font size{' '}
-          <select
-            title="Font size"
-            aria-label="Font size"
-            value={prefs.font}
-            onChange={(e) => setPrefs({ ...prefs, preset:'custom', font: +e.target.value })}
-          >
-            {[12, 13, 14, 15, 16, 17, 18, 20, 22].map((n) => (
-              <option key={n} value={n}>
-                {n} px
-              </option>
-            ))}
-          </select>
-        </div>
-        {['wrap', 'minimap', 'lineNumbers', 'activeLine', 'strudelKeys'].map((key, i) => (
-          <label className="dialog-line" key={key}>
-            {['Wrap long lines', 'Show minimap', 'Line numbers and folding', 'Highlight active line', 'Strudel Alt shortcuts'][i]}
-            <input
-              type="checkbox"
-              checked={prefs[key]}
-              onChange={() => setPrefs({ ...prefs, preset:key === 'strudelKeys' ? prefs.preset : 'custom', [key]: !prefs[key] })}
-            />
+      <Modal title="Studio settings" width={470} onClose={close}>
+        <section className="studio-preferences">
+          <h3>Code editor</h3>
+          <label className="dialog-line">
+            Editor preset
+            <select aria-label="Editor preset" value={prefs.preset}
+              onChange={e=>setPrefs({...prefs,...editorPresets[e.target.value],preset:e.target.value})}>
+              <option value="custom">Custom</option>
+              <option value="studio">Studio</option>
+              <option value="compact">Compact</option>
+              <option value="performance">Performance</option>
+            </select>
           </label>
-        ))}
-        <p>
-          Projects and sounds autosave in this browser. To move a project here, choose Export → Project backup in your other copy of Phase, then import the .phase.zip or .phase.json file here.
-        </p>
-        <OfflineStatus />
-        <small>Phase 1.0 · Built with Strudel · AGPL-3.0-or-later</small>
+          <label className="dialog-line">
+            Indentation
+            <select value={prefs.spaces} onChange={e=>setPrefs({...prefs,preset:'custom',spaces:+e.target.value})}>
+              <option value="2">2 spaces</option>
+              <option value="4">4 spaces</option>
+            </select>
+          </label>
+          <div className="dialog-line">
+            Editor font size{' '}
+            <select
+              title="Font size"
+              aria-label="Font size"
+              value={prefs.font}
+              onChange={(e) => setPrefs({ ...prefs, preset:'custom', font: +e.target.value })}
+            >
+              {[12, 13, 14, 15, 16, 17, 18, 20, 22].map((n) => (
+                <option key={n} value={n}>
+                  {n} px
+                </option>
+              ))}
+            </select>
+          </div>
+          <h3>Display and shortcuts</h3>
+          {['wrap', 'minimap', 'lineNumbers', 'activeLine', 'strudelKeys'].map((key, i) => (
+            <label className="dialog-line" key={key}>
+              {['Wrap long lines', 'Show minimap', 'Line numbers and folding', 'Highlight active line', 'Strudel Alt shortcuts'][i]}
+              <input
+                type="checkbox"
+                checked={prefs[key]}
+                onChange={() => setPrefs({ ...prefs, preset:key === 'strudelKeys' ? prefs.preset : 'custom', [key]: !prefs[key] })}
+              />
+            </label>
+          ))}
+          <h3>Storage</h3>
+          <p>Phase saves changes in this browser. Choose Export → Project backup to move your work to another device.</p>
+          <OfflineStatus />
+          <small>Phase 1.0 · Built with Strudel · AGPL-3.0-or-later</small>
+        </section>
       </Modal>
     )
   return <NameDialog dialog={d} close={close} />

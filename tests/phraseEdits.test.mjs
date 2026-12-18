@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { editNotes, stepsToPhrase, appendBar, drumLanes } from '../src/visual/phraseEdits.js'
+import { editNotes, stepsToPhrase, appendBar, removeBar, drumLanes } from '../src/visual/phraseEdits.js'
 import { checkPhrase, printPhrase, readPhrase } from '../src/visual/code.js'
 import { compileScore } from '../src/studio/score.js'
 import { createProject, exportProjectV2, restoreLive, uid, upgradeStudio } from '../src/project.js'
@@ -82,6 +82,36 @@ test('append, vary and change resolution without losing off-grid events or empty
     assert.throws(() => checkPhrase({ ...phrase, ...bad }, 'drums'))
   for (const bad of [{ chance: -1 }, { chance: '1' }, { rolls: 0 }, { rolls: 2.5 }, { rolls: 10 }])
     assert.throws(() => checkPhrase({ ...phrase, events: [{ ...phrase.events[0], ...bad }] }, 'drums'))
+})
+
+test('removing a middle bar cuts overlapping gates, drops its onsets and shifts later notes', () => {
+  const phrase = { length: 3 * 3840, events: [
+    { ...note, tick: 3600, duration: 480 },
+    { ...note, tick: 3600, duration: 4320, midi: 64 },
+    { ...note, tick: 3840 },
+    { ...note, tick: 7679 },
+    { ...note, tick: 7680 },
+  ] }
+  const original = structuredClone(phrase)
+  assert.deepEqual(removeBar(phrase, 1), { length: 7680, events: [
+    { ...note, tick: 3600 },
+    { ...note, tick: 3600, duration: 480, midi: 64 },
+    { ...note, tick: 3840 },
+  ] })
+  assert.deepEqual(phrase, original)
+})
+
+test('removing the first or partial last bar preserves drum settings, hits and empty lanes', () => {
+  const kit = stepsToPhrase(['bd', 'rim'], [[{ velocity: 0.4, rolls: 3, chance: 0.5 }]], 32, 0.25)
+  const phrase = { ...kit, length: 3840 + 960, events: [...kit.events, { ...kit.events[0], tick: 3903 }] }
+  assert.deepEqual(removeBar(phrase, 0), { ...kit, length: 960, events: [{ ...kit.events[0], tick: 63 }] })
+  assert.deepEqual(removeBar(phrase, 1), kit)
+})
+
+test('the only bar and invalid bar indexes leave the phrase untouched', () => {
+  assert.equal(removeBar(base, 0), base)
+  const phrase = appendBar(triad(), 0)
+  for (const index of [-1, 0.5, 2, NaN]) assert.equal(removeBar(phrase, index), phrase)
 })
 
 test('quantize clamps each selected onset by its longest gate', () => {

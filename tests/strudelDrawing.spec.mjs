@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 async function run(page, code) {
   await page.goto('/')
   await page.getByTitle('Import', { exact:true }).click()
-  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.getByLabel('Open code as a new project').check()
   await page.locator('dialog input[type=file]').setInputFiles({
     name:'drawing.strudel', mimeType:'text/plain', buffer:Buffer.from(code)
   })
@@ -81,9 +81,9 @@ test('draw counts a boundary onset once and refreshes onPaint predictions on liv
 
 test('Tideglass feeds a handwritten painter into a live custom Hydra transform', async ({ page }) => {
   await page.goto('/')
-  await page.getByTitle('Strudel workspace').click()
+  await page.getByRole('button', { name: 'Examples & patterns', exact: true }).click()
   await page.getByRole('button', {name:/Tideglass/}).click()
-  await page.getByRole('button', {name:'Open as new set'}).click()
+  await page.getByRole('button', {name:'Open as new project'}).click()
   await page.locator('.run').click()
   await page.getByRole('button', {name:'Run trusted code'}).click()
   await expect(page.locator('.readiness')).toHaveText('Playing', {timeout:12000})

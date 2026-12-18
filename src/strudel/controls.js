@@ -48,7 +48,7 @@ export function installControls(core, tools, files) {
   const sliderId = (index, from) => 'uiSlider_' + index + '_' + from
 
   function add(list, item) {
-    if (list.length >= 64) throw Error('Use at most 64 live controls or visualizations per set.')
+    if (list.length >= 64) throw Error('Use at most 64 live controls or visualizations per project.')
     list.push(item)
     return item
   }

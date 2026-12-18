@@ -14,13 +14,13 @@ import { bindWidgets, liveWidgets, mappedToken } from './strudel/Widgets.jsx'
 import './editor.css'
 
 const highlights = HighlightStyle.define([
-  { tag: tags.comment, color: '#81858e', fontStyle: 'italic' },
-  { tag: tags.string, color: '#95dfbf' },
-  { tag: [tags.number, tags.bool, tags.null], color: '#bf9cff' },
+  { tag: tags.comment, color: '#929caf', fontStyle: 'italic' },
+  { tag: tags.string, color: '#8ce6c9' },
+  { tag: [tags.number, tags.bool, tags.null], color: '#c4aaff' },
   { tag: [tags.keyword, tags.labelName], color: '#ff91a8' },
   { tag: [tags.operator, tags.punctuation], color: '#c4c8d0' },
   { tag: [tags.variableName, tags.propertyName], color: '#8ecbff' },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: '#ffd074' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: '#ffcf91' },
 ])
 
 const patterns = {
@@ -297,6 +297,7 @@ function documentState(latest, selection, widgets) {
     s: () => latest.current.onSave?.(),
     '/': toggleLineComment,
     f: openSearchPanel,
+    k: () => latest.current.onQuickActions?.(),
   }
   const commands = Object.entries(bindings).flatMap(([key, action]) =>
     ['Ctrl-', 'Meta-'].map((prefix) => ({

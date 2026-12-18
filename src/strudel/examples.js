@@ -116,7 +116,7 @@ organ: note("[d3,f3,a3] [f3,a3,c4] [e3,g3,b3] [c3,e3,g3]")
   {
     title: 'Spectrum',
     group: 'Hydra · Csound · Live controls',
-    code: `// Spectrum • A live Strudel set for Phase
+    code: `// Spectrum • A live Strudel project for Phase
 // Move the slider, sweep the pointer, and try the kick steps.
 setcpm(30)
 await initHydra()

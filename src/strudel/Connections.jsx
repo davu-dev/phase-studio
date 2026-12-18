@@ -4,13 +4,14 @@ import { Modal } from '../ui'
 import { devices } from '../platform/devices.js'
 import './connections.css'
 
-function Toggle({ kind, row, enable, label }) {
+function Toggle({ kind, row, enable, label, device }) {
   return row ? (
-    <button className="secondary" onClick={() => devices.close(kind)}>
+    <button className="secondary" aria-label={device && (row.ready ? 'Disconnect ' : 'Cancel ') + device}
+      onClick={() => devices.close(kind)}>
       {row.ready ? 'Disconnect' : 'Cancel'}
     </button>
   ) : (
-    <button className="secondary" onClick={enable}>
+    <button className="secondary" aria-label={device && label + ' ' + device} onClick={enable}>
       {label}
     </button>
   )
@@ -24,8 +25,8 @@ function Midi({ midi, clock }) {
           <strong>Web MIDI</strong>
           <small>
             {midi?.ready
-              ? 'Choose a port to use it for live sets.'
-              : 'Grant browser access before choosing a port.'}
+              ? 'Choose an input, an output or both.'
+              : 'Enable MIDI, then choose a keyboard or synth.'}
           </small>
         </div>
         <Toggle kind="midi" row={midi} label="Enable MIDI" enable={() => devices.open('midi')} />
@@ -56,17 +57,16 @@ function Midi({ midi, clock }) {
           </label>
         </>
       )}
-      <div className="port-example">
+      <details className="port-example">
+        <summary>Use MIDI in a pattern</summary>
+        <small>Send notes to your selected output on channel 1.</small>
         <code>note("c4 e4 g4").midichan(1).midi()</code>
         <small>
-          Send notes to the selected output. For input, use the selected keyboard with{' '}
-          <code>await midikeys()</code> or controllers with <code>await midin()</code>.
+          Read notes with <code>await midikeys()</code> or controller values with <code>await midin()</code>.
+          System-exclusive messages are disabled.
         </small>
-      </div>
-      <small>
-        System-exclusive messages are disabled. To include an external synth in a mix, record its audio return
-        separately and import the WAV.
-      </small>
+      </details>
+      <small>To hear an external synth in your export, record its audio separately and import the WAV.</small>
     </>
   )
 }
@@ -83,7 +83,7 @@ const bridgeTypes = {
   socket: {
     name: 'WebSocket input',
     address: 'ws://localhost:9000',
-    help: 'Read JSON from the selected socket as a live signal. One input is shared by all websocket() calls.',
+    help: 'All websocket() calls read JSON from this address.',
     code: "websocket('ws://localhost:9000').fmap(x => x.level)",
   },
   mqtt: {
@@ -91,7 +91,7 @@ const bridgeTypes = {
     address: 'ws://localhost:9001/mqtt',
     field: 'Topic',
     option: 'music',
-    help: 'Publish events to a single topic on an anonymous MQTT broker over WebSocket. Keep credentials out of code.',
+    help: 'Publish to one topic over WebSocket. Use an anonymous MQTT broker and keep credentials out of code.',
     code: 'note("c3 e3").mqtt()',
   },
   serial: {
@@ -152,10 +152,11 @@ function Bridge({ kind, row }) {
           </label>
         )}
       </div>
-      <div className="port-example">
+      <small>{config.help}</small>
+      <details className="port-example">
+        <summary>Example pattern</summary>
         <code>{config.code}</code>
-        <small>{config.help}</small>
-      </div>
+      </details>
     </>
   )
 }
@@ -189,7 +190,7 @@ function Sensors({ connections }) {
               </button>
             )}
           </div>
-          <Toggle kind={kind} row={connections[kind]} label="Enable" enable={() => devices.open(kind)} />
+          <Toggle kind={kind} device={name} row={connections[kind]} label="Enable" enable={() => devices.open(kind)} />
         </div>
       ))}
       <small>Stop releases these inputs. Only enable sensors for trusted code.</small>
@@ -204,7 +205,7 @@ export default function Connections({ onClose }) {
   return (
     <Modal title="Connections" onClose={onClose} width={540}>
       <div className="connections">
-        <div className="port-tabs">
+        <div className="port-tabs" role="group" aria-label="Connection types">
           {[
             [Cable, 'MIDI'],
             [Radio, 'Bridges'],
@@ -240,8 +241,7 @@ export default function Connections({ onClose }) {
           </small>
         )}
         <small className="port-note">
-          Strudel Live only. Connections stay in this tab until you switch projects, hide the tab or
-          disconnect.
+          Connections work in Live mode. Hiding this tab or switching projects disconnects devices.
         </small>
         <footer>
           <button

@@ -2,7 +2,7 @@
 // transport only. No URLs, JS objects or raw DSP data from the language worker.
 function key(fx) {
   if (typeof fx.ir !== 'string' || !/^[\w.-]{1,128}$/.test(fx.ir))
-    throw Error('Select a named impulse from Samples.')
+    throw Error('Select a named impulse from the Sample library.')
   const speed = Number(fx.irspeed ?? 1),
     begin = Number(fx.irbegin ?? 0),
     index = Number(fx.i ?? 0)
@@ -24,7 +24,7 @@ export function impulseLibrary(ctx, samples, instruments, load, reserve) {
       const hit = await samples?.resolveSample(fx.ir, '', fx.i ?? 0)
       if (hit) audio = samples.buffers.get(hit.assetId)
     }
-    if (!audio) throw Error('Import “' + fx.ir + '” in Samples before using it as an impulse response.')
+    if (!audio) throw Error('Import “' + fx.ir + '” in the Sample library before using it as an impulse response.')
     const speed = Number(fx.irspeed ?? 1),
       begin = Number(fx.irbegin ?? 0)
     const step = (Math.abs(speed) * audio.sampleRate) / ctx.sampleRate

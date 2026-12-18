@@ -10,11 +10,15 @@ On iPhone and iPad, open the studio in Safari and tap **Play** or a Sound Lab ke
 
 ## Write and mix
 
-Use the project name at the top left to create, switch, rename, duplicate or delete projects. Use **+** next to Patterns to create a file. Right-click a file or use its **…** menu for more actions. You can use a new blank project to import an existing piece without layering it over the starter.
+Choose the project name at the top left to create or switch projects. **New blank project** starts with an empty code file. Type a pattern or choose **Add a beat** or **Add a melody** to insert an editable example. **New audio project** opens an empty timeline.
 
-### Try the Strudel workspace
+Use **Live** to play all unmuted patterns or **Arrange** to play clips on the timeline. The sidebar opens the **Editor**, **Sound Lab** and **Sample library**. Use **+** beside the open tabs to create a code file, piano roll or drum grid. The **…** menu on each pattern contains actions such as mute, duplicate and rename.
 
-Open **Projects → Strudel workspace** or use the explorer shortcut. Select **Glass steps** and choose **Open as new set**. Read the code, press **Play** and approve it to start. Move the inline gain slider and sweep the pointer horizontally to change the filter. Click **Gestures** in the visualizer to record control changes. Finish the take and open the **Gesture library** folder to name it before Stop or Update clears the unsaved recording. Save up to 24 takes per project in this browser. Export and import gesture JSON separately from project backups. Replay needs the same controls. Device inputs stay out of gesture files.
+Press **⌘ K** on Mac or **Ctrl K** on Windows and Linux to search tools, patterns and sounds. Use the arrow keys and Enter to choose a result, or Escape to go back. On a phone, tap the sidebar icon at the top left for **Quick actions**.
+
+### Try a Strudel example
+
+Open **Examples & patterns** in the sidebar. Select **Glass steps** and choose **Open as new project**. Your current project stays unchanged. Review the code, press **Play** and choose **Run trusted code** if you trust it. Move the inline gain slider and sweep the pointer horizontally to change the filter. Click **Gestures** in the visualizer to record control changes. Finish the take and open the **Gesture library** folder to name it before Stop or Update clears the unsaved recording. Save up to 24 takes per project in this browser. Export and import gesture JSON separately from project backups. Replay needs the same controls. Device inputs stay out of gesture files.
 
 | Example | What to try |
 | --- | --- |
@@ -24,11 +28,11 @@ Open **Projects → Strudel workspace** or use the explorer shortcut. Select **G
 | Prism | Open the Visualizer for a WebGL patch. `H(pattern)` samples a pattern at musical onsets. |
 | Tideglass | Follow the melody as a Canvas drawing passes through a custom Hydra shader. Edit the ripple amount and press Update. |
 | Small chapel | Listen to the bundled Csound organ, then select **Export → Record live mix**. |
-| Spectrum | Play a combined set with live controls, punchcard, Hydra and Csound. |
+| Spectrum | Play a project with live controls, punchcard, Hydra and Csound. |
 
-**Current file** saves a local pattern with a title, collection, author, license and tags. Leading comment metadata like `// @by Mia` fills in the fields. Credit edits stay in the collection. A source link contains only what you wrote in the file. **Collections** can search, duplicate, insert, import or export those patterns. Choose a saved helper as a **Prebake script** when starting a set. It opens as the first editable file and runs with the rest of the code after approval. Other sets remain independent. Collection JSON is a separate backup from the project.
+**Current file** saves a local pattern with a title, collection, author, license and tags. Leading comment metadata like `// @by Mia` fills in the fields. Credit edits stay in the collection. A source link contains only what you wrote in the file. **Collections** can search, duplicate, insert, import or export those patterns. Choose a saved helper as a **Prebake script** when starting a project. It opens as the first editable file and runs with the rest of the code after approval. Other projects stay unchanged. Collection JSON is a separate backup from the project.
 
-Use **Current file → Review link** to inspect the source and copy a Phase link. The URL fragment contains all the text in the current file, including any comments or secrets. Remove sensitive content before sharing. Other project files, media and device grants stay on your device. Opening a link shows a review without executing the code. Localhost links require a local studio at the same address.
+Use **Current file → Phase link** to inspect the source and copy a Phase link. The URL fragment contains all the text in the current file, including any comments or secrets. Remove sensitive content before sharing. Other project files, media and device grants stay on your device. Opening a link shows a review without executing the code. Localhost links require a local studio at the same address.
 
 **From link** reads a standard Strudel source link locally. Review its code before opening or running it. **Current file → Strudel link** prepares a link for strudel.cc. It only transfers the current source, so check for private text, project-specific sounds and helper files.
 
@@ -36,15 +40,15 @@ In **Settings**, choose Studio, Compact or Performance. Adjust indentation, line
 
 ### Write a Strudel project
 
-Every file in a project joins one shared set. Define helpers in an earlier file and use them in later files. For example, put `const riff = note("a3 c4 e4 c4")` in the first file and `lead: riff.s("sine").gain(slider(0.4, 0, 1))` in the second. Each file still has its own mixer channel.
+Strudel evaluates the project’s code files together, in order. Define helpers in an earlier file and use them in later files. For example, put `const riff = note("a3 c4 e4 c4")` in the first file and `lead: riff.s("sine").gain(slider(0.4, 0, 1))` in the second. Each file still has its own mixer channel.
 
-Use **Import** to append code files or a ZIP to your project. Select **Open code as a new Strudel set** to start a separate project. Put helpers first. If a local patch or instrument shares a name with a sample pack, a plain selector uses the local sound. Specify a bank to select a banked sample.
+Use **Import** to append code files or a ZIP to your project. To start a separate project, select **Open code as a new project** before choosing files. Put helpers first. If a local patch or instrument shares a name with a sample pack, a plain selector uses the local sound. Specify a bank to select a banked sample.
 
-Older Phase projects open with their original source, tracks and arrangement under Strudel. Check for repeated top-level declarations, reused layer names and single-quoted patterns. For example, use `s("hh*2")` for two hi-hats. Expect some differences in sounds, effects and mix levels. **Duplicate** in the file menu and **Make independent** in Arrange give copied declarations a local scope and make named layers distinct. Explicit global registrations still affect the whole set.
+Older Phase projects open with their original source, tracks and arrangement under Strudel. Check for repeated top-level declarations, reused layer names and single-quoted patterns. For example, use `s("hh*2")` for two hi-hats. Expect some differences in sounds, effects and mix levels. **Duplicate** in the file menu and **Make independent** in Arrange give copied declarations a local scope and make named layers distinct. Explicit global registrations still affect the whole project.
 
 **Strudel** uses the [pinned language](https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224), including Mondo, xen, EDO, stepwise and Tidal with `await initTidal()`. Double quotes and backticks enter mini-notation. Single quotes are literal. Files share definitions, labels and transforms in order. Use `$:` for an anonymous layer or `lead:` for a named layer. An underscore at either end mutes a label. A name such as `Slead` solos it. Each update starts with a clean scope.
 
-Opening a set runs no code. **Play** and audio export evaluate the whole set when playing patterns, including muted and unplaced files. Audio-only arrangements and captured events can play without running the original scripts. The Strudel worker has a separate browser origin and can still use the network. Run only trusted code. Dynamic module imports support the bundled Strudel language libraries. Strudel uses an adaptation of SuperDough for stock synths, drums, sample processing and effects. Sound Lab patches keep their Phase signal path. Use **Project backup** to keep the source and runtime pin.
+Opening a project runs no code. When you play or export patterns, Strudel evaluates every code file, including muted files and those outside the arrangement. Audio-only arrangements and captured events can play without running the original scripts. The Strudel worker has a separate browser origin and can still use the network. Run only trusted code. Dynamic module imports support the bundled Strudel language libraries. Strudel uses an adaptation of SuperDough for stock synths, drums, sample processing and effects. Sound Lab patches keep their Phase signal path. Use **Project backup** to keep the source and runtime pin.
 
 ### Mix files
 
@@ -61,7 +65,7 @@ lead: note("c4").slow(2)
 beat: s("bd sd").onSchedule((hap, time, cps) => console.log(hap.value.s, time, cps), false)
 ```
 
-The first cycle takes two seconds and the second takes one. The held note keeps its four-second gate. A two-cycle WAV ends at three seconds. **Update** replaces the next unscheduled window, keeping held voices. **Pause** keeps your position. **Stop** cancels queued audio and pending callbacks. The scheduler runs callbacks in the set worker when it commits live windows. With the default dominant callback, the corresponding Phase voice is suppressed. Audio export evaluates your set afresh without dispatching scheduler callbacks. Generic JavaScript in evaluation or pattern queries can still have side effects.
+The first cycle takes two seconds and the second takes one. The held note keeps its four-second gate. A two-cycle WAV ends at three seconds. **Update** replaces the next unscheduled window, keeping held voices. **Pause** keeps your position. **Stop** cancels queued audio and pending callbacks. The scheduler runs callbacks in the Strudel worker when it commits live windows. With the default dominant callback, the corresponding Phase voice is suppressed. Audio export evaluates your project’s code again without dispatching scheduler callbacks. Generic JavaScript in evaluation or pattern queries can still have side effects.
 
 Enable **Sync tabs** in the status bar before playing in each tab on the same site. Synced tabs use a shared tempo and phase, ignore event-level tempo changes and process onsets only. The browser must support SharedWorker. Stop all synced tabs to reset phase. A stopped clock or lost connection requires restarting playback.
 
@@ -80,15 +84,16 @@ $: note("c4 eb4 [g4 bb4] ~")
   .room(0.25)
 ```
 
-Open **Strudel reference** to insert snippets and see available sounds. The [Strudel coding guide](https://strudel.cc/learn/code/) explains patterns and chaining. Use the Console for errors. If an update fails to compile, the last working version keeps playing. Waves is a stylized audio-reactive display. Scope and Spectrum show the signal directly.
+Open **Help & shortcuts → Strudel reference** to insert snippets and see available sounds. The [Strudel coding guide](https://strudel.cc/learn/code/) explains patterns and chaining. Use the Console for errors. If an update fails to compile, the last working version keeps playing. Waves is a stylized audio-reactive display. Scope and Spectrum show the signal directly.
 
 | Shortcut | Action |
 | --- | --- |
 | ⌘ Enter | Play or update the mix |
 | ⌘ . | Stop |
-| ⌘ S | Save locally |
-| ⌘ Shift N | New pattern file |
-| ⌘ B | Toggle the explorer |
+| ⌘ S | Save project |
+| ⌘ Shift N | New code file |
+| ⌘ B | Toggle the sidebar |
+| ⌘ K | Search actions, patterns and sounds |
 | ⌘ F | Find and replace |
 | ⌘ / | Toggle line comments |
 | Ctrl Space | Show code completions |
@@ -96,14 +101,14 @@ Open **Strudel reference** to insert snippets and see available sounds. The [Str
 
 On Windows and Linux use Ctrl in place of ⌘.
 
-## Arrange a song locally
+## Arrange patterns on the timeline
 
-Choose **Arrange** to open the timeline. Switching between Live and Arrange stops playback and keeps both layouts. **Arrange current parts** gives every nonempty file a four-bar clip on its home track. To place one pattern instead, click the ruler and use **+** on any track. Only placed patterns sound in Arrange. Their code can use definitions from unplaced files. Overlaps sound together through their destination channels.
+Choose **Arrange** to open the timeline. Switching between Live and Arrange stops playback and keeps both layouts. **Arrange patterns** gives every nonempty file a four-bar clip on its home track. To place one pattern instead, click the ruler and use **+** on any track. Only placed patterns sound in Arrange. Their code can use definitions from unplaced files. Overlaps sound together through their destination channels.
 
 - Click a bar number to locate its start or click between numbers for a snapped position. Drag on the ruler to select a range. Use **Range** for numeric editing. **Loop** repeats the selection or the whole arrangement. Drag the blue selection or gold loop handles independently. Add a **Section** at the playhead and click its flag to jump there, rename it or edit its position.
 - Drag a clip to move it, or drag its right edge to resize. Extending a clip plays more cycles. Choose quarter, eighth, sixteenth or free snap. On touch screens, select the clip and use the fields below the grid. Bars and beats start at 1. Length uses beats, offset uses ticks, and one beat is 960 ticks.
 - **Repeat** places another copy immediately after the clip. **Duplicate** places a copy at the playhead. A chain icon shows clips sharing a pattern. Double-click a clip or press its source name to edit the shared file. Choose **Arrange** again to return. **Make independent** copies the pattern to a new muted Live channel while keeping the selected clip on its original destination track.
-- New clips start at local zero. **Follow song** uses the global cycle. **Split** at the playhead preserves the phrase on either clock. Use **Update** to hear edits during playback. Stop resets the playhead.
+- New clips start at local zero. **Follow timeline** uses the global cycle. **Split** at the playhead preserves the phrase on either clock. Use **Update** to hear edits during playback. Stop resets the playhead.
 - With a clip focused, use ← / → to move by the snap interval, Shift + ← / → to resize, and ↑ / ↓ to change track. R repeats, D duplicates, S splits, M mutes and Delete removes the placement. Undo and redo also work on the timeline.
 
 For a 16-bar variation, arrange the starter, select the lead and press R three times. Repeat other parts where you want them. At 128 BPM bar 9 starts at 15 seconds and the full arrangement exports 30 seconds.
@@ -112,7 +117,7 @@ For a 16-bar variation, arrange the starter, select the lead and press R three t
 
 Choose **Capture** in Live to start playback and capture together, or press it during playback to start at the current position. If an update is already scheduled, capture starts when the new version sounds. This records changes without using a microphone. Use **Update** to apply pattern or synth knob edits. Only revisions that reach the audio clock enter the take. Mixer changes apply immediately. Keep the same tracks and sound list during a take. Finish capture before changing WAV instruments, pad settings, pins or sample maps.
 
-**Finish** or **Stop** opens a review. Closing it leaves **Review take** available until reload. Create or discard the take before changing projects. Choose **Create captured phrase** for a separate arrangement. It preserves resolved notes, random outcomes, tempo and control history, revision boundaries and mixer changes in seconds. The clip boundary rounds up to a whole Arrange tick. The copied original files stay editable. Captured clips play from stored data even after reopening. For a fixed, single-version set, **Link original patterns** instead runs the source on the Arrange clock, so generated values may change. Use a project backup to keep the timing data. Pin external samples before capture. Replay uses initial patches and excludes callbacks, external device audio and later synth knob edits. Capture supports up to 65,536 played events within the normal project limits.
+**Finish** or **Stop** opens a review. Closing it leaves **Review take** available until reload. Create or discard the take before changing projects. Choose **Create captured phrase** for a separate arrangement. It preserves resolved notes, random outcomes, tempo and control history, revision boundaries and mixer changes in seconds. The clip boundary rounds up to a whole Arrange tick. The copied original files stay editable. Captured clips play from stored data even after reopening. For a take recorded at one tempo with no code changes, **Link original patterns** instead runs the source on the Arrange clock, so generated values may change. Use a project backup to keep the timing data. Pin external samples before capture. Replay uses initial patches and excludes callbacks, external device audio and later synth knob edits. Capture supports up to 65,536 played events within the normal project limits.
 
 For editable code from the latest playback, choose **Export → Export composition code → Convert played events**. This uses the last 8,192 audible onsets, one pass at a time. It rounds timing to ticks and skips unsupported pitches or selectors. Effects and waveforms stay in the project.
 
@@ -124,17 +129,19 @@ Drums ring for their natural length unless a clip or the export range ends soone
 
 For samples that would ring past a clip or selection, Phase fits a release into the available time and checks the resulting duration. A hard cutoff becomes a 10 ms fade. If the hit is too short to fit that fade, Phase lists it as an omission.
 
-Review omitted clips and required sound selectors before downloading. Open **New project → Import** and select the downloaded `.strudel` to play it. Custom sounds require matching patches. Use **Original files** to keep the source or **Project backup** to keep the song with its mix, patches, sample edits, audio regions and gesture points.
+Review omitted clips and required sound selectors before downloading. Choose **Import**, select **Open code as a new project**, then choose the downloaded `.strudel` file. Custom sounds require matching patches. Use **All code** to keep the source or **Project backup** to keep the project with its mix, patches, sample edits, audio regions and gesture points.
 
 ## Draw notes and beats
 
 In the local studio choose **+ New pattern** above the editor or in the Timeline toolbar. Choose **Piano Roll** or **Drums** for a new one-bar layer. **Code file** and ⌘ ⇧ N still create a text file. In Arrange the new visual layer also gets a clip at the playhead. Double-click a clip or choose its source name to edit the pattern shared by all linked clips. Use **Timeline** to return.
 
-- **Piano Roll** — Choose a voice or Sound Lab patch. Tap the piano keys to audition it. Pick a chord, then tap a lane in Draw mode to enter all its tones. Drag the selection to move, drag the right edge to resize, or use the MIDI, tick and length fields. Shift-click notes or use **Select** to build a group. Velocity and voice apply to the selection. **Scale** lights matching pitches and **Ghost** outlines the same bar of another note pattern.
-- **Keyboard** — **+ Note** adds a note at bar start or after the selection. With the grid focused, arrows move selected notes, Shift + ← / → resizes, ⌘ A selects the bar and Delete erases. **Quantize** pulls selected starts toward the snap grid by the chosen strength. At 50% it moves each note halfway.
-- **Drums** — Choose a sound per lane and use the speaker to audition it. Tap a pad to add or select a hit. Tap the selected pad again to remove it. Arrow keys move between pads. Enter or Space activates one. Set velocity, chance and 1–8 strikes per hit. Zero chance keeps the pad but silences it. Each bar has 16, 32 or 64 steps. Changing resolution keeps the original ticks. A white marker shows an off-grid hit. Repeated taps cycle through stacked hits so you can edit or delete them individually.
+- **Zoom** — Use the magnifying glasses in Arrange, Piano Roll, and Drums to switch between 50%, 100%, 200%, and 400%. Click the percentage to return to 100%. Zoom changes horizontal spacing only. Timing, snap, and drum steps stay the same.
+- **Piano Roll** — Choose a voice or Sound Lab patch. Tap the piano keys to audition it. Pick a chord, then tap a lane in Draw mode to enter all its tones. Drag the selection to move, drag the right edge to resize, or use the MIDI, tick and length fields. Shift-click notes or use **Select** to build a group. Velocity and voice apply to the selection. **Scale** lights matching pitches and **Ghost** outlines notes from another pattern at their original positions.
+- **Keyboard** — **+ Note** adds a note at the start of the highlighted bar or after a selected note in that bar. With the grid focused, arrows move selected notes, Shift + ← / → resizes, ⌘ A selects all notes in the pattern and Delete erases the selection. **Quantize** pulls selected starts toward the snap grid by the chosen strength. At 50% it moves each note halfway.
+- **Drums** — Choose a sound per lane and use the speaker to audition it. Tap a pad to add or select a hit. Tap the selected pad again to remove it. Arrow keys move between pads, including across bar lines. Enter or Space activates one. Set velocity, chance and 1–8 strikes per hit. Zero chance keeps the pad but silences it. Each bar has 16, 32 or 64 steps. Changing resolution keeps the original ticks. A white marker shows an off-grid hit. Repeated taps cycle through stacked hits so you can edit or delete them individually.
 - **Timing** — Swing delays every second grid-aligned step by 0–75% of a subdivision and shortens its gate. Rolls divide that gate after the chance decision. **View Code** shows the resulting tick weights, `.degradeBy()` and `.ply()`. With swing, reduced chance or repeated strikes this view is read-only. Use **Keep as code** for a separate editable copy. Project backups preserve the original steps, kit and hit settings.
-- **Bars** — Add a blank bar, duplicate the current bar, or use **Variation** to append a drum copy with alternating accents and a quiet pickup where space permits. Duplication copies onsets and caps copied notes at the bar end. For partial bars the unused space stays silent. Extending a pattern leaves clip boundaries unchanged. Resize placements in Timeline as needed. During playback use **Update** to hear edits on the shared clock. The playhead follows the first active linked placement on the displayed page.
+- **Bars** — Scroll sideways, swipe, or drag the numbered ruler to move through the pattern. Vertical lines mark each new bar. Pitch keys and drum names stay on the left. Tap a bar number to highlight it without changing any notes or hits. Editing a note or pad also highlights its bar. Scrolling horizontally highlights the bar at the center of the grid. **Add bar** appends a blank bar. **Duplicate** copies the highlighted bar to the end. **Variation** appends a drum copy with alternating accents and a quiet pickup where space permits. Duplication copies onsets and caps copied notes at the bar end. For partial bars the unused space stays silent. Changing the pattern length leaves clip boundaries unchanged. Resize clips in Arrange as needed. During playback use **Update** to hear edits on the shared clock. The playhead follows the first active linked placement across the pattern.
+- **Remove bar** deletes notes and hits that start in the highlighted bar and shifts later bars left to close the gap. Notes held over the cut lose only the time removed. Each pattern keeps at least one bar. Use **Undo** to restore a removed bar.
 
 ## Edit a visual copy
 
@@ -148,7 +155,7 @@ In the local studio, try `note("[c4,e4,g4] ~ [d4 g4] c5").s("keys").gain(.6)` or
 
 ## Capture what played
 
-Play a pattern, then choose **Capture selection** (scan icon) in the editor or timeline. Choose a played source, placement and loop pass. The dialog freezes the available window when it opens. Enter start and end ticks or use the range selected on the timeline. **Create muted copy** creates a new visual layer and, in Arrange, a clip at the selected start. Stop keeps the last performance available.
+Play a pattern, then choose **Capture selection** in the editor or timeline. On a phone, open the editor’s **…** menu. Choose a played source, placement and loop pass. The dialog freezes the available window when it opens. Enter start and end ticks or use the range selected on the timeline. **Create muted copy** creates a new visual layer and, in Arrange, a clip at the selected start. Stop keeps the last performance available.
 
 Phase remembers the latest 8,192 audible track onsets in memory from the most recent successful Play, Update or seek. A failed compilation leaves the previous performance available. Project switches and reloads clear this history. Capture uses the recorded events without running the pattern again. It excludes muted channels and future scheduled notes. It copies onsets from the start up to but excluding the end, clips gates to the selection and rounds boundaries to whole ticks. Capture keeps pitch, sound and gain within the same visual limits. Instrument speed changes transpose synthesized pitches. For samples, the editor keeps the playback speed and window controls. Gain includes velocity, amp, postgain and distortvol. Phase flags unsupported modulation and sample choices it cannot match to a pin. If a drum has an explicit `.clip`, `.dur` or `.duration` gate, **Capture selection** flags it and **Convert played events** lists and skips that hit. Keep the original code to retain those gates. Effects and mix stay with the source. It does not record audio.
 
@@ -162,7 +169,7 @@ Phase remembers the latest 8,192 audible track onsets in memory from the most re
 
 ## Play a recording
 
-1. Open **Samples → Add sample** or drop audio or video into **Samples**. You can also use **Import**. Try an MP3 or an MP4 with one steady note.
+1. Open **Sample library → Add sample** or drop audio or video into **Sample library**. You can also use **Import**. Try an MP3 or an MP4 with one steady note.
 2. Select **Make instrument**, listen and check the suggested root note. For a hum at 220 Hz, use A3. Set the root manually for a noisy or unpitched source.
 3. Choose **Create instrument**. In Sound Lab, trim silence, set fades and try the keys. For a long note choose **Sustain** and set a loop inside the steady part of the recording. Use the crossfade to smooth the join. Edits preserve the original recording.
 4. Click **Add pattern** or use the displayed selector in Code. For an instrument named `amber_hum`, this plays the recorded pitch and the octave above.
@@ -175,11 +182,11 @@ Phase extracts the audio on your device and saves it as a 44.1 kHz, 16-bit WAV w
 
 Existing mono or stereo WAVs keep their exact bytes and sample rate. Phase accepts 16- or 24-bit PCM and 32-bit float WAVs at 8–192 kHz. Each WAV can be up to 64 MiB after conversion, about 6 minutes 20 seconds of converted stereo audio. Choose up to 256 MiB of source files per batch.
 
-For percussion, slice a recording into pads. To use a recording as a backing track, choose **Place in Arrange** or **Place at playhead** in Samples. Select its waveform to adjust the offset, length, fades and loop. Audio regions play in Arrange and appear in audio exports. Keep a project backup to move the recording with its edits.
+For percussion, slice a recording into pads. To use a recording as a backing track, choose **Place in Arrange** or **Place at playhead** in **Sample library**. Select its waveform to adjust the offset, length, fades and loop. Audio regions play in Arrange and appear in audio exports. Keep a project backup to move the recording with its edits.
 
 ## Use Strudel samples
 
-Open **Samples → Packs** to load a folder, a sample manifest or a local sampler server. Enable **Use Strudel samples** to use the Strudel libraries for matching names such as `bd` and `piano`. This choice applies to the current project. With the libraries off, the modeled Phase drum banks `tr808` and `tr909` still work. Try the following with the defaults enabled.
+Open **Sample library → Packs** to load a folder, a sample manifest or a local sampler server. Enable **Use Strudel samples** to use the Strudel libraries for matching names such as `bd` and `piano`. This choice applies to the current project. With the libraries off, the modeled Phase drum banks `tr808` and `tr909` still work. Try the following with the defaults enabled.
 
 ```js
 s("bd hh:0 sd hh:4").bank("RolandTR909")
@@ -196,13 +203,13 @@ Run trusted code only. Check the address before choosing **Allow origin**. A hos
 
 To edit a played part, pin its samples and use **Capture selection → Create muted copy**. After changing a WAV instrument or its slices, play the part again before converting it. Select a hit in Drums or a note in Piano Roll to change **Bank** or **Variant**, audition the result or expand **Sample controls**. **View Code** shows the generated phrase. A portable composition can include `samples()` setup for a reachable pack. Review the omissions and keep the project bundle for local recordings and exact sample versions.
 
-After reopening a project, choose **Samples → Packs → Reconnect** beside a local folder to use unpinned variants. Select the original folder. Phase checks the folder layout and each pinned file’s checksum before accepting the files. Existing pins and visual patterns stay in place.
+After reopening a project, choose **Sample library → Packs → Reconnect** beside a local folder to use unpinned variants. Select the original folder. Phase checks the folder layout and each pinned file’s checksum before accepting the files. Existing pins and visual patterns stay in place.
 
 ### Take your sounds with you
 
-1. Play the passages you plan to use. In **Samples → Packs**, open **Samples and rights**, review the selected variants and choose **Pin played samples**. Pinning keeps the recordings in this browser. New variants from random patterns or future edits may still need a connection. Choose **Refresh pins** to compare a changed source before replacing it.
+1. Play the passages you plan to use. In **Sample library → Packs**, open **Samples and rights**, review the selected variants and choose **Pin played samples**. Pinning keeps the recordings in this browser. New variants from random patterns or future edits may still need a connection. Choose **Refresh pins** to compare a changed source before replacing it.
 2. For original or unverified files, confirm permission to include them in downloads only when you have it. Choose **Export → Project backup**. Review the credits and external sources. A backup labeled *incomplete* has missing files, external dependencies or sample choices Phase cannot verify. For large packs, download every part and select all the parts together in **Import**.
-3. Restore the backup in a sampler-capable copy of Phase. Open **Samples → Packs** to check readiness or relink missing originals. You can play saved sounds offline once the studio and its audio modules are loaded. On a production build wait for **Ready offline** in Settings before disconnecting. Keep the original source code if you want to change how the samples are selected.
+3. Restore the backup in a sampler-capable copy of Phase. Open **Sample library → Packs** to check readiness or relink missing originals. You can play saved sounds offline once the studio and its audio modules are loaded. On a production build wait for **Ready offline** in Settings before disconnecting. Keep the original source code if you want to change how the samples are selected.
 
 ## Save and export
 
@@ -214,18 +221,18 @@ If **Unsaved changes** appears, select it to export each pending project with it
 
 Projects and instruments can share a WAV. If it goes missing, use **Relink WAV** and select the original file. A renamed copy works if the WAV checksum matches. Browsers can decode compressed audio slightly differently. If reconverting the source gives a mismatch, select the matching WAV from the backup’s `assets` folder. If a complete backup fails, review any listed omissions and extract the files in a `.recovery.zip` manually.
 
-Code and patch imports are limited to 4,000,000 bytes per batch. ZIP archives also have a 4,000,000-byte limit on expanded code. After a code import, the project can contain up to 256 code files (including the blank starter file) and 4,000,000 UTF-8 bytes of code in total. An audio bundle uses up to 256 MiB expanded per part. A project can use up to 32,000,000 bytes of JSON to allow for escaping, sounds and other settings. The same code limits apply inside audio bundles. You can still edit and export larger songs. If Phase warns that a backup cannot be imported whole, keep the backup and split the code into smaller projects for import.
+Code and patch imports are limited to 4,000,000 bytes per batch. ZIP archives also have a 4,000,000-byte limit on expanded code. After a code import, the project can contain up to 256 code files (including the blank starter file) and 4,000,000 UTF-8 bytes of code in total. An audio bundle uses up to 256 MiB expanded per part. A project can use up to 32,000,000 bytes of JSON to allow for escaping, sounds and other settings. The same code limits apply inside audio bundles. You can still edit and export larger projects. If Phase warns that a backup cannot be imported whole, keep the backup and split the code into smaller projects for import.
 
 | Export | Contents |
 | --- | --- |
-| Project backup | A `.phase.json` song or a `.phase.zip` bundle with recordings and eligible pinned samples. Import restores a separate project. Check for external dependencies before moving it. |
+| Project backup | A `.phase.json` project or a `.phase.zip` bundle with recordings and eligible pinned samples. Import restores a separate project. Check for external dependencies before moving it. |
 | Export composition code | Verified Strudel for one traversal, or an explicit conversion of played events. |
 | Current file / All code | A single code file or a ZIP of source files. Visual patterns export their generated Strudel and count toward the code import limits. Import accepts .strudel, .js, .mjs, .txt and code ZIPs. Code alone does not carry custom sounds. |
 | Current sound | One .patch.json synthesizer preset. |
 | Export audio | The default is a stereo 44.1 kHz WAV normalized to −1 dBFS. Choose mono or stereo WAV at 44.1, 48 or 96 kHz, or stereo MP3 at 44.1 or 48 kHz. Choose a starting cycle in Live, set the voice limit or use 4, 6 or 8 channels for WAV. Disable normalization for matching levels across renders. |
 | Record live mix | While playing, save up to three minutes of stereo WAV before monitor volume. Stop or **Save live WAV** finishes the file. Includes Csound, effects and live changes. External device returns need separate audio recording. |
 
-A cycle is four beats. At 120 BPM, eight cycles make 16 seconds. In Live choose the number of cycles. In Arrange export the full song through the last clip or the selected range once, even while looping. Renders end at that boundary, so include extra time in your pattern for tails. The limit is ten minutes per render, subject to device memory. Outside take projects, the last code-level `setcpm` or `setcps` overrides the transport tempo. Live follows tempo changes in the pattern. Arrange uses one tempo for the timeline. The tempo input also updates simple `setcpm(120 / 4)` declarations.
+A cycle is four beats. At 120 BPM, eight cycles make 16 seconds. In Live choose the number of cycles. In Arrange export the full arrangement through the last clip or the selected range once, even while looping. Renders end at that boundary, so include extra time in your pattern for tails. The limit is ten minutes per render, subject to device memory. Outside take projects, the last code-level `setcpm` or `setcps` overrides the transport tempo. Live follows tempo changes in the pattern. Arrange uses one tempo for the timeline. The tempo input also updates simple `setcpm(120 / 4)` declarations.
 
 ## Compatibility
 
@@ -235,7 +242,7 @@ Only play or render code you trust. Strudel programs execute JavaScript inside a
 
 ### Strudel instruments and connections
 
-Choose **Samples → Packs → More sound sources** to load the following instruments. Pin the sounds you play to keep them available after reopening. Without pins, reconnect the original file or download the preset again.
+Choose **Sample library → Packs → More sound sources** to load the following instruments. Pin the sounds you play to keep them available after reopening. Without pins, reconnect the original file or download the preset again.
 
 | Sound source | How to use it |
 | --- | --- |
@@ -258,7 +265,7 @@ Live Csound has up to eight stereo track returns. `setCsoundLatency(20)` adjusts
 
 - **Shaders** — Define a source or transform with `setFunction({name, type, inputs, glsl})`, or use `synth.setFunction` after scoped initialization. Use up to 12 definitions totaling 16 KiB. Each body can contain up to 4,096 characters, without loops or preprocessor directives. Use a numeric callback such as `osc(({time}) => 8 + Math.sin(time)).out()` for per-frame motion.
 - **Remote media** — After `await initHydra()`, use `s0.initImage('https://example.org/photo.png')` or `s0.initVideo('https://example.org/clip.webm')`, then `src(s0).out()`. Review the address in the Visualizer and click **Load image** or **Load video** for this run. Use direct HTTPS URLs with CORS enabled. Images can be PNG, JPEG, WebP or GIF up to 8 MiB. Muted WebM or MP4 videos can be up to 32 MiB. Decoder support varies. The player accepts up to 16 megapixels and 8,192 pixels per side. Hiding the tab releases the source.
-- **Drawing** — Use `.onPaint((ctx, time, haps, drawTime) => { … })` for the full set, `.draw((haps, now, end, pattern) => { … }, {lookahead:1})` for one pattern, or `.animate({callback:(ctx, value, hap) => { … }})`. Call `getDrawContext()` for the same 2D surface. Synchronous callbacks run inside the trusted pattern worker and use OffscreenCanvas. Keep drawing windows within eight cycles and each frame under one second. Runaway callbacks stop that performance. Use single quotes for literal paint colors.
+- **Drawing** — Use `.onPaint((ctx, time, haps, drawTime) => { … })` for the whole project, `.draw((haps, now, end, pattern) => { … }, {lookahead:1})` for one pattern, or `.animate({callback:(ctx, value, hap) => { … }})`. Call `getDrawContext()` for the same 2D surface. Synchronous callbacks run inside the trusted pattern worker and use OffscreenCanvas. Keep drawing windows within eight cycles and each frame under one second. Runaway callbacks stop that performance. Use single quotes for literal paint colors.
 
 ### Offline use
 

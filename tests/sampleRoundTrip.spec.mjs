@@ -23,7 +23,7 @@ async function play(page, code=source, map={Kit_bd:['one.wav','two.wav']}) {
   })
   await page.goto('/')
   await page.locator('.project-selector').click()
-  await page.locator('.popover button').filter({hasText:'New project'}).click()
+  await page.locator('.popover button').filter({hasText:'New blank project'}).click()
   await page.locator('[data-initial]').fill('Samples')
   await page.locator('dialog button[type=submit]').click()
   await page.locator('.cm-content').click()
@@ -380,7 +380,7 @@ test('capture rejects added instruments, changed pads, tuning and pack maps befo
 test('folder reconnect keeps a visual pattern and checks pinned audio before loading other variants',async({page})=>{
   await page.goto('/')
   await page.locator('.project-selector').click()
-  await page.locator('.popover button').filter({hasText:'New project'}).click()
+  await page.locator('.popover button').filter({hasText:'New blank project'}).click()
   await page.locator('[data-initial]').fill('Folder')
   await page.locator('dialog button[type=submit]').click()
   await page.locator('.cm-content').click()

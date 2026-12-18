@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 async function openSet(page, source) {
   await page.goto('/')
   await page.getByTitle('Import', { exact: true }).click()
-  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.getByLabel('Open code as a new project').check()
   await page.locator('dialog input[type=file]').setInputFiles({
     name: 'performance.strudel',
     mimeType: 'text/plain',
