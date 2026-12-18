@@ -470,3 +470,122 @@
   .lab .module { padding-inline: 9px }
   .lab .knobs { margin-inline: -5px }
 }
+
+/* Switch between the shared synth controls and one oscillator without
+   losing the preview keyboard or changing the current sound. */
+.osc-strip {
+  --track: var(--accent);
+  display: grid;
+  grid-template-columns: auto repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: -3px;
+}
+.osc-strip button {
+  height: 34px;
+  padding: 0 13px;
+  gap: 8px;
+  color: #bbc3ce;
+  font-weight: 540;
+  font-size: .8125rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.osc-strip button:hover, .oscillator .open-wave:hover, .osc-reset:hover { background: #2b323d }
+.osc-strip .oscC, .module.oscC, .osc-detail.oscC { --track: #ffb87d }
+.osc-strip .oscD, .module.oscD, .osc-detail.oscD { --track: #80caff }
+.osc-detail.oscA { --track: var(--accent) }
+.osc-strip button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--track) 10%, var(--bar));
+  border-color: color-mix(in srgb, var(--track) 50%, var(--bar));
+  color: var(--track);
+}
+.osc-strip button span { color: var(--muted); font-size: .75rem; font-weight: 450 }
+.osc-strip i { width: 7px; height: 7px; border: 1px solid var(--muted); border-radius: 50% }
+.osc-strip .on { background: var(--track); border-color: var(--track) }
+.osc-strip svg { color: var(--track); flex-shrink: 0 }
+.oscillator .open-wave, .osc-reset {
+  flex-shrink: 0;
+  background: var(--control);
+  border: 1px solid var(--control-edge);
+  border-radius: 5px;
+  padding: 0 7px;
+  height: 29px;
+  gap: 6px;
+  color: var(--track);
+  font-size: .75rem;
+}
+.oscillator .open-wave { margin-right: 6px }
+.osc-reset { color: var(--muted) }
+.oscillator { container-type:inline-size }
+@container (max-width: 334px) {
+  .oscillator header h3 span { display:none }
+}
+@container (max-width: 263px) {
+  .oscillator .open-wave span { display:none }
+}
+.osc-detail .module:not(.oscillator) { --track: inherit }
+.osc-detail .module.disabled { --track: var(--muted) }
+.osc-detail > .oscillator { grid-column: span 2 }
+.osc-detail .module > small {
+  display: block;
+  margin-top: 7px;
+  font-size: .75rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.osc-detail .voice-plot { margin-bottom: 7px }
+.osc-controls {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 5px;
+  flex: 1;
+}
+.osc-control {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 65px;
+  align-items: center;
+  gap: 8px;
+  font-size: .75rem;
+  color: #c5cbd6;
+}
+.osc-control label { display: contents }
+.osc-control input[type=range] {
+  width: 100%;
+  margin: 0;
+  min-width: 0;
+  grid-column: 2;
+  grid-row: 1;
+  height: 27px;
+  cursor: pointer;
+  accent-color: var(--track);
+}
+.osc-control input[type=number] {
+  grid-column: 3;
+  appearance: textfield;
+  min-width: 0;
+  width: 100%;
+  font: .75rem var(--mono);
+  color: var(--text);
+  text-align: center;
+  height: 29px;
+  padding: 2px;
+  background: var(--bg);
+  border: 1px solid var(--control-edge);
+  border-radius: 5px;
+}
+.osc-control input::-webkit-inner-spin-button, .osc-control input::-webkit-outer-spin-button { appearance: none }
+.modules.osc-detail { min-height: 454px; grid-template-rows: repeat(2, minmax(220px, 1fr)) }
+.osc-strip ~ .piano { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -5px 10px #0003 }
+@media (max-width: 1110px) {
+  .modules.osc-detail { grid-template-rows: repeat(3, 230px); min-height: 716px }
+}
+@media (max-width: 730px) {
+  .modules.osc-detail { grid-template-rows: repeat(5, 238px); min-height: 1230px }
+  .osc-detail > .oscillator { grid-column: span 1 }
+  .osc-strip { gap: 4px; margin-top: 0 }
+  .osc-strip button { padding: 0 6px; gap: 4px; height: 38px }
+  .osc-strip button span { display: none }
+  .osc-control input[type=number] { height: 33px; font-size: .9375rem }
+}

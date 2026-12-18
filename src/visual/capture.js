@@ -8,7 +8,8 @@ import { checkPhrase, phraseKind, pitch, sf2VelocityMessage, wavetableMessage } 
 function musicalValue(value, patches, sample) {
   const result = {}
   for (const key of ['note', 's', 'sound', 'gain', 'velocity', 'n', 'freq', 'clip', 'duration',
-    'speed', 'amp', 'postgain', 'distortvol', 'penv', 'vib', 'tremolo', 'fmi', 'dry', 'bank']) {
+    'speed', 'amp', 'postgain', 'distortvol', 'penv', 'vib', 'tremolo', 'fmi', 'dry', 'bank',
+    'wt', 'wtrate', 'wtdepth', 'wtsync', 'wtenv', 'detune']) {
     const v = value[key]
     if (v !== undefined) result[key] = typeof v === 'number' || (typeof v === 'string' && v.length <= 128) ? v : null
   }
@@ -55,8 +56,9 @@ export function playedValue(value, patches = [], identity, context) {
     return {s:sound,gain:eventGain(v,identity.revision ? .8 : 1),note:v.note==null?undefined:pitch(v.note),...sample}
   }
   if (v.n != null) throw Error('Cannot capture an indexed drum sound “' + sound + '”.')
+  if (['wt','wtrate','wtdepth','wtsync','wtenv'].some(key => v[key] != null)) throw Error(wavetableMessage)
   if (Object.values(v).includes(null)) throw Error('Capture needs literal note or sound values.')
-  for (const key of ['freq', 'bank', 'penv', 'vib', 'tremolo', 'fmi', 'dry']) {
+  for (const key of ['freq', 'bank', 'penv', 'vib', 'tremolo', 'fmi', 'dry', 'detune']) {
     if (v[key] != null) throw Error('Cannot capture the ' + key + ' control.')
   }
   const gain = eventGain(v)

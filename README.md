@@ -185,9 +185,34 @@ Phase remembers the latest 8,192 audible track onsets in memory from the most re
 
 1. Choose **Sound Lab** or click a name under Sounds. Click the small waveform beside a sound to audition it. Create a sound with **+** or duplicate one from **…** to keep the original.
 2. Play the on-screen keys or the A–K row on your computer. W, E, T, Y and U play the black keys. Drag a knob vertically, hold Shift for fine changes, or double-click to reset it. The arrow keys also work on focused knobs.
-3. Choose two wavetables and drag the graphs to morph them. Shape the filter and envelope, then set the LFO target and amount. Adjust delay, reverb, stereo width and output. Try undo, redo or the shuffle button.
+3. In **Overview**, drag the A and B graphs to morph their wavetables. Shape the filter and volume envelope, then set the LFO target and amount. Adjust delay, reverb, stereo width and output. Choose **A**, **B**, **C** or **D** above the graphs for individual oscillator controls. C and D start off. Switch one on with its power button or change its first setting.
 4. **Add pattern** sends the patch into a playable Strudel phrase. You can also use **… → Insert .s() at cursor** or type the selector shown beside the name. Renaming the display name keeps the code name stable.
 5. Edits save directly into this project. Use **Update** to hear them in the running mix. **Export → Current sound** saves a portable Phase patch. Open another project, choose **Import**, and select the patch file. Colliding sound names get a suffix.
+
+### Build a wavetable
+
+Open **Examples & patterns → Glasswing → Open as new project**. Press **Play**, then open Sound Lab. Oscillator A blends a sine, a cycle from the included synthesized vowel and a bright harmonic wave. B adds a lower octave. C supplies the chime. The comments in `Glasswing.strudel` offer three paths through the example.
+
+1. Select **A → Wave editor → Frame 2**. Draw across the wave, or choose a sample number and type its amplitude. **Harmonics** lets you adjust the fundamental and overtones 2–127. Changing a harmonic preserves its phase. If a change pushes the peak above 1, Phase scales the whole frame down.
+2. **Clone frame** keeps the current shape as a starting point. **Add frame** inserts a sine. Move **Morph** between the frames to blend them. Use **Play note** to audition the shape alone, or enable **Full patch** to hear it with the other oscillators, modulation and effects.
+3. **Save wavetable** applies one undoable project edit. Each oscillator can store up to eight 256-sample frames. Switching to a factory table keeps the saved frames under **Custom**. A patch file contains the frames. Export a **Project backup** to take the source WAV and patterns with you too.
+
+To make a synth from a recording, open **Sample library → Extract cycle**. For a specific passage, open **Edit recording**, select a sustained note and check **Use just the selection for the instrument**. **Save and extract cycle** keeps edited audio in a separate take. Use **Find cycle**, or drag over one period and adjust its start and length. **Play cycle** auditions it at the selected keyboard pitch. Choose **Use cycle → Save wavetable → Add pattern** to play the new synth from Strudel. To replace a frame in an existing sound, choose **Extract** inside that oscillator’s Wave editor.
+
+### Shape and animate oscillators
+
+- **Unison** stacks 1–7 voices. **Detune** sets the outer voices up to 100 cents either side of the tuned pitch. **Width** spreads the stack in stereo across the patch. **Auto** keeps the original width-linked tuning. Changing Detune in Auto switches to two voices.
+- **FM index** sets the strength of a sine modulator. **FM ratio** sets its frequency relative to the oscillator. Try an index of 0.5 and a ratio of 3 for a bell tone. **Sync ratio** above 1 restarts a faster waveform on each base cycle. Try 1.5 to hear the reset.
+- **Bend** curves the wave in time, **Skew** shifts its midpoint and **Fold** reflects peaks back into the waveform. Choose one of those or **Morph** under **Motion**. Set the LFO and envelope depths independently for each oscillator. They follow the shared LFO rate and shape and the volume envelope. Negative values reverse the movement.
+
+In Strudel, `.wt()` sets A’s position between 0 and 1. Try a slow sweep across Glasswing’s three frames.
+
+```js
+note("<c4 g4 e4 d4>").s("glasswing")
+  .wt(0).wtsync(1).wtdepth(1)
+```
+
+`.wtsync(1)` scans once per cycle. Use `.wtrate(2)` for two scans per second. `.wtenv()` sets the envelope depth. These scans target Morph on A. `.detune()` controls the unison spread and `.fm()` with `.fmh()` adds pattern-level FM. Keep the code or resample to preserve per-note modulation outside the visual editors. Many simultaneous moving frames, fractional FM ratios and large unison stacks can raise CPU use. Reduce the voice count first if playback breaks up.
 
 ## Resample into Sound Lab
 

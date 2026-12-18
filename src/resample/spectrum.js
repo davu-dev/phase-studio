@@ -1,6 +1,6 @@
 // Radix-2 transform. Keep the butterfly tables and working buffers local
 // to an analysis pass so large selections do not allocate on every hop.
-function frameTransform(size) {
+export function frameTransform(size) {
   const re = new Float64Array(size), im = new Float64Array(size)
   const cos = new Float64Array(size / 2), sin = new Float64Array(size / 2)
   const window = new Float64Array(size), reverse = new Uint16Array(size)
@@ -49,7 +49,7 @@ function frameTransform(size) {
     for (let i = Math.max(0, -offset); i < size && offset + i < output.length; i++)
       output[offset + i] += re[i] * window[i] * scale
   }
-  return { re, im, read, add }
+  return { re, im, read, add, transform }
 }
 
 function frameSize(rate, resolution) {

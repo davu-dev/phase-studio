@@ -6,7 +6,7 @@ import { checkLocks, checkPacks } from '../strudel/sampleRegistry.js'
 import { checkRegion } from '../sampler/regions.js'
 import { supportsSound } from '../synthVoices.js'
 import { checkPhrase } from '../visual/code.js'
-import { validatePatch } from '../synthPatches.js'
+import { oscillatorFields, validatePatch } from '../synthPatches.js'
 
 export function cleanName(text) {
   const name = String(text || '').trim()
@@ -46,9 +46,11 @@ export function checkPatch(patch) {
   const canonical = validatePatch({ ...patch, id: 'validate' })
   for (const [key, value] of Object.entries(canonical)) {
     if (['id', 'name', 'slug'].includes(key)) continue
-    if (key === 'oscA' || key === 'oscB') {
+    if (oscillatorFields.includes(key)) {
+      // validatePatch checks every sample and copies frame arrays without
+      // normalizing them. Only the scalar controls can have been clamped.
       for (const [control, setting] of Object.entries(value))
-        if (patch[key][control] !== setting) throw Error('Invalid oscillator control: ' + control)
+        if (control !== 'frames' && patch[key][control] !== setting) throw Error('Invalid oscillator control: ' + control)
     } else if (patch[key] !== value) throw Error('Invalid patch control: ' + key)
   }
 }
@@ -60,7 +62,7 @@ export function knobValues(patch) {
   const canonical = validatePatch({ ...patch, id: 'patch' })
   for (const [key, value] of Object.entries(canonical)) {
     if (typeof value === 'number') values[key] = value
-    if (key === 'oscA' || key === 'oscB')
+    if (oscillatorFields.includes(key))
       for (const [name, setting] of Object.entries(value))
         if (typeof setting === 'number') values[key + '.' + name] = setting
   }

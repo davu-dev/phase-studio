@@ -77,6 +77,8 @@ import Chopper from './sampler/Chopper.jsx'
 import KeyMap from './sampler/KeyMap'
 import Stretch from './sampler/Stretch'
 import { vowelExample, vowelKit } from './sampler/vowels'
+import { glasswingExample, glasswingKit } from './sound/glasswing'
+import WaveEditor from './sound/WaveEditor'
 import Bottom, { Transport } from './Console'
 import Dialogs, { ExportMenu } from './Dialogs'
 import { IconButton, MenuButton, Popover, Logo } from './ui'
@@ -347,11 +349,11 @@ function StudioView({ initial, store }) {
       if (reverbSend) row.reverbSend=reverbSend
     })
     let media
-    if (example === vowelExample) {
-      const kit = await vowelKit(uid())
+    if (example === vowelExample || example === glasswingExample) {
+      const { media: originals, ...kit } = await (example === vowelExample ? vowelKit : glasswingKit)(uid())
       if (!state.isCurrent()) return
-      media = kit.media
-      Object.assign(next, { assets:kit.assets, instruments:kit.instruments, sound:kit.sound })
+      media = originals
+      Object.assign(next, kit)
       checkLive(next)
     }
     if (!changeProject({...next,active:part.id}, { media })) throw Error('Finish reviewing your take first.')
@@ -947,6 +949,46 @@ function StudioView({ initial, store }) {
   function addPatchEdit(patch) {
     return { type: 'add', targetId: project.id, payload: { patch } }
   }
+  function openWave(field, osc) {
+    if (recording || reviewTake || print) return notify('Finish capture before editing a wavetable.')
+    state.commit()
+    stopPreview()
+    const patch = sound[field] ? sound : { ...sound, [field]:{ ...osc, enabled:true } }
+    setDialog({ kind:'wave-editor', patch, field })
+  }
+  function extractWave(asset, initialRange) {
+    if (recording || reviewTake || print) return notify('Finish capture before extracting a cycle.')
+    state.commit()
+    stopPreview()
+    // A fresh patch auditions the recording on its own, at the original
+    // harmonic balance. No other oscillators or detuning mask the cycle.
+    const patch = addSound(newPatch(baseName(asset.name).slice(0, 52) + ' Wave'), voices)
+    patch.oscA.position = 0
+    patch.oscA.frames = [Array.from(waveSamples(patch.oscA))]
+    patch.oscA.table = 'Custom'
+    patch.oscA.voices = 1
+    patch.oscB.enabled = false
+    patch.cutoff = 18000
+    patch.drive = patch.reverb = patch.envAmount = 0
+    setDialog({ kind:'wave-editor', patch, field:'oscA', initialAssetId:asset.id, initialRange })
+  }
+  function saveWave(osc) {
+    const { patch, field, initialAssetId } = dialog
+    const edits = [initialAssetId ? addPatchEdit({ ...patch, [field]:osc }) :
+      { type:'patch', targetId:patch.id, payload:{ [field]:osc } }]
+    const song = state.documentSong
+    const selection = { sound:patch.id }
+    checkBackupLimits(applyBatch(song, { projectId:song.id, revision:song.revision, edits, selection }))
+    update(selection, edits)
+    setDialog(null)
+    if (initialAssetId) {
+      collapse({ ...collapsed, sounds:false })
+      setExpanded(false)
+      // The new patch may be the project's first sound.
+      setView('lab')
+      if (innerWidth <= 820) showExplorer(false)
+    }
+  }
   function createSound(source) {
     setDialog({
       title: source ? 'Duplicate sound' : 'New sound',
@@ -1062,6 +1104,9 @@ function StudioView({ initial, store }) {
         </button>
         {s.assetId && <button onClick={() => editRecording(assets.get(s.assetId), s.trimFrames)}>
           <Pencil /> Edit recording
+        </button>}
+        {s.assetId && <button onClick={() => extractWave(assets.get(s.assetId), s.trimFrames)}>
+          <AudioLines /> Extract cycle
         </button>}
         <button onClick={() => openResample()}>
           <AudioLines /> Resample to Sound Lab
@@ -1719,6 +1764,7 @@ function StudioView({ initial, store }) {
               createSound={createSound}
               useSound={useSound}
               soundMenu={soundMenu}
+              openWave={openWave}
               resample={() => openResample()}
               modal={!!dialog}
               projectHistory={{ canUndo: history.canUndo, canRedo: history.canRedo, travel }}
@@ -1795,9 +1841,13 @@ function StudioView({ initial, store }) {
         patternId={dialog.patternId} trackId={project.clips.find(c => c.id === selectedItem)?.trackId}
         selection={arrange ? selection : null} readAsset={readMedia} sampleHost={sampleHost}
         save={saveSample} open={editRecording} close={() => setDialog(null)} /> :
+      dialog?.kind === 'wave-editor' ? <WaveEditor patch={dialog.patch} field={dialog.field}
+        initialAssetId={dialog.initialAssetId} initialRange={dialog.initialRange}
+        assets={project.assets.filter(a => a.format === 'wav')} readAsset={readMedia} mediaRevision={mediaRevision}
+        save={saveWave} close={() => setDialog(null)} captureActive={!!(recording || print)} /> :
       dialog?.kind === 'recording-editor' ? <RecordingEditor key={project.id + dialog.asset.id}
         asset={dialog.asset} range={dialog.range} warnings={dialog.warnings} assets={project.assets}
-        readAsset={readMedia} volume={prefs.volume} open={editRecording} save={saveSample}
+        readAsset={readMedia} volume={prefs.volume} open={editRecording} save={saveSample} extract={extractWave}
         saveSections={(files,signal) => load(files, signal, { derivedFrom:dialog.asset.id })}
         make={(asset, trimFrames) => setDialog({ kind:'make-instrument', asset, trimFrames })}
         close={() => setDialog(null)} /> :
@@ -1861,6 +1911,9 @@ function StudioView({ initial, store }) {
           </button>
           <button className="secondary" onClick={() => setDialog({ kind: 'make-instrument', asset })}>
             <Piano />Make instrument
+          </button>
+          <button className="secondary" disabled={recording || !!reviewTake || !!print} onClick={() => extractWave(asset)}>
+            <AudioLines />Extract cycle
           </button>
           <button className="secondary" disabled={recording || !!reviewTake} onClick={() => transcribe(asset)}>
             <ScanLine />Hum to notes

@@ -13,11 +13,14 @@ import {
   Minus,
   AudioLines,
   Piano,
+  PencilLine,
 } from 'lucide-react'
 import { IconButton, MenuButton, Select } from './ui'
 import Sampler from './sampler/Sampler'
 import { clamp } from './project'
 import { waveSamples, waveTables, newPatch, previewNote, updatePreview, stopPreview } from './synth'
+import { defaultOscillator } from './synthPatches'
+import { OscillatorStrip, OscillatorDetails } from './sound/OscillatorPanel'
 
 const defaults = newPatch('Init')
 const pretty = (v, unit) => {
@@ -130,14 +133,14 @@ const Wavetable = memo(function Wavetable({ osc, change }) {
       Array.from({ length: 16 }, (_, i) => {
         const z = 1 - i / 15
         return linePath(
-          waveSamples({ table: osc.table, position: z }, 144),
+          waveSamples({ ...osc, position: z }, 144),
           258,
           55,
           10 + 42 * z,
           37 - 32 * z,
         )
       }),
-    [osc.table],
+    [osc.table, osc.frames, osc.bend, osc.skew, osc.fold, osc.sync, osc.fm, osc.ratio],
   )
   const p = osc.position
   return (
@@ -161,10 +164,10 @@ const Wavetable = memo(function Wavetable({ osc, change }) {
     </svg>
   )
 })
-function Oscillator({ osc, id, change }) {
-  const set = (fields) => change({ [id]: { ...osc, ...fields } })
+function Oscillator({ osc, id, change, openWave, detailed }) {
+  const set = (fields) => change({ [id]: fields })
   return (
-    <section className={'module ' + id + (osc.enabled ? '' : ' disabled')} aria-label={'Oscillator ' + id[3]}>
+    <section className={'module oscillator ' + id + (osc.enabled ? '' : ' disabled')} aria-label={'Oscillator ' + id[3]}>
       <header>
         <IconButton
           title={(osc.enabled ? 'Disable' : 'Enable') + ' oscillator ' + id[3]}
@@ -173,11 +176,13 @@ function Oscillator({ osc, id, change }) {
         >
           <Power />
         </IconButton>
-        <h3>Oscillator {id[3]}</h3>
+        <h3><span>Oscillator </span>{id[3]}</h3>
+        <button className="open-wave" aria-label={'Wave editor ' + id[3]} title={'Wave editor ' + id[3]}
+          onClick={() => openWave(id, osc)}><PencilLine size={14} />{detailed && <span>Wave editor</span>}</button>
         <Select
           title={'Wavetable ' + id[3]}
           value={osc.table}
-          options={waveTables}
+          options={osc.frames ? [...waveTables, 'Custom'] : waveTables}
           onChange={(table) => set({ table })}
         />
       </header>
@@ -193,7 +198,7 @@ function Oscillator({ osc, id, change }) {
           <Knob
             key={key}
             label={label}
-            reset={defaults[id][key]}
+            reset={defaultOscillator(id)[key]}
             value={osc[key]}
             onChange={(n) => set({ [key]: n })}
             {...(range ? { min: -range, max: range, unit: 'int' } : {})}
@@ -330,7 +335,8 @@ function Keyboard({ patch, modal }) {
   }, [octave, octaves])
   useEffect(() => {
     const keyDown = (e) => {
-      if (modal || e.repeat || e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return
+      if (modal || e.repeat || e.metaKey || e.ctrlKey || e.altKey ||
+          e.target.closest?.('input:not([type=range]), select, textarea, [contenteditable=true]')) return
       const key = e.key.toLowerCase()
       if (binding.includes(key)) {
         e.preventDefault()
@@ -419,8 +425,15 @@ export default function Lab({
   projectHistory,
   sampler,
   resample,
+  openWave,
 }) {
+  const [field, focus] = useState(null)
   useEffect(() => { if (!p.assetId) updatePreview(p) }, [p])
+  // A dormant C or D costs nothing in a saved patch. Looking at a tab
+  // is not a project edit. Enable it on the first control change.
+  function editOsc(fields) {
+    edit(p[field] ? fields : { ...fields, [field]:{ ...defaultOscillator(field), enabled:true, ...fields[field] } })
+  }
   const knob = (key, label, params = {}) => (
     <Knob
       key={key}
@@ -523,9 +536,12 @@ export default function Lab({
         </button>
       </div>
       {p.assetId ? <Sampler {...sampler} instrument={p} edit={edit} modal={modal} Keyboard={Keyboard} /> : <>
-      <div className="modules">
-        <Oscillator osc={p.oscA} id="oscA" change={edit} />
-        <Oscillator osc={p.oscB} id="oscB" change={edit} />
+      <OscillatorStrip patch={p} field={field} focus={focus} />
+      {field ? <OscillatorDetails patch={p} field={field} edit={edit} change={editOsc}>
+        <Oscillator osc={p[field] ?? defaultOscillator(field)} id={field} change={editOsc} openWave={openWave} detailed />
+      </OscillatorDetails> : <div className="modules">
+        <Oscillator osc={p.oscA} id="oscA" change={edit} openWave={openWave} />
+        <Oscillator osc={p.oscB} id="oscB" change={edit} openWave={openWave} />
         <section className="module filter">
           <header>
             <h3>Filter</h3>
@@ -602,7 +618,7 @@ export default function Lab({
             ))}
           </div>
         </section>
-      </div>
+      </div>}
       <Keyboard patch={p} modal={modal} />
       </>}
     </div>

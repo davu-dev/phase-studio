@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ClipboardPaste, Copy, Crop, Piano, Play, Redo2, Save, Scissors, Split, Square, Undo2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ClipboardPaste, Copy, Crop, Piano, Play, Redo2, Save, ScanLine, Scissors, Split, Square, Undo2 } from 'lucide-react'
 import { Modal, IconButton } from '../ui'
 import { baseName, cleanName, unique } from '../project'
 import { decodeWav, verifyWav } from '../platform/media'
@@ -97,7 +97,7 @@ function EffectControls({ mode, points, band, doc, run, duration, setDuration })
   </form>
 }
 
-function Editor({ original, asset, assets, range:initial, open, save, saveSections, make, close, volume, warnings }) {
+function Editor({ original, asset, assets, range:initial, open, save, saveSections, make, extract, close, volume, warnings }) {
   const [state, setState] = useState(() => ({
     current:{ audio:original, splits:[], range:initial ?? whole(original) }, past:[], future:[],
   }))
@@ -202,7 +202,7 @@ function Editor({ original, asset, assets, range:initial, open, save, saveSectio
       inform('Sections saved to Sample library. Identical audio shares one WAV.')
     })
   }
-  function finish(instrument) {
+  function finish(action) {
     work('Saving audio…', async signal => {
       let target = asset
       if (changed) {
@@ -210,9 +210,9 @@ function Editor({ original, asset, assets, range:initial, open, save, saveSectio
         const filename = unique(cleanName(label + '.wav'), assets, true)
         target = await save(asWave(audio), filename, signal, asset.id)
         signal.throwIfAborted()
-        if (target.id === asset.id && !instrument) return inform('Identical audio. The source is already in Sample library.')
+        if (target.id === asset.id && !action) return inform('Identical audio. The source is already in Sample library.')
       }
-      if (instrument) make(target, partial && useSelection ? { start:range.start, end:range.end } : undefined)
+      if (action) action(target, partial && useSelection ? { start:range.start, end:range.end } : undefined)
       else open(target, undefined, [target.derivedFrom === asset.id ? 'Saved a new version in Sample library.' : 'Opened existing identical audio.'])
     })
   }
@@ -277,7 +277,8 @@ function Editor({ original, asset, assets, range:initial, open, save, saveSectio
             (changed ? 'Save the edited audio as a new WAV. The original stays available.' :
             'Edits affect the selection. The source stays in Sample library.')}</small>
           <button className="secondary" disabled={!changed || !!points.length} onClick={() => finish(false)}><Save />Save copy</button>
-          <button className="primary" disabled={!!points.length} onClick={() => finish(true)}><Piano />{changed ? 'Save and make instrument' : 'Make instrument'}</button>
+          <button className="secondary" disabled={!!points.length} onClick={() => finish(extract)}><ScanLine />{changed ? 'Save and extract cycle' : 'Extract cycle'}</button>
+          <button className="primary" disabled={!!points.length} onClick={() => finish(make)}><Piano />{changed ? 'Save and make instrument' : 'Make instrument'}</button>
         </div>
       </fieldset>
       {busy && <div className="rs-row"><span role="status">{busy}</span>

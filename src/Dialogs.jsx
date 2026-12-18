@@ -218,6 +218,9 @@ function Reference({ close, insert, patches }) {
           <h3>Sound Lab</h3>
           <p>Each project has its own sounds. Duplicate a sound before editing to keep the original.
             Use its name in <code>.s()</code> or add a pattern from Sound Lab.</p>
+          <p>Choose A–D to shape an oscillator. Open its Wave editor to draw a cycle, change harmonics
+            or extract a note from a recording. Try Glasswing in Examples &amp; patterns to hear how
+            <code> .wt()</code> moves through a custom table.</p>
           <h3>Saving and sharing</h3>
           <p>Phase saves to this browser. Use Export → Project backup to keep your work and mix settings.
             Import all numbered parts together. Relink missing files in Sample library → Packs.

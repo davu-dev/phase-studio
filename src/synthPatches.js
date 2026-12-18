@@ -1,3 +1,5 @@
+import { cycleSpectrum, shapeSpectrum } from './sound/waves.js'
+
 // Phase patch format. Keep imported controls bounded before they reach Web Audio.
 export const waveTables = ['Basic', 'Hollow', 'Prism', 'Reed']
 export const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x))
@@ -20,6 +22,23 @@ export function patchSlug(name) {
 
 const oscA = { table: 'Basic', position: 2 / 3, octave: 0, semitone: 0, fine: 0, level: 0.82, enabled: true }
 const oscB = { ...oscA, position: 0, octave: -1, level: 0.35 }
+export const oscillatorFields = ['oscA', 'oscB', 'oscC', 'oscD']
+export const motionTargets = ['position', 'bend', 'skew', 'fold']
+// Omitting voices preserves the original width-dependent stereo pair.
+export const oscillatorDefaults = {
+  spread:12, fm:0, ratio:2, sync:1, bend:0, skew:0, fold:0, motion:'position', lfo:0, env:0,
+}
+export const oscillatorLimits = {
+  voices:[1,7], spread:[0,100], fm:[0,12], ratio:[.125,16], sync:[1,8],
+  bend:[-1,1], skew:[-1,1], fold:[0,1], lfo:[-1,1], env:[-1,1],
+}
+export const oscillatorKeys = [...Object.keys(oscA), ...Object.keys(oscillatorLimits), 'motion', 'frames']
+export function defaultOscillator(field) {
+  if (field === 'oscA') return { ...oscA }
+  if (field === 'oscB') return { ...oscB }
+  return { ...oscA, level:.26, enabled:false, table:field === 'oscC' ? 'Prism' : 'Hollow',
+    octave:field === 'oscC' ? 1 : -1, position:0 }
+}
 const initial = {
   oscA,
   oscB,
@@ -42,16 +61,36 @@ const initial = {
   volume: 0.75,
 }
 
+function copyFrames(frames) {
+  if (!Array.isArray(frames) || frames.length < 1 || frames.length > 8)
+    throw Error('A custom wavetable needs 1–8 frames.')
+  return Array.from(frames, frame => {
+    if (!Array.isArray(frame) || frame.length !== 256)
+      throw Error('Each wavetable frame needs 256 samples.')
+    for (const value of frame)
+      if (!Number.isFinite(value) || Math.abs(value) > 1) throw Error('Invalid wavetable sample.')
+    return frame.slice()
+  })
+}
+
 function oscillator(data, fallback) {
-  return {
-    table: waveTables.includes(data.table) ? data.table : fallback.table,
+  const osc = {
+    table: waveTables.includes(data.table) || data.table === 'Custom' ? data.table : fallback.table,
     position: number(data.position, fallback.position),
     octave: Math.round(number(data.octave, fallback.octave, -3, 3)),
     semitone: Math.round(number(data.semitone, fallback.semitone, -12, 12)),
     fine: number(data.fine, fallback.fine, -100, 100),
     level: number(data.level, fallback.level),
-    enabled: data.enabled !== false,
+    enabled: data.enabled == null ? fallback.enabled : data.enabled !== false,
   }
+  if ('frames' in data || osc.table === 'Custom') osc.frames = copyFrames(data.frames)
+  for (const [key, bounds] of Object.entries(oscillatorLimits)) {
+    if (!(key in data)) continue
+    const value = number(data[key], oscillatorDefaults[key] ?? 1, ...bounds)
+    osc[key] = key === 'voices' ? Math.round(value) : value
+  }
+  if ('motion' in data) osc.motion = motionTargets.includes(data.motion) ? data.motion : 'position'
+  return osc
 }
 
 export function validatePatch(data) {
@@ -76,6 +115,11 @@ export function validatePatch(data) {
     filter: valid('filter', ['lowpass', 'highpass', 'bandpass', 'notch']),
     lfoShape: valid('lfoShape', ['sine', 'triangle', 'square', 'sawtooth']),
     lfoTarget: valid('lfoTarget', ['pitch', 'level', 'cutoff', 'pan']),
+  }
+  for (const key of ['oscC', 'oscD']) {
+    if (!(key in data)) continue
+    if (!record(data[key])) throw Error('Invalid oscillator ' + key[3] + '.')
+    patch[key] = oscillator(data[key], defaultOscillator(key))
   }
   const bounds = {
     cutoff: [40, 20000],
@@ -174,7 +218,8 @@ export const factoryPatches = [
   ),
 ]
 
-// Each table has four frames of sine-series coefficients. Interpolating the
+
+// Each built-in table has four frames of sine-series coefficients. Interpolating the
 // harmonics lets Web Audio band-limit high notes without a per-sample callback.
 const harmonics = 64
 const formant = (n, center, width) => Math.exp(-(((n - center) / width) ** 2))
@@ -200,54 +245,101 @@ const frames = {
   ),
 }
 
-function samples(coeffs, count) {
-  return Float32Array.from({ length: count }, (_, i) => {
-    const phase = (Math.PI * 2 * i) / count
-    let value = 0
-    for (let k = 1; k <= harmonics; k++) value += coeffs[k] * Math.sin(phase * k)
-    return value
-  })
+function samples({ real, imag }, count) {
+  const cos = new Float64Array(count), sin = new Float64Array(count)
+  const result = new Float32Array(count)
+  for (let i = 0; i < count; i++) {
+    const phase = 2 * Math.PI * i / count
+    cos[i] = Math.cos(phase)
+    sin[i] = Math.sin(phase)
+  }
+  for (let i = 0; i < count; i++) {
+    let value = 0, phase = i
+    for (let k = 1; k < imag.length; k++) {
+      value += imag[k] * sin[phase] + real[k] * cos[phase]
+      phase += i
+      if (phase >= count) phase -= count
+    }
+    result[i] = value
+  }
+  return result
 }
 
 const normalized = new Map()
 function frame(table, index) {
   const key = table + index
   if (!normalized.has(key)) {
-    const coeffs = Float32Array.from({ length: harmonics + 1 }, (_, k) => (k ? frames[table][index](k) : 0))
-    const max = samples(coeffs, 512).reduce((peak, y) => Math.max(peak, Math.abs(y)), 0)
-    normalized.set(
-      key,
-      coeffs.map((y) => y / max),
-    )
+    const real = new Float32Array(harmonics + 1)
+    const imag = Float32Array.from(real, (_, k) => (k ? frames[table][index](k) : 0))
+    const max = samples({ real, imag }, 512).reduce((peak, y) => Math.max(peak, Math.abs(y)), 0)
+    normalized.set(key, { real, imag: imag.map(y => y / max) })
   }
   return normalized.get(key)
 }
 
-function spectrum(osc) {
+function cached(cache, key, create) {
+  if (!cache.has(key)) {
+    if (cache.size >= 96) cache.delete(cache.keys().next().value)
+    cache.set(key, create())
+  }
+  return cache.get(key)
+}
+
+// Avoid serializing 256 floats on every note. A snapshot also catches an
+// in-place edit without tying cache correctness to object identity.
+const frameKeys = new Map()
+function frameKey(frame) {
+  const known = frameKeys.get(frame)
+  if (known) {
+    if (known.samples.every((y, i) => y === frame[i])) return known.key
+    frameKeys.delete(frame)
+  }
+  return cached(frameKeys, frame, () => ({ samples: frame.slice(), key: JSON.stringify(frame) })).key
+}
+
+// Process individual frames before morphing, matching native crossfades
+// between phase-locked oscillators during a scan. Key by the actual samples
+// of the adjacent frames so copied patches share work and edits invalidate it.
+const processed = new Map()
+function waveform(osc) {
+  const custom = osc.table === 'Custom' && osc.frames?.length ? osc.frames : null
   const table = waveTables.includes(osc.table) ? osc.table : 'Basic'
-  const position = number(osc.position) * 3
-  const index = Math.min(2, Math.floor(position))
-  const left = frame(table, index)
-  const right = frame(table, index + 1)
-  return left.map((a, n) => a + (right[n] - a) * (position - index))
+  const position = number(osc.position) * ((custom?.length ?? 4) - 1)
+  const index = Math.floor(position), mix = position - index
+  const bend = number(osc.bend, 0, -1, 1), skew = number(osc.skew, 0, -1, 1)
+  const fold = number(osc.fold), sync = number(osc.sync, 1, 1, 8)
+  const ratio = number(osc.ratio, 2, .125, 16)
+  const fm = Number.isInteger(ratio) ? number(osc.fm, 0, 0, 12) : 0
+  const shape = [bend, skew, fold, sync, fm, fm ? ratio : 0].join(':')
+  const keyFor = i => (custom ? frameKey(custom[i]) : table + i) + ':' + shape
+  const left = keyFor(index), right = mix ? keyFor(index + 1) : ''
+  function read(i, key) {
+    if (!custom && !bend && !skew && !fold && !fm && sync === 1) return frame(table, i)
+    return cached(processed, key, () => {
+      const source = custom ? cycleSpectrum(custom[i]) : frame(table, i)
+      return shapeSpectrum(source, { bend, skew, fold, sync, fm, ratio })
+    })
+  }
+  function spectrum() {
+    const a = read(index, left)
+    if (!mix) return a
+    const b = read(index + 1, right)
+    const interpolate = name => a[name].map((v, n) => v + (b[name][n] - v) * mix)
+    return { real: interpolate('real'), imag: interpolate('imag') }
+  }
+  return { key: left + '/' + right + '/' + mix, spectrum }
 }
 
 export function waveSamples(osc, count = 256) {
-  return samples(spectrum(osc), clamp(Math.round(count), 2, 8192)).map((y) => clamp(y, -1, 1))
+  return samples(waveform(osc).spectrum(), clamp(Math.round(count), 2, 8192)).map((y) => clamp(y, -1, 1))
 }
 
 const periodicWaves = new WeakMap()
 export function periodicWave(ctx, osc) {
   if (!periodicWaves.has(ctx)) periodicWaves.set(ctx, new Map())
-  const cache = periodicWaves.get(ctx)
-  const key = osc.table + ':' + osc.position
-  if (!cache.has(key)) {
-    if (cache.size >= 96) cache.delete(cache.keys().next().value)
-    const imaginary = spectrum(osc)
-    cache.set(
-      key,
-      ctx.createPeriodicWave(new Float32Array(imaginary.length), imaginary, { disableNormalization: true }),
-    )
-  }
-  return cache.get(key)
+  const { key, spectrum } = waveform(osc)
+  return cached(periodicWaves.get(ctx), key, () => {
+    const { real, imag } = spectrum()
+    return ctx.createPeriodicWave(real, imag, { disableNormalization: true })
+  })
 }

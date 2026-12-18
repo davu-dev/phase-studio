@@ -1,13 +1,13 @@
 import { fxParameters } from '../mix/automation.js'
+import { oscillatorFields, oscillatorKeys } from '../synthPatches.js'
 import { editCsoundNote } from '../arrange/csoundNotes.js'
 import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkTempo, checkTrack, validateSong } from './references.js'
 
 const mixFields = ['muted', 'solo', 'volume', 'pan', 'reverbSend', 'delaySend', 'duckFrom', 'duckDepth', 'busFrom']
 const controls = [
-  'oscA', 'oscB', 'filter', 'cutoff', 'resonance', 'envAmount', 'attack', 'decay', 'sustain',
+  ...oscillatorFields, 'filter', 'cutoff', 'resonance', 'envAmount', 'attack', 'decay', 'sustain',
   'release', 'lfoShape', 'lfoRate', 'lfoAmount', 'lfoTarget', 'drive', 'delay', 'reverb', 'width', 'volume',
 ]
-const oscillator = ['table', 'position', 'octave', 'semitone', 'fine', 'level', 'enabled']
 
 function fields(payload, allowed, required = []) {
   if (!payload || Object.getPrototypeOf(payload) !== Object.prototype ||
@@ -16,8 +16,8 @@ function fields(payload, allowed, required = []) {
 }
 
 function checkOscillators(payload) {
-  for (const key of ['oscA', 'oscB']) {
-    if (Object.hasOwn(payload, key)) fields(payload[key], oscillator)
+  for (const key of oscillatorFields) {
+    if (Object.hasOwn(payload, key)) fields(payload[key], oscillatorKeys)
   }
 }
 
@@ -69,7 +69,7 @@ function add(song, payload) {
     checkOscillators(payload.patch)
     checkPatch(payload.patch)
     if (song.patches.some(p => p.slug === payload.patch.slug)) throw Error('Duplicate patch selector.')
-    song.patches = [...song.patches, payload.patch]
+    song.patches = [...song.patches, structuredClone(payload.patch)]
     return
   }
   fields(payload, ['pattern', 'track'], ['track'])
@@ -273,8 +273,14 @@ function apply(song, { type, targetId, payload }) {
       fields(payload, controls)
       checkOscillators(payload)
       const next = { ...patch, ...payload }
-      for (const key of ['oscA', 'oscB'])
-        if (Object.hasOwn(payload, key)) next[key] = { ...patch[key], ...payload[key] }
+      for (const key of oscillatorFields) {
+        if (!Object.hasOwn(payload, key)) continue
+        const osc = next[key] = { ...patch[key], ...payload[key] }
+        // Null is an edit command to return to width-controlled stereo.
+        // The stored patch uses the same shape as the original two-oscillator patches.
+        if (osc.voices === null) delete osc.voices
+        if (payload[key].frames) osc.frames = structuredClone(osc.frames)
+      }
       checkPatch(next)
       replace('patches', next)
       return

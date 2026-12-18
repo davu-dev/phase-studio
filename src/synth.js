@@ -3,7 +3,8 @@ import { sampleVoice, onSampleEnded } from './sampler/voice.js'
 import { mappedVoice } from './sampler/mapping.js'
 import { secondsAt } from './studio/time.js'
 import { loadBuffer } from './sampler/buffers.js'
-import { factoryPatches, clamp, number, periodicWave, validatePatch } from './synthPatches.js'
+import { factoryPatches, clamp, number, oscillatorFields, validatePatch } from './synthPatches.js'
+import { oscillatorBank } from './sound/oscillators.js'
 import { drumNames, drumBuffer, randomSequence } from './synthDrums.js'
 import { colors, resolveVoice, soundKey, eventGain, eventSpeed, eventFrequency } from './synthVoices.js'
 import { liveContext, recoverAudio, releaseAudio } from './liveAudio.js'
@@ -331,7 +332,7 @@ export function createSynth(ctx, destination, patches = [], media) {
     const pitchParams = []
     const updates = []
     let length = held ? Infinity : number(duration, 0.25, 0.001, 600)
-    let signal, toneFilter, sampled
+    let signal, toneFilter, sampled, bank, motion
     if (sample) {
       const buffers = hit ? media?.packBuffers ?? media?.buffers : media?.buffers
       const buffer = preview?.buffer ?? buffers?.get(sample.assetId)
@@ -372,40 +373,14 @@ export function createSynth(ctx, destination, patches = [], media) {
     } else {
       signal = gain(ctx, 1)
       const carriers = []
-      for (const field of ['oscA', 'oscB']) {
-        const osc = patch[field]
-        if (!held && (!osc.enabled || !osc.level)) continue
-        const stereo = held || patch.width > 0
-        for (const side of stereo ? [-1, 1] : [0]) {
-          const src = createSource(ctx.createOscillator())
-          const mixer = gain(ctx, 0)
-          const panner = stereo && ctx.createStereoPanner()
-          if (panner) src.connect(mixer).connect(panner).connect(signal)
-          else src.connect(mixer).connect(signal)
-          pitchParams.push(src.detune)
-          carriers.push(src.frequency)
-          let previousWave
-          function applyOsc(p, immediate) {
-            const o = p[field]
-            const wave = periodicWave(
-              ctx,
-              field === 'oscA' && e.wt != null ? { ...o, position: number(e.wt) } : o,
-            )
-            if (previousWave !== wave) src.setPeriodicWave(wave)
-            previousWave = wave
-            const f = clamp(frequency * 2 ** (o.octave + o.semitone / 12), 1, ctx.sampleRate * 0.48)
-            const fine = o.fine + side * p.width * number(e.detune, 6.4, 0, 100)
-            const set = (param, val) =>
-              immediate ? (param.value = val) : param.setTargetAtTime(val, ctx.currentTime, 0.009)
-            set(src.frequency, f)
-            set(src.detune, fine)
-            set(mixer.gain, o.enabled ? o.level * (stereo ? 0.5 + p.width * 0.07 : 1) : 0)
-            if (panner) set(panner.pan, side * p.width)
-          }
-          applyOsc(patch, true)
-          if (held) updates.push(applyOsc)
-        }
+      if (held || e.wtenv || oscillatorFields.some(field => patch[field]?.enabled && patch[field]?.env)) {
+        motion = createSource(ctx.createConstantSource())
+        envelope(motion.offset, start, length, adsr.attack, adsr.decay, adsr.sustain, adsr.release)
       }
+      bank = oscillatorBank(ctx, signal, patch, e, {
+        start, held, frequency, gain, cps:rate, envelope:motion, createSource, pitchParams, carriers,
+      })
+      if (held) updates.push(bank.update)
       if (!sources.length) return
       if (e.fmi) {
         const mod = createSource(ctx.createOscillator())
@@ -535,6 +510,7 @@ export function createSynth(ctx, destination, patches = [], media) {
 
     const stopSources = (at) => {
       sampled?.stop(at)
+      if (held) bank?.stop(at)
       for (const source of sources) source.stop(at)
     }
     const ended = () => {
@@ -551,11 +527,15 @@ export function createSynth(ctx, destination, patches = [], media) {
       stopSources(start + length + adsr.release + 0.004)
       return true
     }
+    const contours = [amplitude.gain]
+    if (motion) contours.push(motion.offset)
     updates.push((p) => {
       level.gain.setTargetAtTime(0.41 * velocity * p.volume, ctx.currentTime, 0.01)
       if (patch.sustain !== p.sustain) {
-        amplitude.gain.cancelScheduledValues(ctx.currentTime)
-        amplitude.gain.setTargetAtTime(p.sustain, ctx.currentTime, 0.014)
+        for (const param of contours) {
+          param.cancelScheduledValues(ctx.currentTime)
+          param.setTargetAtTime(p.sustain, ctx.currentTime, 0.014)
+        }
       }
     })
     return {
@@ -569,8 +549,10 @@ export function createSynth(ctx, destination, patches = [], media) {
         // A tap can end before the initial AudioContext.resume() has resolved.
         // Schedule a short key press in audio time so it still produces a note.
         if (now - start < 0.04) {
-          amplitude.gain.cancelScheduledValues(start)
-          envelope(amplitude.gain, start, 0.06, adsr.attack, adsr.decay, adsr.sustain, r)
+          for (const param of contours) {
+            param.cancelScheduledValues(start)
+            envelope(param, start, 0.06, adsr.attack, adsr.decay, adsr.sustain, r)
+          }
           if (toneFilter) {
             toneFilter.detune.cancelScheduledValues(start)
             envelope(
@@ -586,7 +568,7 @@ export function createSynth(ctx, destination, patches = [], media) {
           }
           stopSources(start + 0.06 + r + 0.004)
         } else {
-          releaseHeld(amplitude.gain, now, r)
+          for (const param of contours) releaseHeld(param, now, r)
           if (toneFilter) releaseHeld(toneFilter.detune, now, r)
           stopSources(now + r + 0.004)
         }

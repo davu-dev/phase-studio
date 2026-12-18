@@ -63,13 +63,15 @@ function vowel(hz, seconds, first, second, breath = .025) {
   })
 }
 
+const wav = (samples, name) => ingestWav(asWave({ channels:[samples], rate }), name + '.wav')
+export const ahRecording = () => wav(vowel(220,.45,820,1280),'Ah')
+
 export async function vowelKit(id) {
   const phrase = new Float32Array(2 * rate)
   const notes = [[220,800,1200], [261.63,360,980], [329.63,440,2200], [293.66,550,940],
     [220,320,2300], [261.63,850,1450], [392,520,1800], [196,590,1000]]
   notes.forEach(([hz,a,b],i) => phrase.set(vowel(hz,.25,a,b,i % 2 ? .18 : .05), i * rate / 4))
-  const wav = (samples, name) => ingestWav(asWave({ channels:[samples], rate }), name + '.wav')
-  const media = await Promise.all([wav(phrase,'Vowels'), wav(vowel(220,.45,350,940),'Oo'), wav(vowel(220,.45,820,1280),'Ah')])
+  const media = await Promise.all([wav(phrase,'Vowels'), wav(vowel(220,.45,350,940),'Oo'), ahRecording()])
   const assets = media.map(m => m.asset)
   const voice = newInstrument(assets[0], 'Vowels', 'vox', 220, id)
   voice.zones = sliceZones(voice, 8, [])

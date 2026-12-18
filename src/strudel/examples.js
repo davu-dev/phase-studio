@@ -1,4 +1,5 @@
 import { vowelExample } from '../sampler/vowels.js'
+import { glasswingExample } from '../sound/glasswing.js'
 
 // These examples use local instruments only. Opening one never evaluates it.
 export const examples = [
@@ -58,6 +59,7 @@ snare: s("sd").beat("4,12",16)
 hats: s("hh*8").gain(slider(0.25, 0, 1))._scope()`,
   },
   vowelExample,
+  glasswingExample,
   {
     title: 'Paper bells',
     group: 'Sound Lab · Resampling lesson',
