@@ -28111,7 +28111,7 @@ function installDrawing(A, B) {
     })), D = { pattern: this, callback: G, smear: u, sync: f }, A.silence;
   };
   function o(G, u, f, O, T) {
-    const { cycle: Z, inputs: l, cps: R } = f, x = Z + T, p = Z - O, y = !O && !T || G.controls !== f.controls || G.until == null || x < G.until || x - G.until > 1, _ = y ? Math.max(0, p) : G.until;
+    const { cycle: Z, inputs: l, cps: R } = f, x = Z + T, p = Z - O, y = !O && !T || G.controls !== f.controls || G.until == null || G.until === 0 || x < G.until || x - G.until > 1, _ = y ? Math.max(0, p) : G.until;
     let q = y ? [] : G.haps.filter((W) => W.endClipped >= p);
     if (x > _ || y) {
       const W = u.queryArc(_, x, { ...l, _cps: R, propagateExceptions: !0 });
