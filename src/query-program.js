@@ -49,6 +49,8 @@ export function queryProgram({ core,layers,cps,tempoFileId,logTarget,host,sample
       for (const hap of haps) {
         if (!hap.hasOnset() && !(resume && hap.whole && Number(hap.part.begin) === 0)) continue
         const held = hap.whole.begin < from
+        if (hap.context.csound || hap.context.external)
+          throw Error('Csound and device outputs require Strudel Live. Import a recording into Arrange.')
         if (hap.context.onSchedule)
           throw Error('External scheduling and system speech cannot be captured here. Use a Shabda speech sample for audio export.')
         hap.ensureObjectValue()

@@ -291,6 +291,12 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       // cannot put that choice back into the reconnected folder's cache.
       if ((reconnectedAt.get(hit.sourceId) ?? 0) < generation) hits.set(choiceKey(hit),hit)
       if (hits.size > 4096) throw Error('Too many sample choices. Split this performance.')
+      // Keep loop metadata in the pinned manifest instead of duplicating
+      // it in the portable hit schema. Return a separate playback copy.
+      if (entry.zones[0].soundfont) {
+        const zone = entry.zones.find(z => z.urls.includes(hit.url))
+        return { ...hit, soundfont:zone.soundfont }
+      }
       return hit
     }
     function resetLoadedSounds() {
@@ -367,7 +373,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
   async function reconnectFolder(song, id, selected, signal) {
     const generation = serial
     const saved = song.samplePacks?.folders.find(f=>f.id===id)
-    const {folder,handles} = sampleFolder(selected,id)
+    const {folder,handles} = saved?.map._soundfont ? selected : sampleFolder(selected,id)
     if (!saved || saved.name!==folder.name || JSON.stringify(saved.map)!==JSON.stringify(folder.map))
       throw Error('Sample folder changed. Select the original folder with the same sounds and variant order.')
     if (projectId && projectId!==song.id) throw Error('Sample host belongs to a different project.')
@@ -418,7 +424,7 @@ export async function previewPack(host, song, entry, zone, index, readAsset, vol
     run.attach(ctx)
     const [hit] = await Promise.all([run.resolveSample(entry.name,'',index,zone.root), startTransport(ctx,signal)])
     signal.throwIfAborted()
-    voice = sampleVoice(ctx, run.buffers.get(hit.assetId), hit, {})
+    voice = sampleVoice(ctx, run.buffers.get(hit.assetId), hit, hit.soundfont ? { duration:1.5 } : {})
     voice.output.connect(gain).connect(ctx.destination)
     gain.gain.value = volume
     await bounded(signal, () => new Promise(resolve => {

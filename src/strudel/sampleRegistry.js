@@ -18,6 +18,9 @@ const hz = n => 440 * 2 ** ((n-69)/12)
 
 export function sampleEntries(map, resolve, meta) {
   if (!object(map)) throw Error('Expected a Strudel sample map.')
+  const font = map._soundfont
+  if (font && (!hash(font.digest) || !object(font.zones) ||
+      meta && !meta.sourceId?.startsWith('folder:'))) throw Error('Invalid local SoundFont map.')
   let count = 0
   const entries = []
   for (const [name, spec] of Object.entries(map)) {
@@ -31,7 +34,16 @@ export function sampleEntries(map, resolve, meta) {
       if (!paths.length || !paths.every(string) || !Number.isFinite(root) || Math.abs(root) > 256)
         throw Error('Invalid sample map for ' + name)
       if (count > 16384) throw Error('Sample map exceeds 16,384 paths.')
-      zones.push({ note, root, urls: paths.map(path => resolve(path, spec._base)) })
+      const zone = { note, root, urls: paths.map(path => resolve(path, spec._base)) }
+      if (font) {
+        const region = font.zones[note]
+        if (!shape(region,['low','high','root','start','end']) || !Object.values(region).every(Number.isFinite) ||
+            region.low < 0 || region.low > root || region.high < root || region.high > 127 ||
+            Math.abs(region.root) > 256 || region.start < 0 || region.start > region.end || region.end > 600 ||
+            paths.length !== 1) throw Error('Invalid SoundFont zone.')
+        zone.soundfont = region
+      }
+      zones.push(zone)
     }
     if (object(spec)) {
       for (const [note, value] of Object.entries(spec)) if (!note.startsWith('_')) add(value, note)
@@ -60,13 +72,16 @@ export function aliasBanks(registry, map) {
 
 export function selectSample(entry, selector, bank, n, pitch = {}) {
   const { freq, note } = typeof pitch === 'object' ? pitch : { note: pitch }
-  const target = typeof freq === 'number' ? 69 + 12*Math.log2(freq/440) : midi(note ?? 36)
+  const font = entry.zones[0].soundfont
+  const target = typeof freq === 'number' ? 69 + 12*Math.log2(freq/440) : midi(note ?? (font ? 48 : 36))
   if (!Number.isFinite(target) || Math.abs(target) > 256) throw Error('Invalid sample pitch.')
-  const nearest = entry.zones.reduce((a,b) => Math.abs(a.root-target) <= Math.abs(b.root-target) ? a : b)
+  const nearest = font ? entry.zones.find(({soundfont:z}) => z.low <= target + 1e-8 && target < z.high + 1 - 1e-8)
+    : entry.zones.reduce((a,b) => Math.abs(a.root-target) <= Math.abs(b.root-target) ? a : b)
+  if (!nearest) throw Error('No SoundFont zone for this pitch.')
   const size = nearest.urls.length
   const index = ((Number.isFinite(+n) ? Math.round(+n) : 0) % size + size) % size
   return {
-    selector: sampleKey(selector), bank: bank ? sampleKey(bank) : '', index, rootHz: hz(nearest.root),
+    selector: sampleKey(selector), bank: bank ? sampleKey(bank) : '', index, rootHz: hz(nearest.soundfont?.root ?? nearest.root),
     targetHz: hz(target), url: nearest.urls[index], sourceId: entry.sourceId, revision: entry.revision,
     license: entry.license, attribution: entry.attribution,
   }

@@ -1,3 +1,7 @@
+import Workspace from './strudel/Workspace.jsx'
+import Connections from './strudel/Connections'
+import { disconnectDevices } from './platform/devices.js'
+import { readSharedCode } from './strudel/workspace.js'
 import { conflicts } from './strudel/profile.js'
 import { TrustDialog } from './strudel/RuntimePicker'
 import { sampleContext, packOptions } from './visual/sample'
@@ -5,6 +9,8 @@ import { useSampleHost } from './sampler/Packs'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AudioLines,
+  Cable,
+  PanelsTopLeft,
   LibraryBig,
   ScanLine,
   Piano,
@@ -92,7 +98,7 @@ import { applyBatch } from './studio/edits'
 import { checkBackupLimits, maxBackupBytes, maxCodeBytes, maxCodeFiles } from './studio/song'
 import { useStudio } from './studio/useStudio'
 import {
-  playSong, seek, getTick, pauseCheckpoint, isPlaying, stop, setMix, setVolume, getActiveEvents,
+  playSong, recordMix, seek, getTick, pauseCheckpoint, isPlaying, stop, setMix, setVolume, getActiveEvents,
   clearPerformanceTrace, getPerformanceTrace, beginPerformance, finishPerformance,
 } from './engine'
 import { recoverAudio } from './liveAudio'
@@ -237,6 +243,19 @@ function StudioView({ initial, store }) {
   const arrange = project.mode === 'arrange'
   const [sync,setSync] = useState(false)
   const [recording, setRecording] = useState(false)
+  const [print, setPrint] = useState(null)
+  async function togglePrint() {
+    if (print) return print.finish?.()
+    setPrint({})
+    try {
+      const take = await recordMix()
+      setPrint(take)
+      const blob = await take.result
+      download(project.name + ' - Live.wav',blob)
+      notify('Live WAV saved')
+    } catch (e) { notify(e.message) }
+    finally { setPrint(null) }
+  }
   const [reviewTake, setReviewTake] = useState(null)
   const [selectedItem, selectItem] = useState(null)
   const [position, setPosition] = useState(0),
@@ -276,6 +295,30 @@ function StudioView({ initial, store }) {
     showToast(message)
     clearTimeout(toastTimer.current)
     toastTimer.current = setTimeout(() => showToast(''), 2800)
+  }
+  useEffect(()=>()=>disconnectDevices(),[project.id,project.profile])
+  useEffect(()=>{
+    function reviewLink() {
+      if (!location.hash.startsWith('#phase=')) return
+      try {
+        const shared = readSharedCode(location.hash)
+        setDialog({kind:'workspace',shared})
+      } catch (err) { notify(err.message) }
+      window.history.replaceState(window.history.state,'',location.pathname + location.search)
+    }
+    reviewLink()
+    window.addEventListener('hashchange',reviewLink)
+    return ()=>window.removeEventListener('hashchange',reviewLink)
+  },[])
+  function openPattern({title,code}, prebake) {
+    const safe = title.replace(/[^\p{L}\p{N} _.-]/gu,' ').trim().slice(0,58)
+    const name = unique(!safe || /^\.+$/.test(safe) ? 'Strudel set' : safe, studio.projects)
+    const part = newFile('main.strudel', code)
+    part.code = code
+    const files = prebake ? [newFile('prebake.strudel',prebake.code),part] : [part]
+    const next = createStrudelSet(name,files)
+    if (!changeProject({...next,active:part.id})) throw Error('Finish reviewing your take first.')
+    setDialog(null)
   }
   const assets = new Map(project.assets.map(a => [a.id, a]))
   const voices = [...patches, ...sampleSounds(project.instruments).map(p =>
@@ -383,7 +426,7 @@ function StudioView({ initial, store }) {
     if (recording) return halt()
     if (project.profile !== 'strudel' && (bpm < 30 || bpm > 320)) return notify('Capture requires 30–320 BPM.')
     if (!playing && requestTrust(toggleCapture)) return
-    beginPerformance()
+    try { beginPerformance() } catch (e) { return notify(e.message) }
     setRecording(true)
     notify('Capturing Live changes · Update to apply edits · No microphone')
     if (!playing) run()
@@ -1107,6 +1150,8 @@ function StudioView({ initial, store }) {
           <Undo2 /> Previous versions
         </button>
       )}
+      <button onClick={()=>setDialog({kind:'workspace'})}><PanelsTopLeft/> Strudel workspace</button>
+      <button onClick={()=>setDialog({kind:'connections'})}><Cable/> Connections</button>
       <button onClick={() => setDialog({kind:'profile', change(profile) {
         halt()
         trusted.current = null
@@ -1207,7 +1252,7 @@ function StudioView({ initial, store }) {
           align="right"
           className="secondary export"
           title="Export"
-          menu={<ExportMenu readAsset={readMedia} notify={notify} song={state.documentSong} project={project} active={file} sound={sound} setDialog={setDialog} />}
+          menu={<ExportMenu playing={playing} print={print} togglePrint={togglePrint} readAsset={readMedia} notify={notify} song={state.documentSong} project={project} active={file} sound={sound} setDialog={setDialog} />}
         >
           <Download />
           <span>Export</span>
@@ -1293,6 +1338,12 @@ function StudioView({ initial, store }) {
                 )}
               </div>
               <div className="help-links">
+                <button title="Strudel workspace" onClick={()=>setDialog({kind:'workspace'})}>
+                  <PanelsTopLeft/> Strudel workspace
+                </button>
+                {project.profile==='strudel' && <button onClick={()=>setDialog({kind:'connections'})}>
+                  <Cable/> Connections
+                </button>}
                 <button onClick={() => setDialog({ kind: 'reference' })}>
                   <BookOpen />
                   Strudel reference
@@ -1512,6 +1563,7 @@ function StudioView({ initial, store }) {
                 : paused ? 'Paused' : 'Ready'}
         </span>
         <b className="divide" />
+        {print && <button className="print-active" disabled={!print.finish} onClick={togglePrint}>● Save live WAV</button>}
         {state.status.error ? (
           <button className="storage-warning" onClick={() => setDialog({ kind: 'recovery' })}>
             Unsaved changes
@@ -1550,7 +1602,10 @@ function StudioView({ initial, store }) {
         )}
       </footer>
       {permission}
-      {dialog?.kind === 'make-instrument' ?
+      {dialog?.kind === 'connections' ? <Connections onClose={()=>setDialog(null)}/> :
+      dialog?.kind === 'workspace' ? <Workspace file={file} shared={dialog.shared} close={()=>setDialog(null)}
+        open={openPattern} insert={code=>{trusted.current=null; setDialog(null); insert(code)}}/> :
+      dialog?.kind === 'make-instrument' ?
         <MakeInstrument asset={dialog.asset} trimFrames={dialog.trimFrames} voices={voices} readAsset={readMedia} close={() => setDialog(null)}
           save={instrument => {
             const edits = [{ type: 'add', targetId: project.id, payload: { instrument } }]

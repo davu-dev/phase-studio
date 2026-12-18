@@ -1,3 +1,5 @@
+import { installHydra } from './hydra.js'
+import { installCsound } from './csound.js'
 // Runs inside a fresh worker for one candidate. Nothing exported from this
 // module is installed in the editor realm or the Phase npm evaluator.
 import * as core from './upstream/core/index.mjs'
@@ -14,6 +16,8 @@ import { walk } from 'estree-walker'
 import { checkCodeLimits, maxCodeBytes } from '../studio/song.js'
 import { checkProfile } from './profile.js'
 import { patternCode } from '../visual/code.js'
+import { installConnections } from './transports.js'
+import { displays, installControls } from './controls.js'
 import { queryProgram } from '../query-program.js'
 
 const { transpiler, evaluate } = languageTools
@@ -31,7 +35,9 @@ const libraries = new Map(
   }).map(([name, library]) => ['@strudel/' + name, library]),
 )
 
-async function install(host) {
+for (const type of displays) languageTools.registerWidgetType('_' + type)
+
+async function install(host, ui) {
   await core.evalScope(
     core,
     edo,
@@ -46,6 +52,8 @@ async function install(host) {
     tidal,
     mondo,
     dough,
+    ui.bindings,
+    installConnections(core),
   )
   core.Pattern.prototype.speak = globalThis.speak = () => {
     throw Error('System speech is unavailable. Use a Shabda speech sample for audio export.')
@@ -97,16 +105,18 @@ function sourceLocations(files, hap) {
 // Transform each file at its original offsets, then execute the statements
 // together in one lexical scope. In multi-file sets an unlabeled final
 // expression can supply a channel of its own, including a visual phrase.
-function transpileFiles(files, mark, finish) {
+function transpileFiles(files, ui, mark, finish) {
   const output = files
     .map(({ code }, index) => {
       mark(index, 1)
-      return transpiler(code, {
+      const result = transpiler(code, {
+        id: String(index),
         instrument(body) {
           walk(
             { type: 'Program', body },
             {
               enter(node) {
+                ui.instrument(node, index, call)
                 if (node.type === 'ImportExpression') {
                   this.replace(call('__phaseImport', node.source))
                 } else if (
@@ -130,7 +140,9 @@ function transpileFiles(files, mark, finish) {
             } else body.push(node)
           }
         },
-      }).output
+      })
+      ui.record(index, result.widgets)
+      return result.output
     })
     .join('\n')
   globalThis.__phaseSource = mark
@@ -147,12 +159,15 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
     throw Error('Add a Strudel pattern to a playing file first.')
   }
   checkCodeLimits(patterns.map(patternCode))
-  await install(host)
+  const ui = installControls(core, languageTools, files)
+  await install(host, ui)
   let cursor = 0,
     tempoFileId,
     file = files[0],
     line,
     labeled = false
+  const hydra = installHydra(core)
+  const csound = installCsound(core, ()=>file.id)
   const owners = new Map()
   function mark(i, n) {
     if (file !== files[i]) labeled = false
@@ -162,7 +177,7 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
   const repl = core.repl({
     getTime: () => cursor / repl.scheduler.cps,
     transpiler: () =>
-      transpileFiles(files, mark, (value) => {
+      transpileFiles(files, ui, mark, (value) => {
         if (!labeled && core.isPattern(value) && value !== core.silence) value.p('file:' + file.id)
       }),
     beforeEval() {
@@ -210,6 +225,7 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
   }
   function raw(begin, end, speed = cps, controls = {}, seconds = begin/speed, synced = false) {
     setClock(begin, speed, seconds)
+    ui.sample(controls)
     const haps = pattern.queryArc(begin, end, { ...controls, _cps: speed, cyclist: synced ? 'neocyclist' : 'cyclist', propagateExceptions: true })
     if (files.length === 1) return haps
     return haps.map((hap) => {
@@ -222,6 +238,9 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
   }
   const language = {
     raw, setClock,
+    interactive: ui.describe(),
+    ...(hydra.scene && {hydra:hydra.scene,hydraValues:hydra.values}),
+    ...(csound() && {csound:csound()}),
     repl,
     layers: solo.length ? solo : layers,
     query({ start, end }) {

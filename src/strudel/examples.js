@@ -1,0 +1,67 @@
+// These examples use local instruments only. Opening one never evaluates it.
+export const examples = [
+  {
+    title: 'Glass steps',
+    group: 'Slider · Pointer · Punchcard',
+    code: `// Move the slider, then sweep the pointer across the studio.
+setcpm(28)
+lead: note("d4 a4 [c5 a4] f4 e4 a4 g4 [e4 c4]")
+  .s("triangle").gain(slider(0.5, 0, 1, 0.01))
+  .lpf(mousex.range(280, 3800)).delay(0.25)
+  .color("gold").punchcard()
+bass: note("<d2 f2 c2 g2>").s("sine").gain(0.4)`,
+  },
+  {
+    title: 'Pocket beat',
+    group: 'Step buttons · Kit · Scope',
+    code: `setcpm(30)
+kick: s("bd").beat("0,4,8,12",16)
+snare: s("sd").beat("4,12",16)
+hats: s("hh*8").gain(slider(0.25, 0, 1))._scope()`,
+  },
+  {
+    title: 'Two returns',
+    group: 'FM · Delay · Orbit pairs',
+    code: `// Export a four-channel WAV to separate the two orbits.
+setcpm(26)
+left: note("e4 g4 a4 [b4 e5]").s("sine")
+  .fm(2).fmh(3).decay(0.18).sustain(0).orbit(0)
+right: note("<e2 c2>").s("saw")
+  .lpf(420).delay(0.3).orbit(1).gain(0.25)._pianoroll()`,
+  },
+  {
+    title: 'Prism',
+    group: 'Hydra · WebGL · Pattern modulation',
+    code: `await initHydra()
+osc(9, 0.12, 0.7).rotate(0.4, 0.1)
+  .modulate(noise(3), 0.22).kaleid(H("<3 5 7 5>")).out()
+$: note("d4 f4 a4 c5").s("sine").decay(0.2).sustain(0)`,
+  },
+  {
+    title: 'Small chapel',
+    group: 'Csound · Organ · Live mix',
+    code: `// Use Record live mix to save the audio.
+setcpm(24)
+organ: note("[d3,f3,a3] [f3,a3,c4] [e3,g3,b3] [c3,e3,g3]")
+  .gain(0.45).csound('organ')`,
+  },
+  {
+    title: 'Spectrum',
+    group: 'Hydra · Csound · Live controls',
+    code: `// Spectrum • A live Strudel set for Phase
+// Move the slider, sweep the pointer, and try the kick steps.
+setcpm(30)
+await initHydra()
+osc(10, 0.085, 0.9).rotate(0.3, 0.12)
+  .modulate(noise(3), 0.18).kaleid(H("<4 6 8 6>")).out()
+
+lead: note("d4 f4 a4 [e5 c5] d5 a4 f4 [c4 e4]")
+  .s("triangle").gain(slider(0.5, 0, 1, 0.01))
+  .lpf(mousex.range(240, 3400)).delay(0.22)
+  .orbit(1).color("gold")._punchcard()
+kick: s("bd").beat("0,4,8,12",16).gain(0.55)
+bass: note("<d2 f2 c2 g2>").s("sine").gain(0.35)
+chords: note("<[d3,f3] [a3,c4] [e3,g3] [b3,d4]>")
+  .gain(0.25).csound('organ')`,
+  },
+]

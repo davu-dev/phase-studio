@@ -52,7 +52,7 @@ export function gate(entries, cases, evidence = {}) {
     let passed = false, stale = false, failed = false
     for (const r of results.get(id) ?? []) {
       const host = c.device ? eligibleHost(c,r) : 'local'
-      if (hosts.has(host) || r.stub || r.skipped || r.mock || r.simulated) failed = true
+      if (hosts.has(host) || r.stub || r.skipped || r.mock || r.simulated || r.fallback) failed = true
       hosts.add(host)
       if (!host || !evidence.revision || r.revision!==evidence.revision || r.caseSha256!==fingerprint(c) ||
         !r.os || !r.browser || !r.path || !r.device || !r.permission ||

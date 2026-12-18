@@ -1,0 +1,66 @@
+{
+  "mouse": [
+    [
+      {
+        "note": "c3",
+        "cutoff": 200,
+        "pan": 1
+      },
+      {
+        "note": "g3",
+        "cutoff": 200,
+        "pan": 1
+      }
+    ],
+    [
+      {
+        "note": "c3",
+        "cutoff": 1100,
+        "pan": 0
+      },
+      {
+        "note": "g3",
+        "cutoff": 1100,
+        "pan": 0
+      }
+    ],
+    [
+      {
+        "note": "c3",
+        "cutoff": 2000,
+        "pan": 0.5
+      },
+      {
+        "note": "g3",
+        "cutoff": 2000,
+        "pan": 0.5
+      }
+    ]
+  ],
+  "slider": [
+    [
+      {
+        "note": "c3",
+        "gain": 0.25
+      }
+    ],
+    [
+      {
+        "note": "c3",
+        "gain": 0.875
+      }
+    ],
+    [
+      {
+        "note": "c3",
+        "gain": 0
+      }
+    ],
+    [
+      {
+        "note": "c3",
+        "gain": 0.5
+      }
+    ]
+  ]
+}

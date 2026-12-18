@@ -29,6 +29,9 @@ export default defineConfig({
   base: './',
   optimizeDeps: {
     include: [
+      '@csound/browser',
+      'paho-mqtt',
+      'pinned-acorn',
       '@strudel/core',
       '@strudel/mini',
       '@strudel/tonal',

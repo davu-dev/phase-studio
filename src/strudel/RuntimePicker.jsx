@@ -10,7 +10,7 @@ export function SetWarning({ song }) {
         All files run JavaScript together, including muted and unplaced files. Code can contact the network. Only run
         code you trust.
       </p>
-      <p>Strudel uses Phase sounds and effects for now. Load sample packs for recorded instruments.</p>
+      <p>Strudel uses SuperDough for synths and effects. Load sample packs for recorded instruments. Only connect devices you want the code to control.</p>
       {!!names.length && (
         <p className="failure">
           Local sounds override Strudel names in this set. Running it uses your local versions of {names.join(', ')}.

@@ -13,6 +13,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { platform, release } from 'node:os'
 import { loadSuite } from '../tests/compat/reference.mjs'
 import { lock } from '../tests/compat/sampleFixtures.mjs'
+import { compatibilityReport } from '../tests/compat/acceptance.mjs'
 import { deviceResults, gate, proof } from '../tests/compat/report.mjs'
 
 const json = value => JSON.stringify(value,null,2)+'\n'
@@ -115,7 +116,8 @@ async function run() {
     }
     const evidence = {revision:candidate,results}
     const local = gate(installed,installed,evidence)
-    const all = gate(entries.filter(e=>!ids.has(e.id)),cases.filter(c=>!c.device),evidence)
+    const all = compatibilityReport({version:lock.commit, entries:entries.filter(e=>!ids.has(e.id)),
+      cases:cases.filter(c=>!c.device)},evidence)
     if (!local.ready) problems.push(host+' installed cases '+JSON.stringify(local))
     if (all.missing.length || all.failures.length) problems.push(host+' inventory mappings or comparisons failed')
     console.log(host,executed.length,'browser checks,',results.length,'observations,',all.unverified.length,'unverified')

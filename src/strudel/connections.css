@@ -1,0 +1,92 @@
+.connections {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 0.875rem;
+}
+.port-tabs {
+  display: flex;
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 3px;
+}
+.port-tabs button {
+  flex: 1;
+  gap: 7px;
+  padding: 8px 4px;
+  color: var(--muted);
+  border-radius: 6px;
+  font-weight: 560;
+}
+.port-tabs button[aria-pressed='true'] {
+  color: var(--gold);
+  background: #303033;
+}
+.port-title {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  align-items: center;
+}
+.port-title strong {
+  font-weight: 580;
+  display: block;
+  margin-bottom: 3px;
+}
+.port-title .secondary {
+  flex-shrink: 0;
+}
+.connections .dialog-line {
+  margin: 0;
+  justify-content: space-between;
+}
+.connections .dialog-line select {
+  min-width: 48%;
+  max-width: 65%;
+}
+.connections .port-example {
+  background: var(--dark);
+  padding: 14px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 8px;
+  font-size: 0.8125rem;
+}
+.port-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(112px, 1fr);
+  gap: 12px;
+}
+.port-fields .field:only-child {
+  grid-column: 1 / -1;
+}
+.connections .port-fields input {
+  font-size: 0.875rem;
+}
+.connections .port-note {
+  padding-top: 14px;
+  border-top: 1px solid #383a40;
+}
+.connections .port-error {
+  color: var(--danger);
+}
+.connections .port-ready {
+  color: #99d9ae;
+}
+.connections footer {
+  margin: 0;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+@media (max-width: 440px) {
+  .port-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .port-tabs svg {
+    display: none;
+  }
+  .port-title {
+    flex-wrap: wrap;
+  }
+}

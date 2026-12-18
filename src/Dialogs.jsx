@@ -1,3 +1,4 @@
+import { liveRequirements } from './strudel/workspace.js'
 import { conflicts } from './strudel/profile.js'
 import { RuntimePicker, SetWarning } from './strudel/RuntimePicker'
 import { BundleDownloads, DependencyReport } from './sampler/Dependencies.jsx'
@@ -22,7 +23,7 @@ import { packSong, recoverSong } from './studio/bundle'
 import Library from './sampler/Library'
 import { renderSong, compositionReport, getPerformanceTrace } from './engine'
 import { renderRange, sampleRate } from './studio/transport'
-import { secondsAt } from './studio/time'
+import { secondsAt, ticksPerCycle } from './studio/time'
 import { strToU8, zipSync } from 'fflate'
 import { builtInSounds } from './synth'
 
@@ -204,6 +205,12 @@ function audibleLayers(song, range, bpm) {
 }
 function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHost, sampleStatus }) {
   const [omissions, showOmissions] = useState(null)
+  const [rate, setRate] = useState(sampleRate)
+  const [channels, setChannels] = useState(2)
+  const [polyphony, setPolyphony] = useState(128)
+  const [startCycle, setStartCycle] = useState(0)
+  const [normalize, setNormalize] = useState(true)
+  const strudel = song.profile === 'strudel'
   const [format, setFormat] = useState('wav'),
     [cycles, setCycles] = useState(song.loopCycles ?? 8),
     [selected, setSelected] = useState(!!selection),
@@ -214,10 +221,14 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
   const busy = progress !== null
   const live = song.mode === 'live'
   const range = selected ? selection : renderRange(song, +cycles)
+  if (live && strudel) {
+    range.start = Number(startCycle) * ticksPerCycle
+    range.end += range.start
+  }
   const tempo = resolved?.bpm ?? bpm
   const seconds = live && song.profile === 'strudel' && resolved ? resolved.seconds : secondsAt(range.end - range.start, tempo)
   const audible = audibleLayers(song, range, tempo)
-  const size = seconds * (format === 'wav' ? sampleRate * 4 : 24000) / 1e6
+  const size = seconds * (format === 'wav' ? rate * channels * 2 : 24000) / 1e6
   useEffect(() => () => controller.current?.abort(), [])
   function cancel() {
     controller.current?.abort()
@@ -234,7 +245,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
     const warnings = new Set()
     try {
       const blob = await renderSong(song, {
-        range, format, readAsset, sampleHost,
+        range, format, readAsset, sampleHost, rate, channels, polyphony:Number(polyphony), normalize,
         onWarning: (e) => warnings.add(e.message),
         onPlan: plan => {
           setResolved(plan)
@@ -279,14 +290,21 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
               disabled={busy}
               type="button"
               key={f}
-              onClick={() => setFormat(f)}
+              onClick={() => {
+                if (f==='mp3') {setChannels(2);setRate(r=>Math.min(r,48000))}
+                setFormat(f)
+              }}
               className={format === f ? 'active' : ''}
             >
               {f.toUpperCase()}
             </button>
           ))}
         </div>
-        <p>Stereo · 44.1 kHz · {format === 'wav' ? '16-bit PCM' : '192 kbps'} · Peak normalized</p>
+        <p>{channels===2 ? 'Stereo' : channels===1 ? 'Mono' : channels+' channels'} · {rate/1000} kHz · {format === 'wav' ? '16-bit PCM' : '192 kbps'} · {normalize ? 'Peak normalized' : 'Original levels'}</p>
+        {live && strudel && <label className="dialog-line">Start cycle
+          <input type="number" min="0" step="0.25" required disabled={busy} value={startCycle}
+            onChange={e=>{setResolved(null);setStartCycle(e.target.value)}}/>
+        </label>}
         {live ? <div className="dialog-line">
           <label htmlFor="cycles">Cycles</label>
           <input
@@ -315,8 +333,31 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
           About {seconds.toFixed(2)} s · {size.toFixed(2)} MB at {+tempo.toFixed(2)} BPM.
           {song.tempoSource === 'transport' ? ' Take tempo follows the transport.' :
             calculatedTempo(song, resolved?.tempoFileId) ? ' Calculated in code.' : ' Code can override tempo.'}
-          {' '}Up to 10 minutes. Stereo buffer alone uses {(seconds * sampleRate * 8 / 1e6).toFixed(1)} MB.
+          {' '}Up to 10 minutes. Audio buffer alone uses {(seconds * rate * channels * 4 / 1e6).toFixed(1)} MB.
         </small>}
+        {liveRequirements(song).map(note=><p key={note}>{note}</p>)}
+        <details className="render-settings">
+          <summary>Output settings</summary>
+          <label className="dialog-line">Sample rate
+            <select value={rate} disabled={busy} onChange={e=>setRate(Number(e.target.value))}>
+              {[44100,48000,...(format==='wav'?[96000]:[])].map(r=><option key={r} value={r}>{r/1000} kHz</option>)}
+            </select>
+          </label>
+          {format==='wav' && <label className="dialog-line">Channels
+            <select value={channels} disabled={busy} onChange={e=>setChannels(Number(e.target.value))}>
+              <option value="1">Mono</option><option value="2">Stereo</option>
+              {strudel && [4,6,8].map(n=><option key={n} value={n}>{n} · {n/2} stereo pairs</option>)}
+            </select>
+          </label>}
+          {channels>2 && <small>Strudel orbit 0 uses channels 1–2, orbit 1 uses 3–4 and further orbits wrap. Local Phase patches use the first pair.</small>}
+          {strudel && <label className="dialog-line">Voices per track
+            <input type="number" disabled={busy} required min="1" max="512" value={polyphony} onChange={e=>setPolyphony(e.target.value)}/>
+          </label>}
+          <label className="dialog-line">Normalize peak to −1 dB
+            <input type="checkbox" disabled={busy} checked={normalize} onChange={e=>setNormalize(e.target.checked)}/>
+          </label>
+          {!normalize && <small>Levels above full scale will clip. Lower the track levels if needed.</small>}
+        </details>
         {usesPacks(song) && <DependencyReport song={song}/>}
         {song.profile === 'strudel' ? <SetWarning song={song}/> : !!song.patterns.length && <p>Runs {live ? 'all project' : 'placed pattern'} code with current mix levels. Only export code you trust.</p>}
         {error && <p className="failure">{error}</p>}
@@ -631,6 +672,7 @@ function Composition({ song, project, selection, close, dialog, readAsset, setDi
         <select value={pass} onChange={e => setPass(+e.target.value)}>
           {passes.map(p => <option key={p} value={p}>Pass {p + 1}</option>)}
         </select></label>}
+      {liveRequirements(song).map(note=><p key={note}>{note}</p>)}
       <p>One traversal repeats as Strudel. Chance outcomes are fixed. Track levels, effects, automation and
         patch settings stay in the project.</p>
       {!report && !error && <p role="status">Checking timing and notes…</p>}
@@ -677,11 +719,15 @@ function Composition({ song, project, selection, close, dialog, readAsset, setDi
   )
 }
 
-export function ExportMenu({ project, song, active, sound, setDialog, readAsset, notify }) {
+export function ExportMenu({ playing, print, togglePrint, project, song, active, sound, setDialog, readAsset, notify }) {
   return (
     <>
       <button onClick={() => setDialog({ kind: 'audio' })}>
         <Music2 /> Export audio <small>WAV / MP3</small>
+      </button>
+      <button disabled={!playing || (print && !print.finish)} onClick={togglePrint}
+        title="Record stereo audio before monitor volume for up to three minutes. Stop saves the WAV.">
+        <AudioLines/> {print ? 'Save live WAV' : 'Record live mix'} <small>{playing ? 'WAV · 3 min' : 'Play first'}</small>
       </button>
       <hr />
       <button onClick={() => setDialog({ kind: 'composition' })}>

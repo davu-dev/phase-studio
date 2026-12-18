@@ -1,3 +1,4 @@
+import { voices } from '../strudel/instruments.js'
 import { localSelectors } from '../strudel/profile.js'
 import { modeledKit } from '../synthDrums.js'
 import { decodeWav, verifyWav } from '../platform/media.js'
@@ -96,7 +97,8 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
             // rate and frame coordinates even when the pack uses host decode.
             if (!assets.has(hit.assetId)) buffers.set(hit.assetId, samples.buffers.get(hit.assetId))
           } else if (value.bank ? !modeledKit(value.bank, soundKey(selector)) :
-            !supportsSound(selector, song.patches, song.instruments)) {
+            !(song.profile === 'strudel' && voices.has(soundKey(selector))) &&
+              !supportsSound(selector, song.patches, song.instruments)) {
             throw Error('Sample is missing. Check the bank, name and pack in Samples → Packs.')
           }
         }

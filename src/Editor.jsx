@@ -10,6 +10,7 @@ import { openSearchPanel, search } from '@codemirror/search'
 import { setDiagnostics } from '@codemirror/lint'
 import { tags } from '@lezer/highlight'
 import { builtInSounds } from './synth.js'
+import { bindWidgets, liveWidgets, mappedToken } from './strudel/Widgets.jsx'
 import './editor.css'
 
 const highlights = HighlightStyle.define([
@@ -90,8 +91,31 @@ const patterns = {
   cat: 'alternate cycles',
   seq: 'sequence',
   choose: 'random choice',
+  orbit: 'effects bus · zero-based',
+  fm: 'FM depth',
+  fmh: 'FM harmonic ratio',
+  crush: 'bit depth',
+  phaser: 'phaser rate',
+  csound: 'Csound instrument · Strudel Live',
+  csoundm: 'Csound instrument with MIDI p-fields',
+  midi: 'selected output · Connections',
+  midichan: 'MIDI channel 1–16',
+  osc: 'local OSC bridge · Connections',
+  superdirt: 'local SuperDirt bridge',
+  serial: 'baud rate · Connections',
+  mqtt: 'selected broker · Connections',
+  beat: 'active beats, step count',
+  ...Object.fromEntries(['punchcard','pianoroll','scope','spectrum','pitchwheel','spiral','wordfall','print']
+    .flatMap(name=>[[name,'Visualizer · Strudel Live'],['_'+name,'inline · Strudel Live']])),
 }
 const globals = {
+  initHydra: 'start a WebGL visual · Strudel Live',
+  H: 'modulate Hydra with a pattern',
+  loadCsound: 'inline orchestra text',
+  midin: 'controller input · Connections',
+  midikeys: 'note input · Connections',
+  websocket: 'JSON input · Connections',
+  gamepad: 'controller index · Connections',
   samples: 'register sample map',
   setcpm: 'cycles per minute',
   setcps: 'cycles per second',
@@ -99,6 +123,8 @@ const globals = {
   run: 'number of steps',
   irand: 'random integer',
   mini: 'mini notation',
+  slider: 'value, min, max, step · Strudel Live',
+  keyDown: 'held key or chord · Strudel Live',
 }
 const noArgs = new Set(['rev', 'palindrome', 'voicing'])
 function functions(entries) {
@@ -115,7 +141,7 @@ const methods = functions(patterns)
 const topLevel = [
   ...methods,
   ...functions(globals),
-  ...['sine', 'saw', 'tri', 'square', 'rand', 'perlin', 'silence'].map((label) => ({
+  ...['sine', 'saw', 'tri', 'square', 'rand', 'perlin', 'silence', 'mousex', 'mousey', 'mouseX', 'mouseY'].map((label) => ({
     label,
     type: 'constant',
   })),
@@ -179,12 +205,19 @@ function watchNotes(view, latest) {
       breaks.length = 0
       for (let i = raw.indexOf('\r\n'); i >= 0; i = raw.indexOf('\r\n', i + 2)) breaks.push(i)
     }
+    const widgets = bindWidgets(view,file,true)
     const ranges = new Map()
     for (const event of getActiveEvents()) {
       if (!Array.isArray(event.locations)) continue
       for (const location of event.locations) {
-        if ((location?.fileId ?? event.fileId) !== file.id || (location?.code ?? event.code) !== file.code) continue
+        if ((location?.fileId ?? event.fileId) !== file.id) continue
         const { start, end } = location ?? {}
+        const source = location?.code ?? event.code
+        if (source !== file.code) {
+          const mapped = mappedToken(widgets,source,start,end,view.state.doc)
+          if (mapped) ranges.set(mapped.join('-'),mapped)
+          continue
+        }
         if (
           Number.isInteger(start) &&
           Number.isInteger(end) &&
@@ -238,7 +271,7 @@ function syncDocument(view, code) {
   })
 }
 
-function documentState(latest, selection) {
+function documentState(latest, selection, widgets) {
   const bindings = {
     Enter: () => latest.current.onRun?.(),
     '.': () => latest.current.onStop?.(),
@@ -266,6 +299,9 @@ function documentState(latest, selection) {
       basicSetup,
       Prec.highest(EditorView.domEventHandlers({
         blur(event,view) {
+          // Moving from typing to an inline control must not replace the
+          // focused input with a new editor while a gesture is starting.
+          if (event.relatedTarget?.closest?.('.cm-strudel-slider, .cm-strudel-steps')) return false
           const { anchor, head } = view.state.selection.main
           latest.current.onCommit({anchor,head})
         },
@@ -288,6 +324,7 @@ function documentState(latest, selection) {
       EditorView.theme({}, { dark: true }),
       syntaxHighlighting(highlights),
       liveNotes,
+      widgets ? liveWidgets.init(()=>widgets) : liveWidgets,
       EditorView.contentAttributes.of({
         'aria-label': 'Strudel code editor',
         spellcheck: 'false',
@@ -352,7 +389,7 @@ const Editor = forwardRef(function Editor(props, ref) {
       // The committed edit now belongs to the project history. Start a
       // fresh typing session without moving the caret or viewport.
       const scroll = view.scrollSnapshot()
-      view.setState(documentState(latest, view.state.selection))
+      view.setState(documentState(latest, view.state.selection, view.state.field(liveWidgets)))
       view.dispatch({ effects: scroll })
     }
     wasDraft.current = props.drafting
@@ -388,6 +425,7 @@ const Editor = forwardRef(function Editor(props, ref) {
 
   useLayoutEffect(() => {
     if (playing && getActiveEvents) return watchNotes(editor.current, latest)
+    bindWidgets(editor.current,file,false)
   }, [file.id, playing, Boolean(getActiveEvents)])
 
   useImperativeHandle(

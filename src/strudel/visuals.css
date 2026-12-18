@@ -1,0 +1,86 @@
+.phase-editor .cm-strudel-slider {
+  display: inline-block;
+  width: 88px;
+  min-height: 20px;
+  vertical-align: middle;
+  margin: -2px 7px 0 4px;
+  accent-color: #ffcb6a;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.phase-editor .cm-strudel-slider:focus-visible {
+  outline: 2px solid #ffd074;
+  outline-offset: 1px;
+}
+.phase-editor .cm-strudel-plot {
+  display: block;
+  margin: 4px 0 10px 4px;
+  max-width: calc(100% - 24px);
+  background: #0b0d1161;
+  border-radius: 4px;
+}
+.phase-editor .cm-strudel-steps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0 8px 4px;
+}
+.phase-editor .cm-strudel-steps button {
+  min-width: 12px;
+  width: 24px;
+  height: 22px;
+  background: #2b3038;
+  border-radius: 4px;
+  border: 1px solid #41464f;
+}
+.phase-editor .cm-strudel-steps button:nth-child(4n + 1) {
+  border-color: #68717f;
+}
+.phase-editor .cm-strudel-steps button[aria-pressed='true'] {
+  background: #ffc760;
+  border-color: #ffdb96;
+}
+.phase-editor .cm-strudel-steps button:hover:not(:disabled) {
+  box-shadow: 0 0 0 2px #fff9;
+}
+.viz:has([data-hydra]) .phase-waves {
+  visibility: hidden;
+}
+.viz [data-strudel-visual] {
+  z-index: 1;
+  pointer-events: none;
+}
+.strudel-gestures {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 10px;
+}
+.strudel-gestures button {
+  height: 27px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.strudel-gestures button[aria-pressed='true'] {
+  color: #ffb069;
+  background: #ffb06919;
+}
+.strudel-gestures button svg {
+  width: 14px;
+  height: 14px;
+}
+.strudel-gestures button[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+@media (max-width: 720px) {
+  .strudel-gestures span {
+    display: none;
+  }
+  .strudel-gestures {
+    margin-right: 0;
+    gap: 0;
+  }
+  .strudel-gestures button {
+    padding: 3px 4px;
+  }
+}

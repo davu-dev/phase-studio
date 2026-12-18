@@ -1,0 +1,24 @@
+{
+  "source": "https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224/packages/superdough",
+  "upstreamSHA256": {
+    "feedbackdelay.mjs": "21112b69da62018496cc853e937b6b4b54d1c338438abfe3be56ffa85d936b1d",
+    "fft.js": "6c3e7283ca531a9cf751c8daf60de87626f19488db571dc3f500bd07d17d0d09",
+    "helpers.mjs": "f5a0d94b155d20e600414bd6938289a0a44f5adcf790c5aa77251205ce31dd04",
+    "logger.mjs": "c91904bc41ae10ff7745ab93e04f700d7e20dd32919e7be66f5ee9cde4bb3bd6",
+    "modulators.mjs": "16feee46ab164645573dd51681c54bb24018a425a39250c65b71cd8ae84cbb44",
+    "noise.mjs": "55006e6252b046cdbd2a1f17955c74c22a4ac752698fe4281aa9778f952ff29a",
+    "ola-processor.js": "8c4643612d69c09f07954dee9730bf8db67928d8b10805cfa26033780d7d0dad",
+    "reverb.mjs": "93d9c15bc17c0cc6ba7c4feb7390b8853740c5375a6852d9dc9fc1d4288c2a90",
+    "reverbGen.mjs": "391d19370ffc4e4fa59cabdca5826c615be3338af51991ad32d5d08956a50bf1",
+    "superdough.mjs": "5088e785319ca58ecb57a52e905d1dd5eef809d885b4238dd20f2854801463d6",
+    "superdoughdata.mjs": "fec2428c5d8fd7e85ea7cd881d3a152b70283d54ff92d834660c8b2747f9072c",
+    "superdoughoutput.mjs": "c2093819e1dc9ce4c46dcae3fbb74e5374d17fc694a6d2b3d4caed03a4139314",
+    "synth.mjs": "9ed2f0ef605c99cbe2c5cc86c644ba9e7f63ce68319daafe222b0eec078661f5",
+    "util.mjs": "d3a30cf3c95716bf707d912f2f16b6e616e75390587722a548cda2456399c29f",
+    "vowel.mjs": "4fec537b71bf6db5a66539ecad31eda5552f2c683a0c28453311ed4c23f5f97d",
+    "worklets.mjs": "5338db5864ce44b94c2413a153c63fc6fab7bdc807852a36384f86b6bb7b3412",
+    "zzfx.mjs": "6884382407ec15d449ec43eff24cee3aae941e242c18675c3cd1ecdf9c7cf61a",
+    "zzfx_fork.mjs": "f33a186ffa7dcf11d3ce195e96636dad7e10480eab8a8a56b5cb28cfeff11437",
+    "../soundfonts/gm.mjs": "f6f281bb7ed4fa3e8b95d988bcaad9e35f59cd7742028fdcf8bc11a90fa8e71b"
+  }
+}

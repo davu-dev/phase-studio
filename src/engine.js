@@ -1,3 +1,5 @@
+import { commitDevices, stopDevices } from './platform/devices.js'
+import { renderOptions } from './strudel/workspace.js'
 import { capturedWindows } from './arrange/played.js'
 import { checkpointAt, commitHistory } from './strudel/history.js'
 import { joinClock } from './platform/tabClock.js'
@@ -9,6 +11,9 @@ import { connect, startLanguage } from './strudel/evaluate.js'
 import { createSampleHost } from './platform/sampleSources.js'
 import { sampleLibrary } from './sampler/buffers.js'
 import { resolveVoice, soundKey } from './synthVoices.js'
+import { createAudioHost, prepareAudio } from './strudel/audio.js'
+import { voices } from './strudel/instruments.js'
+import { drumNames } from './synthDrums.js'
 import { createSynth, supportsSound } from './synth.js'
 import { regionAt, scheduleRegion } from './sampler/regions.js'
 import { mixLevel, mixTracks } from './project.js'
@@ -123,6 +128,7 @@ function checkStrudelSound(song, media, event, file) {
   const sound = event.value.s ?? event.value.sound
   if (!sound) return
   const key = soundKey(sound)
+  if (voices.has(key)) return
   if (!supportsSound(String(sound), song.patches, song.instruments) ||
       (key.startsWith('gm_') && !media.instruments.has(key) && !song.patches?.some(p=>p.slug===key)))
     throw Object.assign(Error(file.name+': Unavailable Strudel sound “'+sound+'”. Load its samples first.'),{fileId:file.id})
@@ -130,15 +136,20 @@ function checkStrudelSound(song, media, event, file) {
 
 // Shared signal path for playback and offline rendering. Track gain follows
 // each synth's effects, so muting also silences its delay and reverb tails.
-function mixer(context, destination, song, media, onWarning, levels = Object.create(null)) {
+function mixer(context, destination, song, media, onWarning, levels = Object.create(null), options = {}) {
   const { patches = [] } = song
   const files = new Map(song.patterns.map(p => [p.id, { id: p.id, name: p.name, source: patternCode(p) }]))
-  const bus = context.createDynamicsCompressor()
-  bus.threshold.value = -9
-  bus.knee.value = 6
-  bus.ratio.value = 5
-  bus.attack.value = 0.003
-  bus.release.value = 0.15
+  const strudel = song.profile === 'strudel'
+  // The legacy compressor introduces lookahead and downmixes to stereo.
+  // Use a neutral bus for Strudel so orbit channels and onsets survive.
+  const bus = strudel ? context.createGain() : context.createDynamicsCompressor()
+  if (!strudel) {
+    bus.threshold.value = -9
+    bus.knee.value = 6
+    bus.ratio.value = 5
+    bus.attack.value = 0.003
+    bus.release.value = 0.15
+  }
   bus.connect(destination)
   const tracks = new Map()
   const warned = new Set()
@@ -147,13 +158,45 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
   const assets = new Map(song.assets?.map(asset => [asset.id, asset]))
   const regions = new Map()
   const captured = new Map()
+  const patchesByName = new Set(patches.map(p => p.slug))
+  function rack(channel) {
+    // Explicit Sound Lab patches keep their own signal path. Every resolved
+    // sample, stock oscillator or kit hit uses one SuperDough effects chain.
+    const phase = createSynth(context, channel, patches, media)
+    const audio = strudel && createAudioHost(context, channel, media, options)
+    return {
+      tap: audio ? audio.tap : undefined,
+      trigger(event, onset, cps) {
+        const key = soundKey(event.value.s ?? event.value.sound)
+        if (audio && (event.sample || media.instruments.has(key) || (!patchesByName.has(key) &&
+            (!key || voices.has(key) || Object.hasOwn(drumNames, key))))) {
+          return audio.trigger(event, onset, cps)
+        }
+        return phase.trigger(event.value, onset, event.duration, cps, undefined,
+          event.gateLimit, event.elapsed, event.sample, event.samplePlan)
+      },
+      stop(when) {
+        phase.stop(when)
+        if (audio) audio.stop(when)
+      },
+    }
+  }
   for (const track of channels) {
     const channel = context.createGain()
     channel.gain.value = levels[track.id] ?? mixLevel(track, channels) ?? 1
     channel.connect(bus)
-    tracks.set(track.id, { channel, synth: createSynth(context, channel, patches, media) })
+    tracks.set(track.id, { channel, synth: rack(channel) })
   }
   return {
+    track(id) { return tracks.get(id)?.channel },
+    tap(id) {
+      for (const group of [tracks, captured]) {
+        for (const { synth } of group.values()) {
+          const tap = synth.tap?.(id)
+          if (tap) return tap
+        }
+      }
+    },
     mix(levels) {
       for (const [id, { channel }] of tracks) {
         if (Object.hasOwn(levels, id) && Number.isFinite(levels[id])) {
@@ -173,7 +216,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
           if (!captured.has(event.clipId)) {
             const gain = context.createGain()
             gain.connect(channel)
-            captured.set(event.clipId,{gain,synth:createSynth(context,gain,patches,media)})
+            captured.set(event.clipId,{gain,synth:rack(gain)})
           }
           const replay = captured.get(event.clipId)
           if (event.volume != null) {
@@ -212,7 +255,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
         }
         const sound = event.value.s ?? event.value.sound
         checkStrudelSound(song, media, event, file)
-        if (!event.sample && onWarning && sound && !warned.has(sound) && !supportsSound(String(sound), patches, song.instruments)) {
+        if (!strudel && !event.sample && onWarning && sound && !warned.has(sound) && !supportsSound(String(sound), patches, song.instruments)) {
           warned.add(sound)
           const message = `${file.name}: Sound “${sound}” is missing. Using a fallback voice.`
           onWarning(Object.assign(new Error(message), { fileId: file.id }))
@@ -227,8 +270,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
             event.duration = event.samplePlan.length || event.samplePlan.remaining
             event.durationTicks = ticksAt(event.duration, bpm)
           }
-          const triggered = synth.trigger(event.value, onset, event.duration, event.cps ?? cps, undefined,
-            event.gateLimit, event.elapsed, event.sample, event.samplePlan)
+          const triggered = synth.trigger(event, onset, event.cps ?? cps)
           if (triggered && trace) {
             event.played = true
             trace.queue(event, onset, event.pass)
@@ -249,7 +291,16 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
   }
 }
 
-let context, monitor, analyser
+let context, monitor, analyser, mixBus, print
+export async function recordMix() {
+  if (!current || !mixBus || print) throw Error('Start playback before recording a live mix.')
+  const source = mixBus
+  const { startPrint } = await import('./strudel/print.js')
+  const take = await startPrint(source,()=>current && source===mixBus && !print)
+  print = take
+  take.result = take.result.finally(()=>{if(print===take) print=undefined})
+  return take
+}
 let volume = 0.8
 let current = null
 let pending = null
@@ -317,6 +368,7 @@ function advanceTrace() {
 }
 
 export function beginPerformance() {
+  if (current?.csound) throw Error('Use Export → Record live mix for Csound.')
   advanceTrace()
   stoppedTake = undefined
   // A queued handoff was scheduled before capture rules applied. Its
@@ -399,14 +451,17 @@ function enableAudio(signal) {
     analyser.connect(context.destination)
   }
   if (!monitor) {
+    mixBus = context.createGain()
     monitor = context.createGain()
+    mixBus.connect(monitor)
     monitor.gain.value = volume
     monitor.connect(analyser)
   }
   return startTransport(context, signal)
 }
 
-export function getAnalyser() {
+export function getAnalyser(id) {
+  if (id != null) return displaySession()?.graph.tap(id)
   return analyser ?? null
 }
 function elapsed(session) {
@@ -485,6 +540,22 @@ export function getActiveEvents() {
   return session.events.filter(e => !e.silent && e.volume == null && e.start <= now && e.start + activeDuration(e) > now)
 }
 
+export function getInteractive() {
+  const s = current && displaySession()
+  return s?.plan.dynamic && s.interactive ? {spec:s.interactive, events:s.events, inputs:s.inputs} : null
+}
+
+export function getHydra() {
+  return current && displaySession()?.hydra
+}
+
+export function getHydraValues() {
+  const s = current && displaySession()
+  if (!s?.hydra) return []
+  const now = elapsed(s)
+  return s.events.findLast(e=>e.start<=now && e.hydraValues)?.hydraValues ?? []
+}
+
 export function setLiveControls(values) {
   if (!current?.plan.dynamic) throw Error('Start Strudel Live first.')
   for (const [key,value] of Object.entries(values)) {
@@ -561,6 +632,8 @@ export async function previewRegion(buffer, region, control) {
 }
 
 export function stop() {
+  print?.finish()
+  stopDevices()
   audition?.abort()
   if (recording) stoppedTake = finishPerformance()
   else advanceTrace()
@@ -588,6 +661,12 @@ function commitHooks(session, events) {
   commitHistory(session,events)
   const { program, origin, control, until } = session
   const now = context.currentTime
+  commitDevices(session, events, now)
+  if (session.csound) for (const e of events) {
+    if (e.csound && !e.elapsed && !e.carried && e.start+origin >= now-.06 &&
+        e.seconds >= (session.options.checkpoint?.committed ?? 0)-1e-9)
+      session.csound.send(e,e.start+origin-now,session.options.onWarning)
+  }
   const ids = []
   const run = session.hooks ??= { generation:program.generation, signal:control.signal }
   run.send = e => {
@@ -776,10 +855,20 @@ async function start(song, options, levels) {
     const samples = (options.sampleHost ?? createSampleHost()).begin(song, { ...options, signal: control.signal })
     const program = openProgram(control.signal, samples, song.profile)
     const compiling = performance.now()
-    const [, metadata] = await Promise.all([enableAudio(control.signal), program.compile(song)])
+    const [, metadata] = await Promise.all([
+      enableAudio(control.signal), program.compile(song),
+      song.profile === 'strudel' && prepareAudio(context),
+    ])
     const compileMs = performance.now() - compiling
     control.signal.throwIfAborted()
     const dynamic = song.profile === 'strudel' && song.mode === 'live'
+    let csound
+    if (metadata.csound) {
+      if (recording) throw Error('Use Export → Record live mix for Csound.')
+      if (!dynamic) throw Error('Use Strudel Live to play Csound.')
+      const { openCsound } = await import('./strudel/csoundHost.js')
+      csound = await openCsound(context,metadata.csound,control.signal)
+    }
     const { bpm } = metadata
     const sampleMap = samples.mapSignature()
     checkSession(song, bpm, sampleMap)
@@ -856,6 +945,9 @@ async function start(song, options, levels) {
       checkpoint = { ...checkpoint, history:{ ...history, events:history.events.filter(canReplay) } }
     }
     const inputs = {...(previous?.inputs ?? options.checkpoint?.inputs)}
+    // Slider edits are written back to the source. A fresh evaluation must
+    // take typed defaults from that source, not stale controls from the last run.
+    if (previous) for (const key of Object.keys(inputs)) if (/^ui(Slider|Beat|Key)_/.test(key)) delete inputs[key]
     async function prepareClock() {
       let replacement, time, rate=bpm
       if (previous?.plan.dynamic) {
@@ -930,7 +1022,8 @@ async function start(song, options, levels) {
     const trace = performanceTrace([...(song.patches ?? []), ...media.instruments.values()])
     const channels = mixTracks(song)
     for (const track of channels) levels[track.id] ??= mixLevel(track, channels)
-    graph = mixer(context, monitor, song, media, onWarning, levels)
+    graph = mixer(context, mixBus, song, media, onWarning, levels)
+    if (csound) csound.connect(graph, song.patterns.find(p=>p.id === metadata.csound.fileId).homeTrackId)
     if (time != null && time < context.currentTime + 0.015)
       throw Error('Update took too long. The previous performance is still playing. Retry Update.')
     if (dynamic && previous && (previous !== current || previous.plan.dynamic && previous.origin + previous.until !== time))
@@ -971,6 +1064,7 @@ async function start(song, options, levels) {
     const session = {
       control, detach, program, graph, media, origin, plan, until, step, events, prepared, hasPacks, sampleMap,
       song, options, levels, trace, tracks, inputs, inputHistory:[],sync, routes, history,
+      csound, interactive:metadata.interactive, hydra:metadata.hydra,
     }
     transitions.push(session)
     current = session
@@ -997,11 +1091,10 @@ async function start(song, options, levels) {
   }
 }
 
-function encode(buffer, format, signal, progress) {
+function encode(buffer, format, normalize, signal, progress) {
   signal.throwIfAborted()
   const rate = buffer.sampleRate
-  const left = buffer.getChannelData(0).slice()
-  const right = buffer.getChannelData(1).slice()
+  const data = Array.from({ length:buffer.numberOfChannels }, (_,i)=>buffer.getChannelData(i).slice())
   const worker = new Worker(new URL('./engine-encoder.js', import.meta.url), { type: 'module' })
   let abort
   return new Promise((resolve, reject) => {
@@ -1013,7 +1106,7 @@ function encode(buffer, format, signal, progress) {
       else progress(data.progress)
     }
     worker.onerror = (e) => reject(new Error(e.message || 'Could not load the audio encoder.'))
-    worker.postMessage({ left, right, rate, format }, [left.buffer, right.buffer])
+    worker.postMessage({ data, rate, format, normalize }, data.map(samples=>samples.buffer))
   }).finally(() => {
     signal.removeEventListener('abort', abort)
     worker.terminate()
@@ -1055,7 +1148,7 @@ async function bounce(context, program, graph, media, plan, signal, progress) {
 
 export async function renderSong(song, {
   range,
-  format = 'wav',
+  format = 'wav', rate = sampleRate, channels = 2, polyphony = 128, normalize = true,
   readAsset,
   sampleHost = createSampleHost(),
   onProgress,
@@ -1070,26 +1163,31 @@ export async function renderSong(song, {
   try {
     onProgress?.(0)
     const metadata = await program.compile(song)
+    if (metadata.csound) throw Error('Csound requires live playback. Record the live output to include it.')
     const plan = song.profile === 'strudel' && song.mode === 'live'
       ? await planRange(program,song,metadata.bpm,range) : renderPlan(song, metadata.bpm, range)
-    const { frames, seconds } = plan
-    onPlan?.({ ...metadata, frames, seconds, ...(plan.dynamic && {tempoHistory:plan.tempoHistory}) })
+    const { seconds } = plan
+    const options = renderOptions({rate, channels, polyphony, format}, seconds)
+    const { frames } = options
+    onPlan?.({ ...metadata, frames, seconds, rate, channels, ...(plan.dynamic && {tempoHistory:plan.tempoHistory}) })
     signal.throwIfAborted()
-    const offline = new OfflineAudioContext(2, frames, sampleRate)
+    const offline = new OfflineAudioContext(channels, frames, rate)
+    if (song.profile === 'strudel') await prepareAudio(offline)
+    signal.throwIfAborted()
     // Fade the last few samples to avoid clicks without adding a tail.
     const output = offline.createGain()
     output.gain.setValueAtTime(1, Math.max(0, seconds - 0.005))
     output.gain.linearRampToValueAtTime(0, seconds)
     output.connect(offline.destination)
     const media = sampleLibrary(offline, song, { readAsset, signal, onWarning, samples })
-    const graph = mixer(offline, output, song, media, onWarning)
+    const graph = mixer(offline, output, song, media, onWarning, undefined, options)
     buffer = await bounce(offline, program, graph, media, plan, signal, p => onProgress?.(0.05 + 0.6 * p))
   } finally {
     program.close()
   }
   signal.throwIfAborted()
   onProgress?.(0.65)
-  const blob = await encode(buffer, format, signal, (p) => onProgress?.(0.65 + 0.35 * p))
+  const blob = await encode(buffer, format, normalize, signal, (p) => onProgress?.(0.65 + 0.35 * p))
   signal.throwIfAborted()
   samples.commit()
   onProgress?.(1)

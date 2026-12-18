@@ -1,7 +1,7 @@
 import Dependencies from './Dependencies.jsx'
 import { lockedRegistry } from '../strudel/sampleMaps'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { FolderOpen, Globe, Play, Search, Square, Trash2 } from 'lucide-react'
+import { FolderOpen, Globe, Piano, Play, Search, Square, Trash2 } from 'lucide-react'
 import { createSampleHost, sampleFolder, sampleURL, speechRequest, previewPack } from '../platform/sampleSources'
 import { modeledKit } from '../synthDrums'
 import { supportsSound } from '../synthVoices'
@@ -54,6 +54,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   const [origins, review] = useState(host.origins)
   const pending = useRef()
   const input = useRef()
+  const fontInput = useRef()
   const reconnect = useRef()
   const [connected, setConnected] = useState('')
   const locked = useMemo(()=>[...lockedRegistry(song).values()],[song.sampleLocks])
@@ -89,20 +90,39 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
     }
   }
   function load(changes, handles) {
-    run('Loading sample maps', async signal => {
-      if (changes && song.sampleLocks && (changes.defaults===false || changes.sources?.length < packs.sources.length ||
-          changes.folders && packs.folders.some(f=>!changes.folders.includes(f))))
-        throw Error('Remove pins before removing a source or replacing a folder.')
-      const next = {...packs, ...changes}
-      for (const spec of next.sources) sampleURL(spec)
-      const stage = host.begin({...song, samplePacks:next},{signal, readAsset})
-      await stage.setup()
+    run('Loading sample maps', signal => applyPack(changes, handles, signal))
+  }
+  async function applyPack(changes, handles, signal) {
+    if (changes && song.sampleLocks && (changes.defaults===false || changes.sources?.length < packs.sources.length ||
+        changes.folders && packs.folders.some(f=>!changes.folders.includes(f))))
+      throw Error('Remove pins before removing a source or replacing a folder.')
+    const next = {...packs, ...changes}
+    for (const spec of next.sources) sampleURL(spec)
+    const stage = host.begin({...song, samplePacks:next},{signal, readAsset})
+    await stage.setup()
+    signal.throwIfAborted()
+    if (changes) update(undefined,[{type:'samplePacks',targetId:song.id,payload:next}])
+    if (handles) host.remember(handles)
+    stage.commit()
+    setUrl('')
+    search('')
+  }
+  function chooseFont(file) {
+    const previous = reconnect.current
+    run('Reading WebAudioFont', async signal => {
+      const { importSoundfont } = await import('../strudel/soundfonts.js')
+      const preset = await importSoundfont(file, previous?.id)
       signal.throwIfAborted()
-      if (changes) update(undefined,[{type:'samplePacks',targetId:song.id,payload:next}])
-      if (handles) host.remember(handles)
-      stage.commit()
-      setUrl('')
-      search('')
+      const { folder, handles } = preset
+      if (previous) {
+        await host.reconnectFolder(song, previous.id, preset, signal)
+        setConnected(previous.name+' reconnected')
+        return
+      }
+      if (packs.folders.some(f => f.name === folder.name))
+        throw Error(folder.name + ' is already in this project. Reconnect or remove it first.')
+      await applyPack({ folders:[...packs.folders, folder] }, handles, signal)
+      setConnected('Ready · note("c4 e4 g4").s("' + folder.name + '")')
     })
   }
   function choose(files) {
@@ -119,7 +139,8 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   }
   function pick(folder) {
     reconnect.current = folder
-    input.current.click()
+    if (folder?.map._soundfont) fontInput.current.click()
+    else input.current.click()
   }
   return <div className="packs">
     <label className="dialog-line">
@@ -145,16 +166,25 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
         if (e.target.files.length) choose([...e.target.files])
         e.target.value = ''
       }} />
+      <input type="file" hidden ref={fontInput} accept=".js,.json" aria-label="WebAudioFont preset" onChange={e=>{
+        if (e.target.files.length) chooseFont(e.target.files[0])
+        e.target.value = ''
+      }} />
       <button disabled={!!busy} className="secondary" onClick={()=>pick()}><FolderOpen />Add folder</button>
+      <button disabled={!!busy} className="secondary" onClick={()=>{
+        reconnect.current = undefined
+        fontInput.current.click()
+      }}><Piano />Import WebAudioFont</button>
       <button disabled={!!busy} className="secondary" onClick={()=>load()}>Reload maps</button>
     </div>
+    <small>WebAudioFont accepts local GM presets (.js or .json) up to 16 MiB. Phase reads sample data only.</small>
     <small>Pin selected audio to keep it offline. Remote hosts must allow CORS. Reconnect a folder after reopening to load its unpinned sounds.</small>
     {packs.sources.map(source => <div className="dialog-line" key={source}>
       <span>{source}</span>
       <IconButton title={'Remove '+source} disabled={!!busy} onClick={()=>load({sources:packs.sources.filter(s=>s!==source)})}><Trash2/></IconButton>
     </div>)}
     {packs.folders.map(folder => <div className="dialog-line" key={folder.id}>
-      <span>{folder.name} · folder</span>
+      <span>{folder.name} · {folder.map._soundfont ? 'SoundFont' : 'folder'}</span>
       <button className="secondary" disabled={!!busy} onClick={()=>pick(folder)}>Reconnect</button>
       <IconButton title={'Remove '+folder.name} disabled={!!busy} onClick={()=>load({folders:packs.folders.filter(s=>s!==folder)})}><Trash2/></IconButton>
     </div>)}

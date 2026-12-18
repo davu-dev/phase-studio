@@ -1,0 +1,134 @@
+.pattern-shelf .switcher,
+.pattern-shelf footer,
+.shelf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pattern-shelf .switcher {
+  width: fit-content;
+  height: auto;
+  gap: 3px;
+}
+.shelf-body {
+  margin: 18px 0;
+  display: grid;
+  gap: 18px;
+}
+.shelf-body.browse {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr);
+}
+.shelf-body section {
+  min-width: 0;
+}
+.shelf-body h3 {
+  margin: 6px 0 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pattern-shelf pre {
+  font: 13px/1.75 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 16px;
+  color: #d7dbe1;
+  background: #111215;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-height: 160px;
+  max-height: 36vh;
+  overflow: auto;
+  user-select: text;
+}
+.shelf-list {
+  margin-top: 10px;
+  max-height: 39vh;
+  overflow: auto;
+}
+.shelf-list button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  padding: 10px;
+  margin: 3px 0;
+}
+.shelf-list button[aria-pressed='true'] {
+  background: #ffca6110;
+  color: var(--gold);
+}
+.shelf-list strong {
+  font-weight: 560;
+}
+.shelf-list small {
+  margin-top: 3px;
+}
+.shelf-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.shelf-actions {
+  margin-top: 12px;
+}
+.shelf-actions input[readonly] {
+  flex: 1;
+  min-width: 100px;
+}
+.pattern-shelf footer a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--gold);
+  margin: 0;
+}
+.pattern-shelf [role='status'] {
+  color: #6bd5bf;
+}
+@media (max-width: 660px) {
+  .shelf-body.browse {
+    grid-template-columns: 100%;
+    gap: 6px;
+  }
+  .shelf-list {
+    max-height: 18vh;
+  }
+  .shelf-body pre {
+    max-height: 26vh;
+    min-height: 90px;
+  }
+  .pattern-shelf footer a {
+    width: 100%;
+    margin-bottom: 6px;
+  }
+}
+.render-settings {
+  margin: 12px 0;
+}
+.render-settings summary {
+  cursor: pointer;
+  color: var(--gold);
+  font-weight: 520;
+  padding: 5px 0;
+}
+
+.status .print-active {
+  color: #ff888d;
+  font-size: 12px;
+}
+.pattern-shelf .shelf-body input[type='search'] {
+  font-size: 13px;
+}
+
+.pattern-shelf details {
+  margin: 12px 0;
+}
+.pattern-shelf details pre {
+  max-height: 14vh;
+  min-height: 0;
+}
+.pattern-shelf select {
+  max-width: 60%;
+}

@@ -62,7 +62,14 @@ export function serve(port, { createClock, compileSources, compilePatterns, expo
         await samples.finish()
         if (program.language && data.song.mode === 'live')
           clock = createClock(program.language, data.song, samples, data.run)
-        port.postMessage({ result: { bpm: program.bpm, tempoFileId: program.tempoFileId, ...(program.language && { layers:program.language.layers }) } })
+        const language = program.language
+        port.postMessage({ result: {
+          bpm: program.bpm, tempoFileId: program.tempoFileId,
+          ...(language && { layers:language.layers }),
+          ...(clock && language?.interactive && { interactive:language.interactive }),
+          ...(language?.csound && {csound:language.csound}),
+          ...(clock && language?.hydra && { hydra:language.hydra }),
+        } })
       } else if (data.timing) {
         port.postMessage({ result: clock.query(data.timing) })
       } else if (data.arc) {

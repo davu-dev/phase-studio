@@ -49,12 +49,13 @@ export function planSample(event, registry, clock = {}) {
   if (!(seconds > 0 && Number.isFinite(seconds) && rate > 0 && Number.isFinite(rate))) throw Error('Invalid sample playback rate.')
   const begin = control(e.begin, 0), end = control(e.end, 1)
   if (begin < 0) throw Error('Invalid sample start. Use a non-negative position.')
-  const loop = e.loop == null ? p.mode === 'sustain' : !!e.loop
+  const font = p.soundfont
+  const loop = e.loop == null ? p.mode === 'sustain' || !!font?.end : !!e.loop
   let loopStart = 0, loopEnd = 0
   if (loop) {
     const { from, to, fade } = editedLoop(p, frames, speed < 0)
-    loopStart = control(e.loopBegin, (from + fade) / frames) * seconds
-    loopEnd = control(e.loopEnd, to / frames) * seconds
+    loopStart = control(e.loopBegin, font?.end ? font.start / seconds : (from + fade) / frames) * seconds
+    loopEnd = control(e.loopEnd, font?.end ? font.end / seconds : to / frames) * seconds
     // Native Web Audio falls back to the whole buffer for invalid loop points.
     if (!(loopStart >= 0 && loopStart < seconds && loopEnd > loopStart)) {
       loopStart = 0
@@ -68,7 +69,7 @@ export function planSample(event, registry, clock = {}) {
   if (loop && offset >= loopEnd) offset = loopStart + (offset - loopEnd) % (loopEnd - loopStart)
   if (offset >= seconds) return
   const duration = clock.duration ?? event.duration ?? Infinity
-  const natural = !clock.gated && !loop && e.clip == null && e.loop == null && e.release == null
+  const natural = !font && !clock.gated && !loop && e.clip == null && e.loop == null && e.release == null
   const gate = natural ? (end - begin) * seconds / rate : (event.sampleGate ?? duration + elapsed)
   if (!(gate > 0)) return
   const adsr = sampleEnvelope(e, clock.adsr ?? p.adsr)

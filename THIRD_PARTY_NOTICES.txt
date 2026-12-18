@@ -1352,3 +1352,90 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+Pinned SuperDough audio and General MIDI selector names
+=====================================================
+
+Strudel contributors, copyright 2022 and 2025, AGPL-3.0-or-later.
+https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224/packages/superdough
+https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224/packages/soundfonts/gm.mjs
+
+Phase adaptations, 2026-12-17. The application schedules synthesis and
+effects on its existing transport. Each track has its own audio controller,
+voice budget, analyser taps, summed orbits and mixer destination. The node
+pool and context singleton have been replaced. Room filtering and ducking
+are scheduled without a second audio clock. Worklets include their FFT,
+overlap-add and distortion helpers. Executable ByteBeat, user worklet
+loading, sample downloads and external wavetable registration are omitted.
+GM names were extracted by program number. No SoundFont samples are included.
+The source hashes are listed in src/strudel/dsp/manifest.json.
+
+Adapted reverb impulse generation, copyright 2014 Alan deLespinasse.
+Apache License, Version 2.0. See https://www.apache.org/licenses/LICENSE-2.0
+WebDirt processors and vowel formants, GNU GPL v3.0.
+https://github.com/dktr0/WebDirt/blob/main/LICENSE
+Phaze overlap-add and phase vocoder, public domain.
+https://github.com/olvb/phaze/blob/master/LICENSE
+
+MIT License
+ZzFX, copyright (c) 2019 Frank Force
+https://github.com/KilledByAPixel/ZzFX/blob/master/LICENSE
+FFT.js, copyright (c) 2017 Fedor Indutny
+https://github.com/indutny/fft.js/
+Ladder filter, copyright (c) 2023 The BouteillacBear
+https://github.com/TheBouteillacBear/webaudioworklet-wasm/blob/main/LICENSE
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Csound, Hydra and device connections
+===================================
+
+Csound preset orchestra and binding conventions, Strudel contributors,
+AGPL-3.0-or-later. The preset text in src/strudel/presets.orc retains
+the pinned instruments. Phase schedules and routes their output separately.
+https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224/packages/csound
+
+@csound/browser 6.18.7, Csound contributors, LGPL-2.1.
+The unmodified WebAssembly runtime is loaded on demand. Rebuild with
+a replacement module by changing the dependency and running npm run build.
+https://github.com/csound/csound/tree/6.18.7/wasm/browser
+https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+hydra-synth 1.4.0, Olivia Jack and contributors.
+GNU Affero General Public License version 3. See LICENSE.
+https://github.com/ojack/hydra-synth
+
+Eclipse Paho MQTT JavaScript 1.1.0, copyright (c) 2013 IBM Corp.
+Contributors include Andrew Banks. Distributed under the Eclipse
+Distribution License v1.0 and Eclipse Public License v1.0.
+https://github.com/eclipse/paho.mqtt.javascript
+
+Eclipse Distribution License - v 1.0
+
+Copyright (c) 2007, Eclipse Foundation, Inc. and its licensors.
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+    Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+    Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+    Neither the name of the Eclipse Foundation, Inc. nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

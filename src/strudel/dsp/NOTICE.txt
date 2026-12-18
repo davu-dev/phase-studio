@@ -1,0 +1,49 @@
+Pinned SuperDough audio and General MIDI selector names
+=====================================================
+
+Strudel contributors, copyright 2022 and 2025, AGPL-3.0-or-later.
+https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224/packages/superdough
+https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224/packages/soundfonts/gm.mjs
+
+Phase adaptations, 2026-12-17. The application schedules synthesis and
+effects on its existing transport. Each track has its own audio controller,
+voice budget, analyser taps, summed orbits and mixer destination. The node
+pool and context singleton have been replaced. Room filtering and ducking
+are scheduled without a second audio clock. Worklets include their FFT,
+overlap-add and distortion helpers. Executable ByteBeat, user worklet
+loading, sample downloads and external wavetable registration are omitted.
+GM names were extracted by program number. No SoundFont samples are included.
+The source hashes are listed in src/strudel/dsp/manifest.json.
+
+Adapted reverb impulse generation, copyright 2014 Alan deLespinasse.
+Apache License, Version 2.0. See https://www.apache.org/licenses/LICENSE-2.0
+WebDirt processors and vowel formants, GNU GPL v3.0.
+https://github.com/dktr0/WebDirt/blob/main/LICENSE
+Phaze overlap-add and phase vocoder, public domain.
+https://github.com/olvb/phaze/blob/master/LICENSE
+
+MIT License
+ZzFX, copyright (c) 2019 Frank Force
+https://github.com/KilledByAPixel/ZzFX/blob/master/LICENSE
+FFT.js, copyright (c) 2017 Fedor Indutny
+https://github.com/indutny/fft.js/
+Ladder filter, copyright (c) 2023 The BouteillacBear
+https://github.com/TheBouteillacBear/webaudioworklet-wasm/blob/main/LICENSE
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

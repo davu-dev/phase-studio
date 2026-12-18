@@ -24,6 +24,8 @@ import { getAnalyser, getTick, getPosition, getLiveBpm, getActiveEvents } from '
 import { secondsAt, ticksPerCycle, ticksPerBeat } from './studio/time'
 import { clamp, mixLevel } from './project'
 import { IconButton, Range, Select } from './ui'
+import HydraSurface from './strudel/HydraSurface.jsx'
+import { VisualSurface, useControls, Gestures } from './strudel/VisualSurface.jsx'
 
 function drawWaves(ctx, w, h, time, drive) {
   const grad = ctx.createLinearGradient(0, 0, w, 0)
@@ -136,11 +138,7 @@ function Visualizer({ playing, mode }) {
       cancelAnimationFrame(frame)
     }
   }, [playing, mode])
-  return (
-    <div className="viz">
-      <canvas ref={ref} aria-label={mode + ' audio visualizer'} />
-    </div>
-  )
+  return <canvas className="phase-waves" ref={ref} aria-label={mode + ' audio visualizer'} />
 }
 function Time({ playing, bpm, arrange, position, locate, pausedSeconds }) {
   const [tick, set] = useState(position)
@@ -336,6 +334,14 @@ export default function Bottom({
   resize,
 }) {
   const [mode, setMode] = useState('Waves')
+  const run=useControls(playing)
+  const global=!!run?.spec.global.length
+  const [override, setOverride]=useState(null)
+  const visible=global && override!==run ? 'Code' : mode
+  function choose(next) {
+    setOverride(next==='Code' ? null : run)
+    if (next!=='Code') setMode(next)
+  }
   const logList = useRef()
   useEffect(() => {
     if (logList.current) logList.current.scrollTop = logList.current.scrollHeight
@@ -363,13 +369,14 @@ export default function Bottom({
           </button>
         ))}
         <div className="spacer" />
+        {run && !!Object.keys(run.defaults).length && <Gestures key={run.id} run={run} />}
         {panel === 'Visualizer' && (
           <Select
             className="wave-mode"
             title="Visualization"
-            value={mode}
-            options={['Waves', 'Scope', 'Spectrum']}
-            onChange={setMode}
+            value={visible}
+            options={global ? ['Code','Waves','Scope','Spectrum'] : ['Waves','Scope','Spectrum']}
+            onChange={choose}
           />
         )}
         {panel === 'Console' && (
@@ -395,7 +402,10 @@ export default function Bottom({
           {panel ? <ChevronDown /> : <ChevronUp />}
         </IconButton>
       </header>
-      {panel === 'Visualizer' && <Visualizer mode={mode} playing={playing} />}
+      {panel === 'Visualizer' && <div className="viz">
+        {playing && <HydraSurface/>}
+        {visible==='Code' ? <VisualSurface spec={run.spec}/> : <Visualizer mode={mode} playing={playing} />}
+      </div>}
       {panel === 'Mixer' && <Mixer files={tracks} onMix={onMix} playing={playing} />}
       {panel === 'Console' && (
         <div className="log-list" ref={logList}>

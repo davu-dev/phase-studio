@@ -1,3 +1,4 @@
+import { deviceInputs } from '../platform/devices.js'
 import { replayPrefix, seedHeld } from './history.js'
 import { cycleAt, timeAt, cpsAt } from './clock.js'
 import { ticksPerCycle, displayTick } from '../studio/time.js'
@@ -20,13 +21,23 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
     }
     if (tempoHistory.length > 65536) throw Error('More than 65,536 tempo changes. Shorten this performance.')
   }
+  // Snapshot devices for live scheduling only. Device values never become
+  // project inputs, checkpoint state, offline renders or recorded controls.
+  function liveInputs(consume) {
+    const extra = deviceInputs(consume)
+    return extra ? { ...inputs, ...extra } : inputs
+  }
   async function query(options) {
+    const values = options.live ? liveInputs(true) : inputs
     const events = []
-    const controlsChanged = pending && !reset && pending.inputs !== JSON.stringify(inputs)
+    const controlsChanged = pending && !reset && pending.inputs !== JSON.stringify(values)
     if (pending && (reset || controlsChanged)) {
       // The effective clock or control values changed. Release only callbacks
       // that never reached the scheduling frontier, then resume at its edge.
-      const ids = pending.events.slice(pending.index).filter((e) => e.hook).map((e) => [e.id, null])
+      const ids = pending.events
+        .slice(pending.index)
+        .filter((e) => e.hook)
+        .map((e) => [e.id, null])
       if (ids.length) program.dispatch({ ids })
       pending = undefined
       reset ??= { ...cursor, cps: cpsAt(cursor.seconds, tempoHistory) }
@@ -41,7 +52,7 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
       if (to <= stop + 1e-10) return events
       options.seconds = to - stop
     }
-    const result = await program.timing({ reset, ...options, synced, inputs })
+    const result = await program.timing({ reset, ...options, synced, inputs: values })
     reset = undefined
     cursor = result.cursor
     // A controls-only rewind restates the existing tempo at the cursor.
@@ -104,13 +115,20 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
       // A committed hook can change later notes, tempo and sample choices.
       // Wait for its dispatch before querying beyond that window.
       if (windowHasHook) return []
+      const values = liveInputs(false)
       const end = cursor.cycle + cycles
       const events = [],
         changes = []
       let until = cursor.seconds,
         bytes = 0
       for (let i = 0; i < 8; i++) {
-        const result = await program.timing({ seconds: 4, probe: { end, firstOnset }, live: true, synced, inputs })
+        const result = await program.timing({
+          seconds: 4,
+          probe: { end, firstOnset },
+          live: true,
+          synced,
+          inputs: values,
+        })
         bytes += JSON.stringify(result.events).length * 2
         if (events.length + result.events.length > 65536 || bytes > 32 * 1024 * 1024)
           throw Error('Sample preflight exceeds 65,536 events or 32 MiB. Shorten the range or reduce density.')
@@ -119,7 +137,7 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
         until = result.cursor.seconds
         if (result.cursor.cycle >= end || result.events.some((e) => e.hook || (firstOnset && !e.silent))) break
       }
-      pending = { events, changes, until, index: 0, change: 0, inputs: JSON.stringify(inputs) }
+      pending = { events, changes, until, index: 0, change: 0, inputs: JSON.stringify(values) }
       return normalize(events)
     },
     dynamic: true,
@@ -181,6 +199,11 @@ export async function planRange(program, song, bpm, range = renderRange(song)) {
   return { ...plan, ...renderLength(seconds), length: seconds, batches }
 }
 
+// Capture the musical result without persisting raw pointer and key history.
+function publicControls(inputs) {
+  return Object.fromEntries(Object.entries(inputs ?? {}).filter(([key]) => !/^(mouse[xy]$|uiKey_)/i.test(key)))
+}
+
 // Capture the projected audio events independently of the smaller visual
 // note trace. Only read the audible session up to the audio clock frontier.
 export function enterPerformance(take, session, now) {
@@ -194,7 +217,7 @@ export function enterPerformance(take, session, now) {
   const offset = now - origin + plan.offset
   tempoHistory.push({ seconds, cycle: cycleAt(offset, plan.tempoHistory), cps: plan.rateAt(now - origin) })
   session.firstInput = session.inputHistory.length
-  take.played.inputs.push({ seconds, values: { ...inputs } })
+  take.played.inputs.push({ seconds, values: publicControls(inputs) })
   session.nextPoint = plan.tempoHistory.findIndex((p) => p.seconds > offset)
   if (session.nextPoint < 0) session.nextPoint = plan.tempoHistory.length
   session.captured = now
@@ -214,7 +237,8 @@ export function collectPerformance(take, session, until) {
     const input = inputHistory[session.firstInput]
     const when = session.origin + input.start
     if (when >= until) break
-    played.inputs.push({ seconds: when - origin, values: input.values })
+    const values = publicControls(input.values)
+    if (Object.keys(values).length) played.inputs.push({ seconds: when - origin, values })
   }
   for (const e of session.events) {
     const when = session.origin + e.start

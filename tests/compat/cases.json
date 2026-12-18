@@ -579,7 +579,8 @@
   },
   "fixtureInputs": {
     "language.json": "language-inputs.json",
-    "clock.json": "clock.mjs"
+    "clock.json": "clock.mjs",
+    "interactions.json": "interaction-inputs.mjs"
   },
   "measured": [
     {
@@ -728,6 +729,20 @@
       "task": 18,
       "fixture": "clock.json",
       "expected": "range"
+    },
+    {
+      "id": "global:mousex",
+      "family": "E9",
+      "task": 25,
+      "fixture": "interactions.json",
+      "expected": "mouse"
+    },
+    {
+      "id": "global:slider",
+      "family": "E9",
+      "task": 25,
+      "fixture": "interactions.json",
+      "expected": "slider"
     }
   ],
   "environments": {

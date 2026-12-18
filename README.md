@@ -12,13 +12,29 @@ On iPhone and iPad, open the studio in Safari and tap **Play** or a Sound Lab ke
 
 Use the project name at the top left to create, switch, rename, duplicate or delete projects. Use **+** next to Patterns to create a file. Right-click a file or use its **…** menu for more actions. You can use a new blank project to import an existing piece without layering it over the starter.
 
+### Try the Strudel workspace
+
+Open **Projects → Strudel workspace** or use the explorer shortcut. Select **Glass steps** and choose **Open as new set**. Read the code, press **Play** and approve it to start. Move the inline gain slider and sweep the pointer horizontally to change the filter. Click **Gestures** in the visualizer to record control changes. Finish and replay them during the same run. Stop and Update clear the gesture recording.
+
+| Example | What to try |
+| --- | --- |
+| Pocket beat | Toggle the steps next to `.beat()` and watch the inline scope. |
+| Two returns | Choose **Export → Export audio → Output settings** and a four-channel WAV. Orbits 0 and 1 go to separate stereo pairs. |
+| Prism | Open the Visualizer for a WebGL patch. `H(pattern)` samples a pattern at musical onsets. |
+| Small chapel | Listen to the bundled Csound organ, then select **Export → Record live mix**. |
+| Spectrum | Play a combined set with live controls, punchcard, Hydra and Csound. |
+
+**Current file** saves a local pattern with a title and collection. **Collections** can search, duplicate, insert, import or export those patterns. Choose a saved helper as a **Prebake script** when starting a set. It opens as the first editable file and runs with the rest of the code after approval. Other sets remain independent. Collection JSON is a separate backup from the project.
+
+Use **Current file → Review link** to inspect the source and copy a Phase link. The URL fragment contains all the text in the current file, including any comments or secrets. Remove sensitive content before sharing. Other project files, media and device grants stay on your device. Opening a link shows a review without executing the code. Localhost links require a local studio at the same address.
+
 ### Choose a runtime
 
 Existing projects use **Phase**. To start a shared set, open **Import**, select **Open code as a new Strudel set**, then choose code files or a ZIP. Put helper files first. To switch a project in place, choose **Projects → Runtime**. Switching stops playback and keeps the source and arrangement. Review any local sound names that overlap the Strudel registry. In this profile, a plain selector uses a local patch or instrument before a pack. Specify a bank to select a banked sample.
 
 **Strudel** uses the [pinned language](https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224), including Mondo, xen, EDO, stepwise and Tidal with `await initTidal()`. Double quotes and backticks enter mini-notation. Single quotes are literal. Files share definitions, labels and transforms in order. Use `$:` for an anonymous layer or `lead:` for a named layer. An underscore at either end mutes a label. A name such as `Slead` solos it. Each update starts with a clean scope.
 
-Opening a set runs no code. **Play** and audio export run JavaScript in all files, including muted and unplaced files. The Strudel worker has a separate browser origin and can still use the network. Run only trusted code. Dynamic module imports support the bundled Strudel language libraries. This profile uses Phase audio and sample packs. Upstream sound engines and interactive visuals are pending. Use **Project backup** to keep the source and runtime pin.
+Opening a set runs no code. **Play** and audio export run JavaScript in all files, including muted and unplaced files. The Strudel worker has a separate browser origin and can still use the network. Run only trusted code. Dynamic module imports support the bundled Strudel language libraries. Strudel uses an adaptation of SuperDough for stock synths, drums, sample processing and effects. Sound Lab patches keep their Phase signal path. Use **Project backup** to keep the source and runtime pin.
 
 ### Mix files
 
@@ -190,15 +206,27 @@ Code and patch imports are limited to 4,000,000 bytes per batch. ZIP archives al
 | Export composition code | Verified Strudel for one traversal, or an explicit conversion of played events. |
 | Current file / All code | A single code file or a ZIP of source files. Visual patterns export their generated Strudel and count toward the code import limits. Import accepts .strudel, .js, .mjs, .txt and code ZIPs. Code alone does not carry custom sounds. |
 | Current sound | One .patch.json synthesizer preset. |
-| Export audio | A stereo 44.1 kHz WAV (16-bit PCM) or MP3 (192 kbps). Renders the chosen range with current mix levels and normalizes the peak to −1 dBFS before encoding. |
+| Export audio | The default is a stereo 44.1 kHz WAV normalized to −1 dBFS. Choose mono or stereo WAV at 44.1, 48 or 96 kHz, or stereo MP3 at 44.1 or 48 kHz. Strudel adds a starting cycle, a voice limit and 4, 6 or 8 channels for WAV. Disable normalization for matching levels across renders. |
+| Record live mix | While playing, save up to three minutes of stereo WAV before monitor volume. Stop or **Save live WAV** finishes the file. Includes Csound, effects and live changes. External device returns need separate audio recording. |
 
 A cycle is four beats. At 120 BPM, eight cycles make 16 seconds. In Live choose the number of cycles. In Arrange export the full song through the last clip or the selected range once, even while looping. Renders end at that boundary, so include extra time in your pattern for tails. The limit is ten minutes per render, subject to device memory. Outside take projects, the last code-level `setcpm` or `setcps` overrides the transport tempo. Phase uses one tempo per project. The tempo input also updates simple `setcpm(120 / 4)` declarations.
 
 ## Compatibility
 
-Phase uses Strudel's core, mini-notation, tonal and transpiler packages with a local Web Audio engine. The local synth, modeled percussion, built-in voices and Phase patches work without external samples. Some sounds and effects differ from the online REPL. Sample formats available to external packs depend on the browser decoder. MIDI routing, plug-in hosting and Vital preset files are outside this build. An unavailable sample bank gives an error. Unknown Phase instruments can use a fallback voice with a warning.
+Phase uses Strudel's core, mini-notation, tonal and transpiler packages with a local Web Audio engine. The local synth, modeled percussion, built-in voices and Phase patches work without external samples. Some sounds and effects differ from the online REPL. Sample formats available to external packs depend on the browser decoder. Plug-in hosting and Vital preset files are outside this build. An unavailable sample bank gives an error. Unknown Phase instruments can use a fallback voice with a warning.
 
 Only play or render code you trust. Strudel programs execute JavaScript inside a worker. The sample permission dialog controls the pack loader. JavaScript in a pattern can make its own network requests when you run it.
+
+### Strudel instruments and connections
+
+- **Samples → Packs → Import WebAudioFont** reads a local, data-only General MIDI preset in WebAudioFont JS or JSON format. Pin the samples for disconnected playback. Raw SF2 banks, automatic downloads, imported DSP code, custom worklets, ByteBeat, external wavetables and user impulse responses are unavailable.
+- In **Strudel Live**, use `.csound('organ')`, `.csound('triangle')`, `.csound('pad')` or `.csound('bow')`. Inline orchestra text goes in `loadCsound()`. Keep Csound in one file. Remote orchestras, arrangement playback and offline Csound rendering are unavailable. A live mix captures the stereo return, which can have extra browser latency.
+- **Projects → Connections** controls MIDI I/O, outgoing MIDI clock, a local OSC bridge, anonymous MQTT, WebSocket JSON, Web Serial, motion, gamepad and microphone level. Open the project first. Connect only for trusted code. Switching projects or hiding the tab disconnects the devices. Stop releases notes and sensors. Ports may stay selected until disconnected. Availability depends on browser permissions. The microphone supplies a level signal only.
+- Inline `_pianoroll()` uses call-site note values, while `_punchcard()` includes later transformations. Omit the leading underscore for the Visualizer. Plots use scheduled events. A literal `slider()` writes to the source and a simple `.beat("0,2",4)` list exposes step buttons. More complex expressions stay editable as code.
+- Hydra loads on demand in a separate frame. Built-in sources, transforms, local feedback, output selection, pattern modulation and `feedStrudel` are available. Camera, screen, remote media, microphone analysis, custom shaders and JavaScript drawing callbacks are disabled. The regular audio visualizers remain available without WebGL.
+- Orbits share effects within a track. Different tracks keep separate controllers for mute and solo. Offline renders use saved controls or defaults. External outputs are never sent during rendering. Use the live recording for interactive sets and the original project backup to keep editable code.
+
+This build has partial Strudel compatibility. Run `npm run test:compat` for the measured cases. `npm run test:compat:release` additionally checks for reference drift and requires every inventory item and applicable real-device result. Simulated devices only exercise the application path. The report is written to `test-results/strudel-compat.json`. For changed fixtures, independently recapture and inspect the reference before running `node scripts/strudel-compat.mjs --review`. The mouse and slider reference generator is `node tests/compat/interaction-inputs.mjs /path/to/strudel` with the pinned upstream checkout.
 
 ## Starter references
 
