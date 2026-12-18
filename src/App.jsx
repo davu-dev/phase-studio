@@ -65,6 +65,7 @@ import { addClip, newClip } from './arrange/placements'
 import { duplicateCode } from './strudel/duplicate.js'
 import Timeline from './arrange/Timeline'
 import Recorder, { RecordButton } from './record/Recorder'
+import NoteReview from './record/NoteReview'
 import { recordEdits } from './record/session'
 import Lab from './Lab'
 import { MakeInstrument } from './sampler/Sampler'
@@ -648,6 +649,12 @@ function StudioView({ initial, store }) {
     const warnings = [...new Set([reason, ...takes.flatMap(t => t.warnings)].filter(Boolean))]
     if (warnings.length) log(warnings.join(' '), 'warn')
     notify(warnings.join(' ') || (clips.length > 1 ? 'Recorded two inputs on separate tracks' : 'Take added to Arrange'))
+  }
+  function transcribe(asset, trimFrames, clip) {
+    const take = project.takes.find(t => clip ? t.id === clip.takeId : t.assetId === asset.id)
+    const start = clip?.start ?? take?.start ?? (playing ? getTick() : position)
+    if (playing || pending) halt()
+    setDialog({ kind: 'transcribe', asset, trimFrames, start, tempoMap: take?.tempoMap })
   }
   function placeRecording(asset, start, trackId) {
     if (recording || reviewTake) return notify('Finish performance capture before arranging.')
@@ -1459,6 +1466,7 @@ function StudioView({ initial, store }) {
           <div className={'code-view ' + (view === 'lab' ? 'hidden' : '')}>
             {arrange && (
               <Timeline key={project.id} song={state.documentSong} visible={view === 'timeline' && !expanded}
+                onTranscribe={transcribe}
                 recorder={<RecordButton song={state.documentSong} open={openRecorder} saved={state.status.saved}
                   busy={dialog?.kind === 'recorder'} disabled={!canRecord} />}
                 playing={playing} bpm={bpm} position={position} locate={locate}
@@ -1707,6 +1715,10 @@ function StudioView({ initial, store }) {
       dialog?.kind === 'recorder' ? <Recorder key={project.id} song={state.documentSong} tick={dialog.tick}
         initialTrack={dialog.track} readAsset={readMedia} sampleHost={sampleHost} volume={prefs.volume}
         close={() => setDialog(null)} save={saveRecording} /> :
+      dialog?.kind === 'transcribe' ? <NoteReview asset={dialog.asset} trimFrames={dialog.trimFrames}
+        bpm={bpm} tempoMap={dialog.tempoMap} voices={voices} readAsset={readMedia} volume={prefs.volume}
+        close={() => setDialog(null)}
+        save={phrase => copyLayer(dialog.asset.name, { kind: 'notes', phrase }, 'notes', dialog.start, undefined, false)} /> :
       dialog?.kind === 'make-instrument' ?
         <MakeInstrument asset={dialog.asset} trimFrames={dialog.trimFrames} voices={voices} readAsset={readMedia} close={() => setDialog(null)}
           save={instrument => {
@@ -1748,6 +1760,9 @@ function StudioView({ initial, store }) {
         actions={asset => <div className="sample-actions">
           <button className="secondary" onClick={() => setDialog({ kind: 'make-instrument', asset })}>
             <Piano />Make instrument
+          </button>
+          <button className="secondary" disabled={recording || !!reviewTake} onClick={() => transcribe(asset)}>
+            <ScanLine />Hum to notes
           </button>
           <button className="secondary" disabled={recording || !!reviewTake}
             onClick={() => placeRecording(asset, arrange ? (playing ? getTick() : position) : 0)}>

@@ -94,7 +94,7 @@ export function ClipWaveform({ clip, asset, bpm, overviews }) {
   </span>
 }
 
-export default function RegionEditor({ song, selection, select, clip, asset, assets, clips, bpm, readAsset, mediaRevision, edit, apply, notify, send }) {
+export default function RegionEditor({ song, selection, select, clip, asset, assets, clips, bpm, readAsset, mediaRevision, edit, apply, notify, send, onTranscribe }) {
   const { buffer, error } = useRecording(asset, readAsset, mediaRevision)
   const [preview, setPreview] = useState(null)
   useEffect(() => () => preview?.abort(), [preview, clip, bpm])
@@ -151,6 +151,7 @@ export default function RegionEditor({ song, selection, select, clip, asset, ass
       }}><Repeat />Loop audio</button>
       <button title="Fade between overlapping recordings on this track" disabled={!partner} onClick={blend}>Crossfade</button>
       <button onClick={() => send(audible)}><Piano />Send to Sampler</button>
+      {onTranscribe && <button onClick={() => onTranscribe(asset, audible, clip)}><AudioLines />Hum to notes</button>}
     </WaveEditor>
   </div>
 }

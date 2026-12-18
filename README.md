@@ -127,6 +127,14 @@ To assemble a performance, select a range on the ruler, then select a recorded c
 
 Phase writes one-second chunks locally during recording. A take stops at the 64 MiB WAV limit. After an interruption, reopen **Record** in the same project to **Recover** available chunks or **Save WAV** separately. An incomplete final second may be lost. Check any warning about missing audio. Wait for **Saved in this browser** before leaving and use **Export → Project backup** to keep the audio and editable project together.
 
+## Turn a hum into notes
+
+Choose **Hum to notes** on a timeline recording or in **Sample library**. Start with a single clear melody. For a longer recording, select a clip and trim it to at most 64 bars.
+
+Compare **Play original** with **Play notes**. Choose an instrument, check the highlighted uncertain sections and correct MIDI pitch, start tick and length as needed. One beat is 960 ticks. Choose **Original** timing for manual edits or snap note starts to the grid.
+
+**Insert notes** creates a piano roll and, in Arrange, a linked clip. When a take includes tempo changes, you review it on the recorded beat grid. Phase converts each note to the project tempo on insertion to keep it aligned with the recording. Cancel or undo leaves the original recording available.
+
 ## Capture a Live performance
 
 Choose **Capture** in Live to start playback and capture together, or press it during playback to start at the current position. If an update is already scheduled, capture starts when the new version sounds. This records changes without using a microphone. Use **Update** to apply pattern or synth knob edits. Only revisions that reach the audio clock enter the take. Mixer changes apply immediately. Keep the same tracks and sound list during a take. Finish capture before changing WAV instruments, pad settings, pins or sample maps.

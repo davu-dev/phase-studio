@@ -1,0 +1,43 @@
+.note-review .note-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.note-review .note-actions button { flex: 1 0 auto; }
+.note-review .dialog-line select { min-width: 0; max-width: 62%; }
+.note-review details {
+  padding-block: 10px;
+  color: var(--accent);
+  font-size: .8125rem;
+}
+.note-review summary { cursor: pointer; }
+.note-review details small { margin-top: 6px; overflow-wrap: anywhere; }
+.note-review-grid {
+  margin-block: 8px;
+  max-height: min(35dvh, 310px);
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: .8125rem;
+}
+.note-review-grid > div {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1.5fr 1.5fr auto;
+  align-items: center;
+  gap: 8px;
+  padding-block: 5px;
+}
+.note-review-grid > .note-headings {
+  position: sticky;
+  top: 0;
+  background: var(--dialog-bg);
+  color: var(--muted);
+  font-size: .75rem;
+}
+.note-headings span:last-child { width: 32px; }
+.note-review-grid label { min-width: 0; }
+.note-review-grid .note-weak, .note-review-grid .note-weak small { color: #f5c77c; }
+.note-review footer { flex-wrap: wrap; }
+@media (max-width: 500px) {
+  .note-review-grid > div { gap: 4px; }
+  .note-review-grid label input[type='number'] { padding: 8px 3px; font-size: .75rem; }
+}

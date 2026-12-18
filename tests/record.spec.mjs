@@ -180,7 +180,7 @@ test('select a device, split its channels, then cancel a monitored overdub', asy
   expect(project.takes[0].frames).toEqual(project.takes[1].frames)
 })
 
-test('a disconnected mic keeps the partial audio', async ({ page }) => {
+test('a disconnected mic keeps the partial audio and its region can become editable notes', async ({ page }) => {
   await arrange(page)
   await startTake(page)
   await page.waitForTimeout(740)
@@ -191,6 +191,13 @@ test('a disconnected mic keeps the partial audio', async ({ page }) => {
   })
   await expect(page.locator('.clip')).toHaveCount(1)
   await released(page)
+  await button(page, 'Hum to notes').click()
+  await expect(page.getByLabel('Note 1 pitch')).toHaveValue('57')
+  await button(page, 'Insert notes').click()
+  const { project } = await backup(page)
+  expect(project.takes).toHaveLength(1)
+  expect(project.patterns[0].phrase.events[0].midi).toBe(57)
+  expect(project.clips).toHaveLength(2)
 })
 
 test('studio mix records the arrangement downbeat without monitor clicks or microphone access', async ({ page }) => {

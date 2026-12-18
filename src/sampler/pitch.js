@@ -1,6 +1,6 @@
 // Compare equal-length, DC-free windows. Normalizing each correlation by
 // both energies makes a decaying hum comparable to the sustained part.
-function period(samples, rate) {
+export function period(samples, rate) {
   const count = Math.floor(samples.length / 2)
   const mean = samples.reduce((sum, v) => sum + v, 0) / samples.length
   const centered = samples.map(v => v - mean)
