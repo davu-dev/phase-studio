@@ -3,13 +3,15 @@ import { localSettings, sampleContext, sampleControls } from './sample.js'
 import { resolveVoice, soundKey, eventGain, eventSpeed } from '../synthVoices.js'
 import { checkPhrase, phraseKind, pitch, sf2VelocityMessage, wavetableMessage } from './code.js'
 
+const labControls = ['labParam','labAmount','labSeed','labMacro','labValue','labX','labY','labGlide','macro1','macro2','macro3','macro4']
+
 // Project only the musical fields. Never retain the surrounding program,
 // source spans, buffers or arbitrary effect values in the performance log.
 function musicalValue(value, patches, sample) {
   const result = {}
   for (const key of ['note', 's', 'sound', 'gain', 'velocity', 'n', 'freq', 'clip', 'duration',
     'speed', 'amp', 'postgain', 'distortvol', 'penv', 'vib', 'tremolo', 'fmi', 'dry', 'bank',
-    'wt', 'wtrate', 'wtdepth', 'wtsync', 'wtenv', 'detune']) {
+    'wt', 'wtrate', 'wtdepth', 'wtsync', 'wtenv', 'detune', ...labControls]) {
     const v = value[key]
     if (v !== undefined) result[key] = typeof v === 'number' || (typeof v === 'string' && v.length <= 128) ? v : null
   }
@@ -35,6 +37,7 @@ export function playedValue(value, patches = [], identity, context) {
   if (value.phaseEngine === 'extension' || hasExtension(value)) throw Error('Audio extensions need a project backup or audio export.')
   if (value.assetId) throw Error('Timeline audio needs the original project.')
   const v = musicalValue(value, patches, identity)
+  if (labControls.some(k=>Object.hasOwn(v,k))) throw Error('Keep Sound Lab automation in the original pattern or render it to audio.')
   const sound = v.s ?? v.sound ?? 'triangle'
   if (identity) {
     if (identity.wavetableControl || identity.wavetable && value.wt != null) throw Error(wavetableMessage)

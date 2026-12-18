@@ -1,3 +1,4 @@
+import { checkDesign } from './workshop/model.js'
 import { cycleSpectrum, shapeSpectrum } from './sound/waves.js'
 
 // Phase patch format. Keep imported controls bounded before they reach Web Audio.
@@ -132,6 +133,7 @@ export function validatePatch(data) {
   for (const [key, value] of Object.entries(initial)) {
     if (typeof value === 'number') patch[key] = number(data[key], value, ...(bounds[key] || [0, 1]))
   }
+  if ('design' in data) patch.design = structuredClone(checkDesign(data.design,validatePatch))
   return patch
 }
 

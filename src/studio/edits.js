@@ -5,7 +5,7 @@ import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkTempo, 
 
 const mixFields = ['muted', 'solo', 'volume', 'pan', 'reverbSend', 'delaySend', 'duckFrom', 'duckDepth', 'busFrom']
 const controls = [
-  ...oscillatorFields, 'filter', 'cutoff', 'resonance', 'envAmount', 'attack', 'decay', 'sustain',
+  ...oscillatorFields, 'design', 'filter', 'cutoff', 'resonance', 'envAmount', 'attack', 'decay', 'sustain',
   'release', 'lfoShape', 'lfoRate', 'lfoAmount', 'lfoTarget', 'drive', 'delay', 'reverb', 'width', 'volume',
 ]
 
@@ -152,7 +152,7 @@ function apply(song, { type, targetId, payload }) {
     case 'instrument':
       if (!instrument) break
       fields(payload, ['rootHz', 'fineCents', 'assetId', 'mode', 'trimFrames', 'loopFrames', 'crossfadeFrames',
-        'fadeInFrames', 'fadeOutFrames', 'normalize', 'reverse', 'adsr', 'zones', 'keymap', 'steps'])
+        'fadeInFrames', 'fadeOutFrames', 'normalize', 'reverse', 'adsr', 'zones', 'keymap', 'steps', 'design'])
       replace('instruments', { ...instrument, ...structuredClone(payload) })
       return
     case 'tags':
@@ -281,6 +281,7 @@ function apply(song, { type, targetId, payload }) {
         if (osc.voices === null) delete osc.voices
         if (payload[key].frames) osc.frames = structuredClone(osc.frames)
       }
+      if (payload.design) next.design = structuredClone(payload.design)
       checkPatch(next)
       replace('patches', next)
       return

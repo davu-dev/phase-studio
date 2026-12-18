@@ -46,6 +46,9 @@ async function install(host, ui, extensions) {
     mini,
     xen,
     {
+      ...core.registerControl(['labMacro','labValue']),
+      ...core.registerControl(['labParam','labAmount']),
+      ...core.createParams('labSeed','macro1','macro2','macro3','macro4','labX','labY','labGlide'),
       markcss: core.registerControl('markcss'),
       samples: (spec, base) => host.registerSamples(spec, base),
       resetLoadedSounds: () => host.resetLoadedSounds(),

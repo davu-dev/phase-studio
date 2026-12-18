@@ -1,3 +1,4 @@
+import { labLessons } from '../workshop/lessons.js'
 import { vowelExample } from '../sampler/vowels.js'
 import { glasswingExample } from '../sound/glasswing.js'
 
@@ -60,6 +61,7 @@ hats: s("hh*8").gain(slider(0.25, 0, 1))._scope()`,
   },
   vowelExample,
   glasswingExample,
+  ...labLessons,
   {
     title: 'Paper bells',
     group: 'Sound Lab · Resampling lesson',

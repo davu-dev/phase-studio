@@ -33,7 +33,7 @@ function sampleSource(ctx, media, event, sample, cps) {
   const buffer = (event.sample ? media.packBuffers : media.buffers).get(sample.assetId)
   if (!buffer) throw Error('Relink the missing sample before playing this pattern.')
   return (start, onEnded) => {
-    const options = { ...event, start, plan: event.samplePlan, groups: media.groups, buffers: media.packBuffers }
+    const options = { ...event, start, cps, plan: event.samplePlan, groups: media.groups, buffers: media.packBuffers }
     const hit = sample.wavetable
       ? wavetableVoice(ctx, media.packBuffers, sample, options, cps)
       : sampleVoice(ctx, buffer, sample, options)

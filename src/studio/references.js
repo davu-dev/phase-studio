@@ -1,3 +1,4 @@
+import { checkDesign } from '../workshop/model.js'
 import { fxParameters, validateFx } from '../mix/automation.js'
 import { checkPlayed } from '../arrange/played.js'
 import { checkProfile, runtimePin } from '../strudel/profile.js'
@@ -45,7 +46,7 @@ export function checkPatch(patch) {
   // carries resolved controls. Compare them without changing its name or ID.
   const canonical = validatePatch({ ...patch, id: 'validate' })
   for (const [key, value] of Object.entries(canonical)) {
-    if (['id', 'name', 'slug'].includes(key)) continue
+    if (['id', 'name', 'slug', 'design'].includes(key)) continue
     if (oscillatorFields.includes(key)) {
       // validatePatch checks every sample and copies frame arrays without
       // normalizing them. Only the scalar controls can have been clamped.
@@ -139,13 +140,14 @@ function checkSampler(p, asset, selector, recording) {
     keys.every(k => Object.hasOwn(row, k))
   if (!validShape(p, ['version', 'id', 'name', 'slug', 'assetId', 'trimFrames', 'loopFrames', 'mode', 'rootHz',
       'fineCents', 'crossfadeFrames', 'fadeInFrames', 'fadeOutFrames', 'reverse', 'normalize', 'adsr', 'zones'],
-      ['steps', 'keymap']) ||
+      ['steps', 'keymap', 'design']) ||
       p.version !== 1 || !bounded(p.rootHz, 8, 22000) || !bounded(p.fineCents, -100, 100) ||
       !['one-shot', 'sustain'].includes(p.mode) || typeof p.reverse !== 'boolean' || typeof p.normalize !== 'boolean' ||
       !Array.isArray(p.zones) || p.zones.length > 16 ||
       !validShape(p.adsr, ['attack', 'decay', 'sustain', 'release']) ||
       !bounded(p.adsr.sustain, 0, 1) || !['attack', 'decay', 'release'].every(k => bounded(p.adsr[k], 0, 16)))
     throw Error('Invalid sampler settings.')
+  if ('design' in p) checkDesign(p.design)
   function range(row, from, to) {
     if (!validShape(row, ['start', 'end']) || row.end > to) throw Error('Invalid sample range.')
     position(row.start, 'sample start', from)

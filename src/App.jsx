@@ -78,10 +78,15 @@ import KeyMap from './sampler/KeyMap'
 import Stretch from './sampler/Stretch'
 import { vowelExample, vowelKit } from './sampler/vowels'
 import { glasswingExample, glasswingKit } from './sound/glasswing'
+import { labLessons, lessonKit } from './workshop/lessons'
+import Workshop from './workshop/Workshop'
+import { motionCode } from './workshop/pattern'
+import { newInstrument } from './sampler/instrument'
+import { cutZones } from './sampler/chopper'
 import WaveEditor from './sound/WaveEditor'
 import Bottom, { Transport } from './Console'
 import Dialogs, { ExportMenu } from './Dialogs'
-import { IconButton, MenuButton, Popover, Logo } from './ui'
+import { IconButton, MenuButton, Popover, Logo, Modal } from './ui'
 import {
   upgradeStudio,
   checkLive,
@@ -349,8 +354,9 @@ function StudioView({ initial, store }) {
       if (reverbSend) row.reverbSend=reverbSend
     })
     let media
-    if (example === vowelExample || example === glasswingExample) {
-      const { media: originals, ...kit } = await (example === vowelExample ? vowelKit : glasswingKit)(uid())
+    if (example === vowelExample || example === glasswingExample || labLessons.includes(example)) {
+      const { media: originals, ...kit } = await (labLessons.includes(example)
+        ? lessonKit(example) : (example === vowelExample ? vowelKit : glasswingKit)(uid()))
       if (!state.isCurrent()) return
       media = originals
       Object.assign(next, kit)
@@ -655,12 +661,12 @@ function StudioView({ initial, store }) {
     // A standalone render compiles shared helpers even on an empty timeline.
     if (!requestTrust(open, false, true)) open()
   }
-  function editRecording(asset, range, warnings) {
+  function editRecording(asset, range, warnings, vocal=false) {
     if (recording || reviewTake || print) return notify('Finish capture before editing a recording.')
     state.commit()
     if (playing || pending) halt()
     stopPreview()
-    setDialog({ kind:'recording-editor', asset, range, warnings })
+    setDialog({ kind:'recording-editor', asset, range, warnings, vocal })
   }
   async function saveSample(bytes, name, signal, derivedFrom) {
     const file = new File([bytes], name, { type:'audio/wav' })
@@ -949,6 +955,39 @@ function StudioView({ initial, store }) {
   function addPatchEdit(patch) {
     return { type: 'add', targetId: project.id, payload: { patch } }
   }
+  function workshop(mode) {
+    if (recording || reviewTake || print) return notify('Finish capture before opening the sound tools.')
+    if (mode==='vocals') {
+      const input=assets.get(sound.assetId)??project.assets.find(a=>a.format==='wav')
+      if(!input)return setDialog({kind:'vocal-source'})
+      return editRecording(input,sound.trimFrames,undefined,true)
+    }
+    state.commit()
+    stopPreview()
+    const fresh=!!sound.assetId && !['rack','playing'].includes(mode)
+    const initial=fresh?addSound(newPatch(sound.name.slice(0,48)+' Synth'),voices):
+      voices.find(v=>v.id===sound.id && v.slug===sound.slug)
+    setDialog({kind:'workshop',mode,initial,fresh,sourceId:sound.assetId})
+  }
+  function saveDesign(p,pattern) {
+    const {id,slug,name,...fields}=p
+    const result=dialog.fresh?addSound({...p,slug:patchSlug(name)},voices):p
+    const edit=dialog.fresh?addPatchEdit(result):p.assetId?
+      {type:'instrument',targetId:id,payload:{design:p.design}}:
+      {type:'patch',targetId:id,payload:fields}
+    if(pattern) {
+      const source=motionCode(result)
+      const content=pattern.code?{kind:'code',source}:{kind:'notes',phrase:pattern.phrase}
+      const filename=unique(result.slug.slice(0,50)+(pattern.code?' motion':' keys')+'.strudel',files,true)
+      copyLayer(null,content,'',playing?getTick():position,filename,false,[edit])
+    } else {
+      const song=state.documentSong
+      const selection={sound:result.id}
+      checkBackupLimits(applyBatch(song,{projectId:song.id,revision:song.revision,edits:[edit],selection}))
+      update(selection,[edit])
+    }
+    setDialog(null)
+  }
   function openWave(field, osc) {
     if (recording || reviewTake || print) return notify('Finish capture before editing a wavetable.')
     state.commit()
@@ -1169,7 +1208,7 @@ function StudioView({ initial, store }) {
       </>
     )
   }
-  async function load(list, signal, { relinkId, newSet, onStatus, derivedFrom, stretch } = {}) {
+  async function load(list, signal, { relinkId, newSet, onStatus, derivedFrom, stretch, syllables } = {}) {
     const revision = history.current.revision
     function checkTarget() {
       signal.throwIfAborted()
@@ -1225,6 +1264,15 @@ function StudioView({ initial, store }) {
         payload:{...project.sampleLocks,detached:detached.filter(id=>!incoming.has(id))},
       })
       let selection
+      if(syllables) {
+        const {asset}=incoming.values().next().value
+        const instrument=newInstrument(asset,unique('Vocal chops',voices),uniqueSlug('vox',voices),220,uid())
+        instrument.zones=cutZones(instrument,syllables,voices)
+        const size=instrument.zones.length>8?16:8
+        instrument.steps=Array.from({length:size},(_,i)=>instrument.zones[i]?.slug??null)
+        edits.push({type:'add',targetId:project.id,payload:{instrument}})
+        selection={sound:instrument.id}
+      }
       if (stretch) {
         const { asset } = incoming.values().next().value
         const name = unique(sound.name.slice(0, 46) + ' ' + (stretch.semitones > 0 ? '+' : '') +
@@ -1764,7 +1812,7 @@ function StudioView({ initial, store }) {
               createSound={createSound}
               useSound={useSound}
               soundMenu={soundMenu}
-              openWave={openWave}
+              openWave={openWave} bpm={bpm} workshop={workshop}
               resample={() => openResample()}
               modal={!!dialog}
               projectHistory={{ canUndo: history.canUndo, canRedo: history.canRedo, travel }}
@@ -1841,12 +1889,25 @@ function StudioView({ initial, store }) {
         patternId={dialog.patternId} trackId={project.clips.find(c => c.id === selectedItem)?.trackId}
         selection={arrange ? selection : null} readAsset={readMedia} sampleHost={sampleHost}
         save={saveSample} open={editRecording} close={() => setDialog(null)} /> :
+      dialog?.kind === 'workshop' ? <Workshop {...dialog} voices={voices} bpm={bpm} save={saveDesign} close={()=>setDialog(null)}
+        assets={project.assets.filter(a=>a.format==='wav')} readAsset={readMedia} mediaRevision={mediaRevision}/> :
+      dialog?.kind === 'vocal-source' ? <Modal title="Vocals" onClose={()=>setDialog(null)}>
+        <p>Import a vocal WAV or record a take, then choose Vocals beside the recording in Sample library.</p>
+        <button className="primary" onClick={()=>setDialog({kind:'library'})}>Open Sample library</button>
+      </Modal> :
       dialog?.kind === 'wave-editor' ? <WaveEditor patch={dialog.patch} field={dialog.field}
         initialAssetId={dialog.initialAssetId} initialRange={dialog.initialRange}
         assets={project.assets.filter(a => a.format === 'wav')} readAsset={readMedia} mediaRevision={mediaRevision}
         save={saveWave} close={() => setDialog(null)} captureActive={!!(recording || print)} /> :
       dialog?.kind === 'recording-editor' ? <RecordingEditor key={project.id + dialog.asset.id}
         asset={dialog.asset} range={dialog.range} warnings={dialog.warnings} assets={project.assets}
+        bpm={bpm} vocal={dialog.vocal} mapSyllables={async (bytes,syllables,signal)=>{
+          await load([new File([bytes],baseName(dialog.asset.name).slice(0,48)+' syllables.wav',{type:'audio/wav'})],signal,
+            {derivedFrom:dialog.asset.id,syllables})
+          setDialog(null)
+          setView('lab')
+          if(innerWidth<=820)showExplorer(false)
+        }}
         readAsset={readMedia} volume={prefs.volume} open={editRecording} save={saveSample} extract={extractWave}
         saveSections={(files,signal) => load(files, signal, { derivedFrom:dialog.asset.id })}
         make={(asset, trimFrames) => setDialog({ kind:'make-instrument', asset, trimFrames })}
@@ -1912,6 +1973,7 @@ function StudioView({ initial, store }) {
           <button className="secondary" onClick={() => setDialog({ kind: 'make-instrument', asset })}>
             <Piano />Make instrument
           </button>
+          <button className="secondary" onClick={()=>editRecording(asset,undefined,undefined,true)}>Vocals</button>
           <button className="secondary" disabled={recording || !!reviewTake || !!print} onClick={() => extractWave(asset)}>
             <AudioLines />Extract cycle
           </button>

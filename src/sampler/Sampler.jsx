@@ -224,7 +224,7 @@ export function WaveEditor({ buffer, instrument: p, asset, edit, trimFrames, cha
   </section>
 }
 
-export default function Sampler({ asset, instrument: p, edit, voices, readAsset, modal, Keyboard, mediaRevision, openSampler }) {
+export default function Sampler({ asset, instrument: p, edit, voices, readAsset, modal, Keyboard, mediaRevision, openSampler, bpm }) {
   const { buffer, error } = useRecording(asset, readAsset, mediaRevision)
   const { start, end } = p.trimFrames
   const root = usePitch(buffer, start, end)
@@ -284,6 +284,6 @@ export default function Sampler({ asset, instrument: p, edit, voices, readAsset,
         {!!p.zones.length && <small>First pad · <code>{p.zones[0].slug}</code></small>}
       </section>
     </div>
-    <Keyboard patch={keyboard} modal={modal} />
+    <Keyboard patch={keyboard} modal={modal} bpm={bpm} />
   </>
 }

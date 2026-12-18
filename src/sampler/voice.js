@@ -1,4 +1,5 @@
 import { editedLoop, planSample } from '../strudel/samplePlayback.js'
+import { rack, modulation } from '../workshop/rack.js'
 export { sampleRateRatio } from '../strudel/samplePlayback.js'
 
 // One edited buffer per immutable descriptor and original AudioBuffer. Every
@@ -195,6 +196,27 @@ export function sampleVoice(ctx, buffer, settings, event) {
   if (pan) {
     output = output.connect(ctx.createStereoPanner())
     output.pan.value = pan
+  }
+  if (settings.design?.routes.length || settings.design?.rack.length) {
+    const d=settings.design, controls=[]
+    const add = node => {controls.push(node);return node}
+    const route=modulation(ctx,d,{event:event.value??{},start,cps:event.cps??.5,source:add,adsr,duration:length})
+    const pan=ctx.createStereoPanner(), level=ctx.createGain()
+    if(d.routes.some(r=>r.target==='cutoff')){
+      const tone=ctx.createBiquadFilter()
+      tone.frequency.value=Math.min(20000,ctx.sampleRate*.49)
+      route('cutoff',tone.detune,4800)
+      output=output.connect(tone)
+    }
+    route('tune',source.detune,1200)
+    route('pan',pan.pan,1,0,-1,1)
+    route('level',level.gain,1,1,0,2)
+    output=rack(ctx,output.connect(pan).connect(level),d.rack,add,route)
+    for(const control of controls) {
+      control.start(start)
+      if (Number.isFinite(remaining)) control.stop(start+remaining+.01)
+      source.addEventListener('ended',()=>control.stop(),{once:true})
+    }
   }
   let finished = Number.isFinite(length)
   return {

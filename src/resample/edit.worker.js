@@ -1,3 +1,4 @@
+import { vocal } from '../workshop/vocals.js'
 import { applyEffect, spectrogram } from './effects.js'
 import { stripSilence } from './edit.js'
 
@@ -10,7 +11,7 @@ self.onmessage = ({ data:{ audio, edit } }) => {
     } else {
       const result = edit.type === 'silence'
         ? stripSilence(audio, edit.db, Math.round(audio.rate * edit.ms / 1000))
-        : applyEffect(audio, edit)
+        : edit.type === 'vocal' ? vocal(audio,edit) : applyEffect(audio, edit)
       self.postMessage(result, [...new Set(result.channels.map(c => c.buffer))])
     }
   } catch (error) {

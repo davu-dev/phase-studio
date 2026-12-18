@@ -6,10 +6,11 @@ import { decodeWav, verifyWav } from '../platform/media'
 import { asWave, changeRegion, checkLength, copyRegion, frames, joinParts, movePart, parts, splitRegion, steps, whole } from './edit'
 import { preview } from './preview'
 import { processAudio } from './processAudio'
+import Vocals from '../workshop/VoicePanel'
 import WaveCanvas from './WaveCanvas'
 import './resample.css'
 
-const modes = { select:'Edit', gain:'Gain', pitch:'Pitch', warp:'Warp', spectrum:'Spectrum', effects:'Effects' }
+const modes = { select:'Edit', gain:'Gain', pitch:'Pitch', warp:'Warp', spectrum:'Spectrum', effects:'Effects', vocals:'Vocals' }
 const effects = {
   reverse:'Reverse', fadeIn:'Fade in', fadeOut:'Fade out', declick:'Remove clicks',
   silence:'Remove silence', lowpass:'Low-pass filter', highpass:'High-pass filter', saturate:'Saturation',
@@ -97,13 +98,14 @@ function EffectControls({ mode, points, band, doc, run, duration, setDuration })
   </form>
 }
 
-function Editor({ original, asset, assets, range:initial, open, save, saveSections, make, extract, close, volume, warnings }) {
+function Editor({ original, asset, assets, range:initial, open, save, saveSections, make, extract, close, volume, warnings, bpm, vocal, mapSyllables }) {
   const [state, setState] = useState(() => ({
     current:{ audio:original, splits:[], range:initial ?? whole(original) }, past:[], future:[],
   }))
   const doc = state.current
   const { audio, range, splits } = doc
-  const [mode, setMode] = useState('select')
+  const [mode, setMode] = useState(vocal?'vocals':'select')
+  const [processMode, chooseProcess] = useState('shift')
   const [points, setPoints] = useState([])
   const [stretch, setStretch] = useState('100')
   const [band, setBand] = useState([0,Math.floor(audio.rate / 2)])
@@ -223,7 +225,7 @@ function Editor({ original, asset, assets, range:initial, open, save, saveSectio
         <div className="rs-row rs-summary">
           <select aria-label="Recording" value={asset.id} onChange={e => {
             const next = assets.find(a => a.id === e.target.value)
-            leave(() => open(next))
+            leave(() => open(next, undefined, undefined, mode==='vocals'))
           }}>
             {assets.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
@@ -247,7 +249,7 @@ function Editor({ original, asset, assets, range:initial, open, save, saveSectio
         </div>
         <WaveCanvas {...{ audio, range, setRange:select, points, setPoints, band, setBand, cursor, spectrum, splits }}
           targetFrames={Math.round((range.end - range.start) * +stretch / 100)}
-          mode={mode === 'effects' ? 'select' : mode} />
+          mode={mode==='vocals'?(processMode==='draw'?'pitch':'select'):mode === 'effects' ? 'select' : mode} />
         {mode === 'select' ? <>
           <div className="rs-row rs-tools">
             <button disabled={!partial} onClick={() => edit(() => {
@@ -265,7 +267,9 @@ function Editor({ original, asset, assets, range:initial, open, save, saveSectio
             <button onClick={() => process({ type:'reverse' })}>Reverse</button>
           </div>
           {!!splits.length && <Sections {...{ doc, select, edit }} save={exportParts} />}
-        </> : <EffectControls {...{ mode, points, band, doc, run:process }} duration={stretch} setDuration={setStretch} />}
+        </> : mode==='vocals'?<Vocals {...{doc,select,edit,process,points,bpm}} mode={processMode}
+          change={v=>{chooseProcess(v);setPoints([])}}
+          map={()=>work('Mapping syllables…', signal=>mapSyllables(asWave(audio),splits,signal))}/> : <EffectControls {...{ mode, points, band, doc, run:process }} duration={stretch} setDuration={setStretch} />}
         {clipped && <small className="rs-warn">Above 0 dBFS. Lower the gain before saving to avoid clipping.</small>}
         {changed && <label className="rs-name">New sample name
           <input maxLength={68} value={name} onChange={e => rename(e.target.value)} />

@@ -19,6 +19,8 @@ import { IconButton, MenuButton, Select } from './ui'
 import Sampler from './sampler/Sampler'
 import { clamp } from './project'
 import { waveSamples, waveTables, newPatch, previewNote, updatePreview, stopPreview } from './synth'
+import { Toolbox } from './workshop/Workshop'
+import { player } from './workshop/performance'
 import { defaultOscillator } from './synthPatches'
 import { OscillatorStrip, OscillatorDetails } from './sound/OscillatorPanel'
 
@@ -289,7 +291,8 @@ function Lfo({ patch: p }) {
   })
   return <Plot d={linePath(samples, 320, 100)} id="lfo-curve" />
 }
-function Keyboard({ patch, modal }) {
+function Keyboard({ patch, modal, bpm=120 }) {
+  const performance = useMemo(() => player(previewNote), [])
   const [velocity, setVelocity] = useState(102)
   const mapped = !!patch.keymap?.length
   const [octave, setOctave] = useState(3),
@@ -311,9 +314,13 @@ function Keyboard({ patch, modal }) {
     observer.observe(keys.current)
     return () => observer.disconnect()
   }, [])
-  function press(key, i) {
+  function press(key, i, strength) {
     if (voices.current.has(key)) return
-    voices.current.set(key, { i, release: previewNote(patch, 12 * (1 + octave) + i, mapped ? velocity / 127 : undefined) })
+    const midi=12*(1+octave)+i
+    if(patch.design){
+      performance.down(key,patch,midi,mapped?velocity/127:strength??patch.design.play.velocity,bpm)
+      voices.current.set(key,{ i,release:()=>performance.up(key) })
+    }else voices.current.set(key, { i, release: previewNote(patch, midi, mapped ? velocity / 127 : undefined) })
     mark(Array.from(voices.current.values(), (v) => v.i))
   }
   function release(key) {
@@ -324,6 +331,7 @@ function Keyboard({ patch, modal }) {
   useEffect(() => {
     const silence = () => {
       voices.current.clear()
+      performance.stop()
       stopPreview()
       mark([])
     }
@@ -332,7 +340,7 @@ function Keyboard({ patch, modal }) {
       window.removeEventListener('blur', silence)
       silence()
     }
-  }, [octave, octaves])
+  }, [octave, octaves, modal, patch.id])
   useEffect(() => {
     const keyDown = (e) => {
       if (modal || e.repeat || e.metaKey || e.ctrlKey || e.altKey ||
@@ -343,6 +351,7 @@ function Keyboard({ patch, modal }) {
         press(key, binding.indexOf(key))
       }
       if (key === '.') {
+        performance.stop()
         voices.current.clear()
         mark([])
       }
@@ -377,7 +386,8 @@ function Keyboard({ patch, modal }) {
         onPointerDown={(e) => {
           e.preventDefault()
           e.currentTarget.setPointerCapture(e.pointerId)
-          press(e.pointerId, i)
+          const box=e.currentTarget.getBoundingClientRect()
+          press(e.pointerId, i, clamp((e.clientY-box.top)/box.height,.1,1))
         }}
         onLostPointerCapture={(e) => release(e.pointerId)}
         onKeyDown={(e) => {
@@ -426,6 +436,8 @@ export default function Lab({
   sampler,
   resample,
   openWave,
+  workshop,
+  bpm,
 }) {
   const [field, focus] = useState(null)
   useEffect(() => { if (!p.assetId) updatePreview(p) }, [p])
@@ -535,7 +547,8 @@ export default function Lab({
           Add pattern
         </button>
       </div>
-      {p.assetId ? <Sampler {...sampler} instrument={p} edit={edit} modal={modal} Keyboard={Keyboard} /> : <>
+      <Toolbox open={workshop} patch={p}/>
+      {p.assetId ? <Sampler bpm={bpm} {...sampler} instrument={p} edit={edit} modal={modal} Keyboard={Keyboard} /> : <>
       <OscillatorStrip patch={p} field={field} focus={focus} />
       {field ? <OscillatorDetails patch={p} field={field} edit={edit} change={editOsc}>
         <Oscillator osc={p[field] ?? defaultOscillator(field)} id={field} change={editOsc} openWave={openWave} detailed />
@@ -619,7 +632,7 @@ export default function Lab({
           </div>
         </section>
       </div>}
-      <Keyboard patch={p} modal={modal} />
+      <Keyboard patch={p} modal={modal} bpm={bpm} />
       </>}
     </div>
   )

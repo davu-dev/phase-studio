@@ -214,6 +214,66 @@ note("<c4 g4 e4 d4>").s("glasswing")
 
 `.wtsync(1)` scans once per cycle. Use `.wtrate(2)` for two scans per second. `.wtenv()` sets the envelope depth. These scans target Morph on A. `.detune()` controls the unison spread and `.fm()` with `.fmh()` adds pattern-level FM. Keep the code or resample to preserve per-note modulation outside the visual editors. Many simultaneous moving frames, fractional FM ratios and large unison stacks can raise CPU use. Reduce the voice count first if playback breaks up.
 
+### Explore the Sound Lab lessons
+
+Open **Examples & patterns**, search for a title and choose **Open as new project**. Press **Play**, open **Sound Lab** and pick a path from the comments in the first pattern. Each project includes an editable backing pattern. The recordings in these lessons are synthesized, so you can work offline.
+
+| Project | Try this first | Another path |
+| --- | --- | --- |
+| Pulse garden | Move saturation below delay in **FX rack**. | Use the rhythm of Ah.wav to vary the wet mix. |
+| Four corners | Press **Play note** in **Hybrid** and move the XY pad. | Save two blends as snapshots and sequence the position in Strudel. |
+| Choir cuts | In **Vocals**, select Vowels.wav and freeze one vowel. | Change its pitch and turn the syllables into a new kit. |
+| Cloud strings | In **Engines**, freeze the grain position. | Select Copper and switch the physical model from a mallet to a bow. |
+| Rain machine | In **Drums**, turn down the body to hear the attack and noise. | Lock the body pitch in **Variations** and audition several seeds. |
+| Night steps | Open **Playing tools** and hold A. | Change the rests, capture the arpeggio and edit the notes in Piano Roll. |
+
+These tool panels share a draft. **Play note** auditions it for up to five seconds. Moving the XY pad blends a sustained sound. Other edits retrigger the preview. **Save sound** commits the changes together. **Add pattern** also creates an editable Strudel part. **Cancel** leaves the project alone. Use **Update** to hear saved changes during playback.
+
+### Route effects and modulation
+
+Open **FX rack** on a synth or sampler. Stack up to 12 effects. Drag rows or use the arrows to reorder them. The signal travels from top to bottom. Bypass a row to compare it with the original, or use **Wet mix** to blend the two.
+
+- Choose a low-pass, high-pass or band-pass filter, parametric EQ, saturation, distortion, compressor, chorus, phaser, flanger, delay, convolution reverb, bitcrusher or frequency shifter. Delay uses four taps and reverb uses a generated stereo impulse.
+- Drag a modulation source to a rack slider, or select the source and **Destination → Connect**. Adjust the signed depth. Pitch, filter cutoff, pan, level and hybrid layer levels are also available as destinations. Bit depth and reverb tail length are fixed when each voice starts.
+- **Extract motion** reads the selected recording and saves 32 values for each of loudness, pitch contour and rhythm. An LFO, envelope, random signal, eight steps, velocity and four named macros are also available. A patch can carry 24 connections.
+- To hear a macro, connect it to a destination. Name it with a lowercase letter followed by letters, digits or underscores. Use `.labMacro("heat:0.1 heat:0.8")` or address a slot with `.macro1(.3)` through `.macro4(.3)`. Values range from 0 to 1.
+
+### Blend a hybrid instrument
+
+Choose **Hybrid → Layer source → Add layer**. Use the current oscillators, a sound engine, another single-source synth or a WAV. Each layer is a copy, so changing the donor later leaves the blend intact. Set the key and velocity bounds, transpose, pan, level and up to four effects per layer. The patch supplies a shared filter, amplitude envelope and output rack.
+
+The first two layers occupy the top corners of the pad. With only those two layers, move horizontally. The third and fourth occupy the bottom corners. An empty corner can fade the blend to silence. Save up to four snapshots and click a name to recall it. In **Four corners**, remove the position controls from the pattern to hear the saved pad position.
+
+```js
+note("a3 c4 e4 g4").s("four_corners")
+  .labX("0 .5 1 .5").labY("<0 1>")
+  .labMacro("shine:0.1 shine:0.8")
+```
+
+### Process vocals
+
+Choose **Vocals** on a sampler or beside a WAV in **Sample library**. Select a word on the waveform and try **Pitch & formants**, **Draw pitch**, **Scale correction**, **Morph vowel**, **Harmony**, **Double**, **Choir** or **Vocoder**. **Stutter** repeats the start of the selection. **Retrigger** takes a new start at each group. Both use the project tempo. **Freeze** repeats an overlapping fragment from the middle. Reverse or stretch a syllable independently.
+
+Use **Apply to selection**, then **Play selection** to compare the edit with **Undo** and **Redo**. **Save copy** keeps the source WAV. **Detect syllables** looks for attacks across the recording. Correct the markers with **Split selection** or **Clear markers**. **Map pads** makes a new sampler from the whole take with up to 16 pads. Open **Chopper** to adjust boundaries and send a rhythm to Strudel.
+
+Use short, isolated phrases for pitch and formant processing, up to 30 seconds at a time. Pitch correction follows a single melody. Vowel, consonant and breath controls estimate regions from pitch, noise and level. They can miss quiet attacks or confuse backing sounds with the voice.
+
+### Build an engine or a drum
+
+**Engines** offers granular playback with position freeze and stereo scatter, spectral processing with blur and drift, additive synthesis with 24 partials and a physical model with interchangeable exciters and resonators. **Drums** offers a transient, pitched body and noise layer in Drum Designer, plus procedural rain, wind, chimes and crackle under **Texture**.
+
+For a recording source, choose the WAV, window start and root pitch, then press **Load source**. A patch embeds up to two seconds of mono audio at 24 kHz. The original full recording stays in the project. Without a WAV, the engine can use oscillator A. Engines render short buffers per setting and transpose them for each note. Granular, spectral, additive and texture buffers loop. Choose **Oscillators** to return to the original oscillator bank.
+
+**Sequence a control in Strudel** lists parameter names and ranges. Use one `.labParam()` per note, for example `.labParam("size:80 size:160")` on a granular engine or `.labParam("drop:24 drop:12")` on a drum. Use `.labSeed("<17 29>")` to alternate repeatable noise patterns. Keep these controls in code or render the pattern to preserve the exact sound.
+
+In **Variations**, select a second synth to blend shared controls. Lock values you want to keep. **Audition variation** uses the current seed. **Next seed** tries another. **Hear parent** returns to the starting point and **Use as parent** starts a new branch. The last six generated sounds travel with the saved patch.
+
+### Play and capture notes
+
+**Playing tools** sets the scale root, scale lock, one-key chord, velocity curve and arpeggiator for the Sound Lab keyboard. Choose an order, octaves, steps per beat and gate. Tap a rhythm step to cycle between a note (`x`), an accent (`X`) and a rest (`-`). You can type up to 32 steps. Press lower on a key for a stronger attack. For synth legato, turn chord mode and order off, then overlap two keys. Set glide in seconds or use `.labGlide(.08)` in Strudel.
+
+Choose **Record notes**, play with the computer keyboard or the on-screen keys, then **Stop capture**. Pick a quantization grid or leave it off. **Add to Piano Roll** stores the resulting pitches, timing and velocities as an editable pattern. The keyboard applies the chord and arpeggio once. Legato gestures stay live. A take fits up to 1,024 notes and 64 bars.
+
 ## Resample into Sound Lab
 
 1. Choose **Export → Resample to Sound Lab**, or open a file's menu and choose **Render pattern to Sound Lab**. Review unfamiliar code before running it. For a guided example, open **Examples & patterns → Paper bells**.

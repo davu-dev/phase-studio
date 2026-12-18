@@ -383,7 +383,7 @@
   outline: 3px solid #297b78;
   outline-offset: -3px;
 }
-@media (max-height: 810px) {
+@media (max-height: 865px) {
   .lab {
     gap: 10px;
     padding: 0 12px 10px;

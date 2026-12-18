@@ -4,6 +4,8 @@ import { mappedVoice } from './sampler/mapping.js'
 import { secondsAt } from './studio/time.js'
 import { loadBuffer } from './sampler/buffers.js'
 import { factoryPatches, clamp, number, oscillatorFields, validatePatch } from './synthPatches.js'
+import { rack, modulation as routes } from './workshop/rack.js'
+import { layeredBank } from './workshop/layers.js'
 import { oscillatorBank } from './sound/oscillators.js'
 import { drumNames, drumBuffer, randomSequence } from './synthDrums.js'
 import { colors, resolveVoice, soundKey, eventGain, eventSpeed, eventFrequency } from './synthVoices.js'
@@ -294,6 +296,7 @@ export function createSynth(ctx, destination, patches = [], media) {
   master.connect(destination)
   const sends = effects(ctx, master)
   const voices = new Set()
+  const previous = new Map()
   const groups = media?.groups ?? new Map()
   let stopped = false
 
@@ -332,12 +335,13 @@ export function createSynth(ctx, destination, patches = [], media) {
     const pitchParams = []
     const updates = []
     let length = held ? Infinity : number(duration, 0.25, 0.001, 600)
-    let signal, toneFilter, sampled, bank, motion
+    const design = custom?.design
+    let signal, toneFilter, sampled, bank, motion, route
     if (sample) {
       const buffers = hit ? media?.packBuffers ?? media?.buffers : media?.buffers
       const buffer = preview?.buffer ?? buffers?.get(sample.assetId)
       if (!buffer) return
-      const options = { value:e, plan, start, gateLimit, elapsed, groups, buffers:preview?.buffers ?? buffers,
+      const options = { value:e, plan, start, cps:rate, gateLimit, elapsed, groups, buffers:preview?.buffers ?? buffers,
         duration: preview ? preview.seconds ?? Infinity : duration }
       sampled = sample.wavetable && sample.cycles
         ? wavetableVoice(ctx, options.buffers, sample, options, rate)
@@ -373,13 +377,15 @@ export function createSynth(ctx, destination, patches = [], media) {
     } else {
       signal = gain(ctx, 1)
       const carriers = []
-      if (held || e.wtenv || oscillatorFields.some(field => patch[field]?.enabled && patch[field]?.env)) {
+      if (held || design || e.wtenv || oscillatorFields.some(field => patch[field]?.enabled && patch[field]?.env)) {
         motion = createSource(ctx.createConstantSource())
         envelope(motion.offset, start, length, adsr.attack, adsr.decay, adsr.sustain, adsr.release)
       }
-      bank = oscillatorBank(ctx, signal, patch, e, {
+      if (design) route = routes(ctx,design,{event:e,start,cps:rate,source:createSource,contour:motion,adsr,duration:length})
+      const build = design?.layers.length || design?.engine ? layeredBank : oscillatorBank
+      bank = build(ctx, signal, patch, e, {
         start, held, frequency, gain, cps:rate, envelope:motion, createSource, pitchParams, carriers,
-      })
+      },route)
       if (held) updates.push(bank.update)
       if (!sources.length) return
       if (e.fmi) {
@@ -465,8 +471,32 @@ export function createSynth(ctx, destination, patches = [], media) {
     panner.pan.value = number(e.pan, 0.5) * 2 - 1
     const modLevel = gain(ctx, 1)
     signal.connect(amplitude).connect(modLevel).connect(level).connect(panner)
-    if (e.dry == null) panner.connect(master)
-    else panner.connect(gain(ctx, number(e.dry, 1))).connect(master)
+    let output=panner
+    let glide
+    if (design) {
+      if (toneFilter) route('cutoff',toneFilter.detune,3600)
+      route('pan',panner.pan,1,panner.pan.value,-1,1)
+      const controlled=gain(ctx,1)
+      route('level',controlled.gain,1,1,0,2)
+      for (const detune of pitchParams) route('tune',detune,1200)
+      output=rack(ctx,panner.connect(controlled),design.rack,createSource,route)
+    }
+    if (held || design || e.labGlide != null) {
+      const seconds=number(e.labGlide,design?.play.glide??0,0,2)
+      const last=previous.get(key)
+      if (!held && last && seconds && start>last.start && start-last.start<3) {
+        glide=createSource(ctx.createConstantSource())
+        glide.offset.setValueAtTime(1200*Math.log2(last.frequency/frequency),start)
+        glide.offset.linearRampToValueAtTime(0,start+seconds)
+      } else if (held) {
+        glide=createSource(ctx.createConstantSource())
+        glide.offset.value=0
+      }
+      if(glide)for(const param of pitchParams)glide.connect(param)
+      if(!held)previous.set(key,{start,frequency})
+    }
+    if (e.dry == null) output.connect(master)
+    else output.connect(gain(ctx, number(e.dry, 1))).connect(master)
 
     function modulation(shape, hertz, target, depth) {
       const mod = createSource(ctx.createOscillator())
@@ -499,12 +529,12 @@ export function createSynth(ctx, destination, patches = [], media) {
     const delay = number(e.delay, patch.delay)
     if (held || room) {
       const send = gain(ctx, room)
-      panner.connect(send).connect(sends.reverb())
+      output.connect(send).connect(sends.reverb())
       if (held) updates.push((p) => send.gain.setTargetAtTime(p.reverb, ctx.currentTime, 0.01))
     }
     if (held || delay) {
       const send = gain(ctx, delay)
-      panner.connect(send).connect(sends.delay(e, rate))
+      output.connect(send).connect(sends.delay(e, rate))
       if (held) updates.push((p) => send.gain.setTargetAtTime(p.delay, ctx.currentTime, 0.01))
     }
 
@@ -539,6 +569,12 @@ export function createSynth(ctx, destination, patches = [], media) {
       }
     })
     return {
+      retune(note,seconds,from) {
+        const now=ctx.currentTime
+        glide.offset.cancelScheduledValues(now)
+        glide.offset.setValueAtTime(from==null ? glide.offset.value : (from-note)*100,now)
+        glide.offset.linearRampToValueAtTime(1200*Math.log2(eventFrequency({note})/frequency),now+Math.max(.002,seconds))
+      },
       update(next) {
         for (const apply of updates) apply(next)
         patch = next
@@ -724,11 +760,13 @@ function audition(event, patch) {
     return () => {}
   }
   heldKeys.add(voice)
-  return () => {
+  const release = () => {
     if (heldKeys.delete(voice)) voice.release()
     const tail = patch.sample?.mode === 'one-shot' ? voice.length : patch.sample?.adsr?.release ?? patch.release ?? voice.length ?? 0
     if (!heldKeys.size) releaseAudio('preview', 1500 + tail * 1000)
   }
+  release.retune = voice.retune
+  return release
 }
 
 export function updatePreview(rawPatch) {

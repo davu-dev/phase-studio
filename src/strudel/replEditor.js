@@ -14,6 +14,7 @@ import { vim, Vim } from '@replit/codemirror-vim'
 import { vscodeKeymap } from '@replit/codemirror-vscode-keymap'
 import { editorThemes } from './editorThemes/index.js'
 import { reference } from './replReference.js'
+import { soundHints } from '../workshop/pattern.js'
 
 const activeEditor = Facet.define({ combine: (values) => values[0] })
 // Actions belong to this editor, including after a tab or project switch.
@@ -26,7 +27,7 @@ Vim.defineOperator('toggleComment', (cm, args, ranges, anchor) => {
 Vim.mapCommand('gc', 'operator', 'toggleComment', {}, { isEdit: true })
 
 const docs = new Map()
-for (const row of reference) {
+for (const row of [...reference, ...soundHints]) {
   for (const name of [row.name, ...row.aliases]) {
     if (!name.startsWith('_') && !docs.has(name)) docs.set(name, row)
   }

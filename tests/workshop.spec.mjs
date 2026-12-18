@@ -1,0 +1,231 @@
+import { test, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { unzipSync } from 'fflate'
+
+const button = (scope, name) => scope.getByRole('button', { name, exact: true })
+const click = (scope, name) => button(scope, name).click({ timeout: 7000 })
+const label = (scope, name) => scope.getByLabel(name, { exact: true })
+async function example(page, title) {
+  await page.goto('/')
+  await button(page, 'Examples & patterns').first().click()
+  await label(page, 'Search patterns and collections').fill(title)
+  await page.getByRole('button', { name: title + ' Sound Lab' }).click()
+  await click(page, 'Open as new project')
+  await expect(page.locator('.cm-content')).toContainText(title)
+}
+async function exportFile(page, option) {
+  await page.locator('.export').click()
+  const download = page.waitForEvent('download')
+  await page.getByText(option).click()
+  return readFile(await (await download).path())
+}
+
+async function open(page, title, tool) {
+  await example(page, title)
+  await page.getByTitle('Sound Lab', { exact: true }).click()
+  await click(page, tool)
+  const dialog = page.locator('dialog')
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+async function save(page) {
+  await click(page.locator('dialog'), 'Save sound')
+  await expect(page.locator('dialog')).toHaveCount(0)
+  return JSON.parse(await exportFile(page, 'Current sound')).design
+}
+
+test('Move an effect, connect extracted rhythm and restore the edited rack', async ({ page, browser }) => {
+  const d = await open(page, 'Pulse garden', 'FX rack · 3')
+  await click(d, 'Move effect 2 up')
+  await label(d, 'Effect').selectOption('crush')
+  await click(d, 'Add effect')
+  await click(d, 'Extract motion')
+  await click(d, 'Rhythm')
+  await label(d, 'Destination').selectOption('4.mix')
+  await click(d, 'Connect')
+  await label(d, 'Macro name 1').fill('warmth')
+  await click(d, 'Play note')
+  await click(d, 'Stop note')
+  const design = await save(page)
+  expect(design.rack.map(r => r.type)).toEqual(['lowpass', 'saturation', 'delay', 'crush'])
+  expect(design.routes.at(-1)).toMatchObject({ source: 'rhythm', target: '4.mix' })
+  const raw = await exportFile(page, 'Project backup')
+  const files = unzipSync(raw)
+  expect(Object.keys(files).some(f => f.endsWith('.wav'))).toBe(true)
+  const fresh = await browser.newPage()
+  try {
+    await fresh.goto('/')
+    await fresh.getByTitle('Import', { exact: true }).click()
+    await fresh
+      .locator('dialog input[type=file]')
+      .setInputFiles({ name: 'Garden.phase.zip', mimeType: 'application/zip', buffer: raw })
+    await expect(fresh.locator('.cm-content')).toContainText('Pulse garden')
+    await fresh.getByTitle('Sound Lab', { exact: true }).click()
+    await click(fresh, 'FX rack · 4')
+    await expect(label(fresh, 'Macro name 1')).toHaveValue('warmth')
+  } finally {
+    await fresh.close()
+  }
+})
+
+test('Blend four sources, save a snapshot and assign layer effects', async ({ page }) => {
+  const d = await open(page, 'Four corners', 'Hybrid · 4')
+  await click(d, 'Layer 2')
+  await label(d, 'Effect').selectOption('phaser')
+  await click(d, 'Add effect')
+  await click(d, 'Play note')
+  await label(d, 'Blend X').press('End')
+  await click(d, 'Stop note')
+  await click(d, 'Save snapshot')
+  await click(d, 'Center')
+  await expect(label(d, 'Blend X')).toHaveValue('0.5')
+  await click(d, 'Take 2')
+  await expect(label(d, 'Blend X')).toHaveValue('1')
+  const design = await save(page)
+  expect(design.layers[1].rack.map(r => r.type)).toEqual(['chorus', 'phaser'])
+  expect(design.snapshots).toHaveLength(2)
+})
+
+test('Apply vocal processing to a recording and map the result to pads', async ({ page }) => {
+  const d = await open(page, 'Choir cuts', 'Vocals')
+  await click(d, 'Vocoder')
+  await click(d, 'Apply to selection')
+  await expect(button(d, 'Save copy')).toBeEnabled({ timeout: 12000 })
+  await click(d, 'Detect syllables')
+  await d.getByRole('button', { name: /Map \d+ pads?/ }).click()
+  await expect(d).toHaveCount(0)
+  const files = unzipSync(await exportFile(page, 'Project backup'))
+  const { project } = JSON.parse(Buffer.from(files['project.json']).toString())
+  expect(project.assets).toHaveLength(3)
+  expect(project.instruments).toHaveLength(2)
+  expect(project.instruments.at(-1).zones.length).toBeGreaterThan(1)
+})
+
+test('Explore granular, spectral, additive and modal sources and create a code layer', async ({ page }) => {
+  const d = await open(page, 'Cloud strings', 'Engines')
+  await click(d, 'Freeze position')
+  await click(d, 'Save snapshot')
+  await click(d, 'Spectral')
+  await label(d, 'Blur').press('End')
+  await click(d, 'Additive')
+  await click(d, 'Play note')
+  await click(d, 'Stop note')
+  await click(d, 'Physical model')
+  await label(d, 'Exciter').selectOption('Bow')
+  await label(d, 'Resonator').selectOption('Tube')
+  await click(d, 'Add pattern')
+  await expect(d).toHaveCount(0)
+  await expect(page.locator('.cm-content')).toContainText('labMacro')
+})
+
+test('Lock the pitch of a drum and recall an earlier seed', async ({ page }) => {
+  const d = await open(page, 'Rain machine', 'Drums')
+  await click(d, 'Variations')
+  await click(d, 'Body (Hz)')
+  await click(d, 'Next seed')
+  await click(d, 'Next seed')
+  await click(d, 'Seed 30')
+  const design = await save(page)
+  expect(design.engine.hz).toBe(60)
+  expect(design.generations.map(g => g.name)).toEqual(['Seed 31', 'Seed 30'])
+  expect(design.engine).toEqual(design.generations[1].patch.design.engine)
+})
+
+test('Capture an arpeggio into editable Piano Roll notes', async ({ page }) => {
+  const d = await open(page, 'Night steps', 'Playing tools')
+  await label(d, 'Rhythm').fill('Xxx-')
+  await click(d, 'Record notes')
+  await page.keyboard.down('a')
+  await expect(d.locator('output[aria-live]')).toHaveText(/^[2-9]\d* notes/)
+  await page.keyboard.up('a')
+  await click(d, 'Stop capture')
+  await click(d, 'Drums')
+  await click(d, 'Cancel')
+  await click(d, 'Return to take')
+  await click(d, 'Add to Piano Roll')
+  await expect(d).toHaveCount(0)
+  const { project } = JSON.parse(await exportFile(page, 'Project backup'))
+  const phrase = project.patterns.find(f => f.kind === 'notes').phrase
+  expect(phrase.events.slice(0, 2).map(e => e.midi)).toEqual([48, 50])
+  expect(phrase.events[0].velocity).toBeGreaterThan(phrase.events[1].velocity)
+  expect(phrase.events[1].tick % 240).toBe(0)
+})
+
+test('sampler effects survive a save and a new hybrid keeps the original WAV and pads', async ({ page }) => {
+  const d = await open(page, 'Choir cuts', 'FX rack')
+  await label(d, 'Effect').selectOption('reverb')
+  await click(d, 'Add effect')
+  await click(d, 'color')
+  await click(d, 'Connect')
+  await click(d, 'Play note')
+  await click(d, 'Stop note')
+  await click(d, 'Save sound')
+  await click(page, 'Hybrid')
+  await label(d, 'Layer source').selectOption('wav')
+  await click(d, 'Add layer')
+  await label(d, 'Layer source').selectOption('base')
+  await click(d, 'Add layer')
+  await click(d, 'Create sound')
+  await expect(d).toHaveCount(0)
+  const files = unzipSync(await exportFile(page, 'Project backup'))
+  const { project } = JSON.parse(Buffer.from(files['project.json']).toString())
+  const sampler = project.instruments[0]
+  expect(sampler.zones).toHaveLength(8)
+  expect(sampler.design.rack[0].type).toBe('reverb')
+  expect(sampler.design.routes[0]).toMatchObject({ source: 'm0', target: 'cutoff' })
+  expect(project.patches.at(-1).design.layers[0].engine.source.name).toBe('Choir.wav')
+  expect(project.assets).toHaveLength(2)
+})
+
+test('the editing tools fit phone and laptop widths', async ({ page }) => {
+  const d = await open(page, 'Pulse garden', 'FX rack · 3')
+  for (const width of [320, 390, 820, 1360]) {
+    await page.setViewportSize({ width, height: 820 })
+    for (const tab of ['FX rack', 'Hybrid', 'Engines', 'Drums', 'Variations', 'Playing tools']) {
+      await click(d, tab)
+      const overflow = await page
+        .locator('.lab, dialog, .workshop, .ws-block, .ws-row, .ws-tools')
+        .evaluateAll(ns => ns.filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.className))
+      expect(overflow, tab + ' at ' + width + 'px').toEqual([])
+    }
+  }
+})
+
+test('edit a synth with no recordings, drag routes and reload its saved source', async ({ page }) => {
+  const d = await open(page, 'Night steps', 'Engines')
+  await click(d, 'Granular')
+  await expect(d.getByRole('img', { name: 'Engine waveform' })).toBeVisible()
+  await click(d, 'FX rack')
+  await click(d, 'Add effect')
+  await label(d, 'Effect').selectOption('delay')
+  await click(d, 'Add effect')
+  await button(d, 'LFO').dragTo(label(d, 'Wet mix'))
+  await expect(button(d, 'Remove route 2')).toBeVisible({ timeout: 3000 })
+  await d.locator('.ws-effect').last().dragTo(d.locator('.ws-effect').first())
+  const result = await save(page)
+  expect(result.rack[0].type).toBe('delay')
+  expect(result.routes[1].target).toBe('2.mix')
+  expect(result.engine.source.data.length).toBeGreaterThan(1000)
+  await page.reload()
+  await page.getByTitle('Sound Lab', { exact: true }).click()
+  await click(page, 'Engines')
+  await expect(button(d, 'Granular')).toHaveAttribute('aria-pressed', 'true')
+})
+test('undo a vocal edit and map a doubled-duration take without changing the source', async ({ page }) => {
+  const d = await open(page, 'Choir cuts', 'Vocals')
+  await click(d, 'Morph vowel')
+  await click(d, 'Apply to selection')
+  await expect(button(d, 'Save copy')).toBeEnabled({ timeout: 9000 })
+  await click(d, 'Undo recording edit')
+  await expect(button(d, 'Save copy')).toBeDisabled()
+  await click(d, 'Stretch')
+  await click(d, 'Apply to selection')
+  await expect(button(d, 'Save copy')).toBeEnabled({ timeout: 9000 })
+  await click(d, 'Detect syllables')
+  await d.getByRole('button', { name: /Map \d+ pads?/ }).click()
+  await expect(d).toHaveCount(0)
+  const files = unzipSync(await exportFile(page, 'Project backup'))
+  const { project } = JSON.parse(Buffer.from(files['project.json']).toString())
+  expect(project.assets.at(-1).frames).toBe(96000)
+  expect(project.assets.at(-1).derivedFrom).toBe(project.assets.find(a => a.name === 'Choir.wav').id)
+})
