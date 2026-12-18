@@ -48,7 +48,7 @@ export function installDrawing(core, attach) {
     // A point query already includes the active onset. Always re-query
     // points, and invalidate predictive windows when a live input moves.
     const reset = !behind && !ahead || state.controls !== frame.controls ||
-      state.until == null || end < state.until || end - state.until > 1
+      state.until == null || state.until === 0 || end < state.until || end - state.until > 1
     const begin = reset ? Math.max(0, start) : state.until
     let haps = reset ? [] : state.haps.filter(hap => hap.endClipped >= start)
     if (end > begin || reset) {

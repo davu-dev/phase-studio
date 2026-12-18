@@ -32,7 +32,7 @@ export function commitHistory(session, events) {
       gate,
       durationTicks,
     } = e
-    history.events.push({
+    const row = {
       id,
       fileId,
       trackId,
@@ -49,7 +49,13 @@ export function commitHistory(session, events) {
       durationTicks,
       replayed: true,
       expires: plan.offset + e.start + heldLength(e),
-    })
+    }
+    history.events.push(row)
+    // A later refill can cut this note. Point from the live plan to its
+    // record, keeping the checkpoint free of plans, buffers and callbacks.
+    if (e.samplePlan?.cutGroup != null) {
+      e.samplePlan.history = { row, start: plan.offset + e.start }
+    }
   }
   if (history.events.length > 65536) {
     const removed = history.events.splice(0, history.events.length - 65536)

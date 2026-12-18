@@ -5,7 +5,7 @@ import { performanceTrace, capture } from '../src/visual/capture.js'
 import { exportPlayed } from '../src/visual/exportScore.js'
 import { planSample } from '../src/strudel/samplePlayback.js'
 import { sampleVoice } from '../src/sampler/voice.js'
-import { seedHeld } from '../src/strudel/history.js'
+import { commitHistory, replayPrefix, seedHeld } from '../src/strudel/history.js'
 
 const range = { start:0, end:3840, pass:0 }
 const sample = { selector:'keys', bank:'', index:0, rootHz:440, targetHz:440, assetId:'a', revision:'r' }
@@ -58,7 +58,11 @@ test('a layered choke updates the held note and every layer, including a resumed
     return plan
   }
   const first = play(0)
+  const session = {plan:{offset:0}, until:.2}
+  commitHistory(session, [{played:true, start:0, seconds:0, samplePlan:first}])
   play(0.5)
+  const checkpoint = {history:session.history, committed:.7, seconds:.6, tempo:[{cycle:0,seconds:0,cps:.5}]}
+  assert.deepEqual(replayPrefix(checkpoint).read(.7,.6), [])
   assert.equal(first.remaining,0.51)
   assert.equal(first.length,0.51)
   assert.deepEqual(first.layers.map(p=>p.remaining),[0.51,0.51])

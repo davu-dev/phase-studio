@@ -83,6 +83,8 @@ function groupOutput(ctx, groups, source, input, start, plan, aggregate) {
       aggregate.remaining = Math.min(aggregate.remaining, end - start)
       aggregate.length = Math.min(aggregate.length, aggregate.remaining)
     }
+    const note = aggregate ?? plan
+    if (note.history) note.history.row.expires = note.history.start + note.remaining
     // On a partial fade Firefox can retire the last node before the
     // mix compressor emits its lookahead. Hold zero through that tail.
     const flush = at < start ? .01 : 0

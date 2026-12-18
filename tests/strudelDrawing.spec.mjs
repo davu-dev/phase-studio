@@ -50,12 +50,13 @@ test('draw counts a boundary onset once and refreshes onPaint predictions on liv
     const { runtimePin } = await import('/src/strudel/profile.js')
     const session = await startLanguage(new AbortController().signal)
     try {
-      const source = `let count
+      const source = `let count, behind
         note(60).gain(mousex)
           .draw(haps => count = haps.length)
+          .draw(haps => behind = haps.length, {id:2, lookbehind:1})
           .onPaint((ctx, now, haps) => {
             const next = haps.find(h => +h.whole.begin === 1)
-            ctx.fillStyle = count === 1 ? (next.value.gain > .5 ? 'blue' : 'red') : 'black'
+            ctx.fillStyle = count === 1 && behind === 1 ? (next.value.gain > .5 ? 'blue' : 'red') : 'black'
             ctx.fillRect(0,0,10,10)
           })`
       const song = { profile:'strudel', runtimePin, mode:'live', bpm:120, patterns:[{id:'f',kind:'code',source}] }
