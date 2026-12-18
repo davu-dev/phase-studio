@@ -1,0 +1,1 @@
+const s=new Map;let l,o;function t(){for(const[e,n]of s)Date.now()-n>5e3?s.delete(e):e.postMessage(l??null);s.size||(clearInterval(o),l=o=void 0)}self.onconnect=({ports:[e]})=>{e.onmessage=({data:n})=>{if(n.leave)s.delete(e),e.close();else{if(s.set(e,Date.now()),n.alive)return;n.anchor&&(l=n.anchor),o??=setInterval(t,200)}t()}};
