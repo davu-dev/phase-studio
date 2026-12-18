@@ -51,8 +51,8 @@ export function checkPlayed(record) {
 export function* playedEvents(clip, start, end, entering, bpm, samplers) {
   const { performance, patternId: fileId, trackId, id: clipId } = clip
   const origin = (clip.clock === 'song' ? 0 : clip.start) - clip.offset
-  const from = secondsAt(start - origin, bpm)
-  const to = secondsAt(end - origin, bpm)
+  const from = bpm.duration ? bpm.duration(origin,start) : secondsAt(start - origin, bpm)
+  const to = bpm.duration ? bpm.duration(origin,end) : secondsAt(end - origin, bpm)
   const common = { trackId, clipId, fileId, locations: [], captured: true }
   if (entering) {
     const initial = performance.mix.findLast((p) => p.seconds <= from)
@@ -60,7 +60,7 @@ export function* playedEvents(clip, start, end, entering, bpm, samplers) {
   }
   for (const point of performance.mix) {
     if (point.seconds < from || point.seconds >= to || (entering && point.seconds === from)) continue
-    yield { ...common, tick: origin + ticksAt(point.seconds, bpm), durationTicks: 0, volume: point.volume, value: {} }
+    yield { ...common, tick: bpm.advance ? bpm.advance(origin,point.seconds) : origin + ticksAt(point.seconds, bpm), durationTicks: 0, volume: point.volume, value: {} }
   }
   for (const row of performance.events) {
     if (row.seconds >= to) break
@@ -70,7 +70,7 @@ export function* playedEvents(clip, start, end, entering, bpm, samplers) {
       const key = soundKey(row.value.s ?? row.value.sound)
       if (row.csound || row.value._phaseExtension ? age >= row.duration : !row.sampleId && !samplers.has(key) && (age >= row.duration || resolveVoice(row.value, key)?.drum)) continue
     }
-    const tick = origin + ticksAt(row.seconds, bpm)
+    const tick = bpm.advance ? bpm.advance(origin,row.seconds) : origin + ticksAt(row.seconds, bpm)
     const { value, cps, layer, whole, part, elapsed, sampleGate, sampleId } = row
     yield {
       ...common,
@@ -84,7 +84,7 @@ export function* playedEvents(clip, start, end, entering, bpm, samplers) {
       sampleId,
       ...(row.csound && { csound: row.csound, gate: row.gate, silent: true }),
       tick: age ? start : tick,
-      durationTicks: ticksAt(Math.max(0, row.duration - age), bpm),
+      durationTicks: bpm.advance ? bpm.advance(origin,row.seconds+row.duration)-(age ? start : tick) : ticksAt(Math.max(0, row.duration - age), bpm),
       ...(age && { elapsed: (row.elapsed ?? 0) + age, sampleGate: row.sampleGate ?? row.duration }),
     }
   }
@@ -97,12 +97,15 @@ export function capturedWindows(clips, windows, bpm) {
   for (const window of windows) {
     const { start, end } = window.range
     const ticks = []
-    for (const clip of clips) {
+    const launch = window.range.launch
+    for (const source of clips) {
+      if (launch && !launch.indices.includes(source.index)) continue
+      const clip = launch ? {...source,start:launch.start} : source
       if (clip.start >= end || clip.start + clip.length <= start) continue
       const origin = (clip.clock === 'song' ? 0 : clip.start) - clip.offset
       for (const rows of [clip.performance.events, clip.performance.mix]) {
         for (const row of rows) {
-          const tick = origin + ticksAt(row.seconds, bpm)
+          const tick = bpm.advance ? bpm.advance(origin,row.seconds) : origin + ticksAt(row.seconds, bpm)
           if (tick >= end || tick >= clip.start + clip.length) break
           if (tick >= start && tick >= clip.start) ticks.push(tick)
         }
@@ -118,7 +121,7 @@ export function capturedWindows(clips, windows, bpm) {
     function emit(to) {
       result.push({
         output: window.output + (from - start),
-        range: { ...(from === start && window.range), start: from, end: to },
+        range: { ...(from === start && window.range), ...(launch && {launch}), start: from, end: to },
         resume: from === start && window.resume,
       })
       from = to

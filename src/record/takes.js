@@ -37,7 +37,7 @@ export async function recoverTake(id) {
 }
 
 export function beginTake(input, {
-  projectId, trackId, tick, bpm, origin, offsetFrames = 0, channel, name = 'Take.wav', onLimit,
+  projectId, trackId, tick, bpm, origin, offsetFrames = 0, channel, name = 'Take.wav', onLimit, arrangeTempoMap,
 }) {
   const { context, tap, signal } = input
   signal.throwIfAborted()
@@ -49,6 +49,7 @@ export function beginTake(input, {
   if (!Number.isSafeInteger(startFrame) || startFrame < 0) throw Error('Invalid recording start.')
   const meta = {
     id: crypto.randomUUID(), projectId, trackId, start: tick, bpm, offsetFrames, sampleRate, channels,
+    ...(arrangeTempoMap?.length && { arrangeTempoMap }),
     name: (name.replace(/\.wav$/i, '').replace(/[\x00-\x1f<>:"/\\|?*]/g, '_').trim().slice(0, 68) || 'Take') + '.wav',
     created: Date.now(), frames: 0,
   }

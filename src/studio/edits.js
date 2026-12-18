@@ -75,7 +75,7 @@ function add(song, payload) {
   }
   fields(payload, ['pattern', 'track'], ['track'])
   const { pattern, track } = payload
-  fields(track, ['id', 'name', 'color', 'outputId', ...mixFields])
+  fields(track, ['id', 'name', 'color', 'outputId', 'folderId', 'midiChannel', 'midiProgram', ...mixFields])
   checkTrack(track)
   song.tracks = [...song.tracks, track]
   if (!('pattern' in payload)) return
@@ -164,6 +164,10 @@ function apply(song, { type, targetId, payload }) {
       return
     case 'remove':
       if (payload !== undefined) throw Error('Unexpected remove payload.')
+      if (song.scenes?.some(scene => scene.slots.some(slot =>
+        slot.clipId === targetId || slot.trackId === targetId || slot.patternId === targetId ||
+        (pattern && slot.trackId === pattern.homeTrackId))))
+        throw Error('Edit the scene using this source before removing it.')
       if (instrument) {
         song.instruments = song.instruments.filter(p => p !== instrument)
         if (song.sound === instrument.id) song.sound = song.patches[0]?.id ?? song.instruments[0]?.id ?? null
@@ -186,6 +190,48 @@ function apply(song, { type, targetId, payload }) {
       if (!project) break
       fields(payload, ['mode'])
       song.mode = payload.mode
+      return
+    case 'folders': {
+      if (!project) break
+      fields(payload, ['folders', 'assignments'], ['folders'])
+      const { folders, assignments = [] } = structuredClone(payload)
+      if (!Array.isArray(folders) || !Array.isArray(assignments)) throw Error('Invalid folder edit.')
+      const ids = new Set(folders.map(f => f.id))
+      const changes = new Map()
+      for (const row of assignments) {
+        fields(row, ['trackId','folderId'], ['trackId','folderId'])
+        if (changes.has(row.trackId) || row.folderId !== null && !ids.has(row.folderId))
+          throw Error('Invalid folder membership.')
+        changes.set(row.trackId, row.folderId)
+      }
+      song.tracks = song.tracks.map(track => {
+        const assigned = changes.has(track.id)
+        const id = assigned ? changes.get(track.id) : track.folderId
+        changes.delete(track.id)
+        if (id === track.folderId && (id === undefined || ids.has(id))) return track
+        const { folderId, ...rest } = track
+        return ids.has(id) ? { ...rest, folderId: id } : rest
+      })
+      if (changes.size) throw Error('Unknown folder track.')
+      song.folders = folders
+      return
+    }
+    case 'scenes':
+      if (!project) break
+      fields(payload, ['scenes'], ['scenes'])
+      song.scenes = structuredClone(payload.scenes)
+      return
+    case 'conductor':
+      if (!project) break
+      fields(payload, ['tempoMap', 'meterMap'], ['tempoMap', 'meterMap'])
+      if (song.clips.some(c => c.frozenPrint) &&
+        JSON.stringify(payload.tempoMap) !== JSON.stringify(song.tempoMap ?? []))
+        throw Error('Restore frozen tracks in Mixer before changing tempo.')
+      for (const key of ['tempoMap', 'meterMap']) {
+        if (!Array.isArray(payload[key])) throw Error('Invalid map.')
+        if (payload[key].length) song[key] = structuredClone(payload[key])
+        else delete song[key]
+      }
       return
     case 'loop':
       if (!project) break

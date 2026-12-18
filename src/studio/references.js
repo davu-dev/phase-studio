@@ -1,4 +1,5 @@
 import { checkDesign } from '../workshop/model.js'
+import { checkConductor } from './conductor.js'
 import { checkCanvas, checkLibrary } from '../modular/graph.js'
 import { fxParameters, validateFx } from '../mix/automation.js'
 import { checkPlayed } from '../arrange/played.js'
@@ -193,6 +194,9 @@ function checkSampler(p, asset, selector, recording) {
 
 export function checkTrack(track) {
   checkName(track.name)
+  if (('midiChannel' in track && (!Number.isInteger(track.midiChannel) || !bounded(track.midiChannel,1,16))) ||
+      ('midiProgram' in track && (!Number.isInteger(track.midiProgram) || !bounded(track.midiProgram,0,127))))
+    throw Error('Invalid MIDI channel or program.')
   if (!bounded(track.volume, 0, 1) || !bounded(track.pan, -1, 1) ||
       ['reverbSend', 'delaySend', 'duckDepth'].some(k => k in track && !bounded(track[k], 0, 1)) ||
       typeof track.muted !== 'boolean' || typeof track.solo !== 'boolean' || typeof track.color !== 'string')
@@ -241,6 +245,7 @@ function inspectSong(song, newId) {
   if ('sampleLocks' in song) checkLocks(song.sampleLocks)
   if (!['live', 'arrange'].includes(song.mode)) throw Error('Invalid mode.')
   checkTempo(song.bpm)
+  checkConductor(song)
   if ('tempoSource' in song && song.tempoSource !== 'transport') throw Error('Invalid tempo source.')
   position(song.revision, 'revision')
   if (song.loopCycles !== undefined) position(song.loopCycles, 'export cycles', 1)
@@ -268,6 +273,16 @@ function inspectSong(song, newId) {
     if (!Array.isArray(song[group])) throw Error('Missing project data for ' + group)
     for (const row of song[group]) register(row, group)
   }
+  for (const group of ['folders', 'scenes']) {
+    if (!(group in song)) continue
+    if (!Array.isArray(song[group])) throw Error('Invalid project ' + group + '.')
+    for (const row of song[group]) {
+      register(row, group)
+      checkName(row.name)
+      if (Object.keys(row).length !== 3 || (group === 'folders' ? typeof row.collapsed !== 'boolean'
+        : !Array.isArray(row.slots) || !row.slots.length)) throw Error('Invalid project ' + group + '.')
+    }
+  }
   if (newId) {
     const used = new Set(entries.keys())
     for (const entry of entries.values()) {
@@ -293,6 +308,7 @@ function inspectSong(song, newId) {
   const routes = new Map()
   for (const track of song.tracks) {
     checkTrack(track)
+    if ('folderId' in track) link(track, 'folderId', 'folders')
     for (const key of ['duckFrom', 'busFrom']) {
       if (track[key] != null) link(track, key, 'tracks')
     }
@@ -323,6 +339,17 @@ function inspectSong(song, newId) {
     checkPattern(pattern)
   }
   const frozen=new Set()
+  for (const scene of song.scenes ?? []) {
+    const tracks = new Set()
+    for (const slot of scene.slots) {
+      if (Object.keys(slot).length !== 2 || tracks.has(slot.trackId))
+        throw Error('Choose one source per scene track.')
+      tracks.add(slot.trackId)
+      link(slot, 'trackId', 'tracks')
+      if ('patternId' in slot) link(slot, 'patternId', 'patterns')
+      else link(slot, 'clipId', 'clips')
+    }
+  }
   for (const clip of song.clips) {
     if (('frozenPrint' in clip && (clip.frozenPrint!==true || !clip.assetId)) ||
         ('beforeFreeze' in clip && (typeof clip.beforeFreeze!=='boolean' || !clip.muted || clip.frozenPrint)))

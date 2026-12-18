@@ -1,14 +1,17 @@
 import { colors, unique } from '../project.js'
-import { takeEdits } from './comp.js'
+import { recordingTempoMap, takeEdits } from './comp.js'
 import { applyBatch } from '../studio/edits.js'
 import { checkBundleLimits } from '../studio/bundle.js'
-import { secondsAt, ticksPerBeat } from '../studio/time.js'
+import { secondsAt } from '../studio/time.js'
+import { gridFor } from '../studio/conductor.js'
 
 // Each channel of a captured Live performance carries its tempo history.
 // Rebase one agreed clock onto the raw WAV, including any latency trim.
 // If unrelated performances overlap, use the arrangement's own beat grid.
 export function takeTempoMap(song, take) {
   if (take.tempoMap) return take.tempoMap
+  const mapped = recordingTempoMap(song, take)
+  if (mapped) return mapped
   const { start, bpm, offsetFrames = 0, sampleRate, frames } = take
   const end = frames / sampleRate
   const delay = offsetFrames / sampleRate
@@ -76,35 +79,46 @@ export function recordEdits(song, captures, overdub) {
   return { edits, media, clips }
 }
 
-// Connect the click directly to the monitor, downstream of the mix tap.
-// Advance the beat in audio time rather than accumulating timer jitter.
-export function cue({ context, monitor, bpm }, bars, click, signal, tick = 0) {
-  const beat = 60 / bpm
+// Count into the punch using its own tempo and signature, even at bar 1.
+// Once recording, follow the ruler including partial bars and new beat units.
+export function cue({ context, monitor, bpm, grid = gridFor({ bpm }) }, bars, click, signal, tick = 0) {
+  const { numerator } = grid.meter(tick)
+  const { beat, subtick } = grid.position(tick)
+  const unit = grid.beatTicks(tick)
+  const beatSeconds = secondsAt(unit, grid.bpm(tick))
+  const count = bars * numerator
   const start = context.currentTime + .15
-  const origin = start + bars * 4 * beat
+  const origin = start + count * beatSeconds
   if (!bars && !click) return origin
+  // Keep the click downstream of the recorded mix.
   const bus = context.createGain()
   bus.connect(monitor)
-  const entry = tick / ticksPerBeat
-  const first = entry - bars * 4
-  let index = Math.ceil(first)
+  let index = 0
+  let next = subtick ? grid.nextBeat(tick) : tick
   function schedule() {
     const now = context.currentTime
-    index = Math.max(index, Math.floor(first + (now - start) / beat))
-    while (click || index < entry) {
-      const time = start + (index - first) * beat
+    if (click && now > origin) {
+      const current = grid.advance(tick, now - origin)
+      next = Math.max(next, current - grid.position(current).subtick)
+    }
+    while (index < count || click) {
+      const counting = index < count
+      const offset = index + (subtick ? 1 : 0)
+      const time = counting ? start + (offset - subtick / unit) * beatSeconds : origin + grid.duration(tick, next)
       if (time > now + .25) break
       if (time >= now) {
         const tone = context.createOscillator()
         const gain = context.createGain()
-        tone.frequency.value = index % 4 === 0 ? 1320 : 880
+        const accent = counting ? (beat - 1 + offset) % numerator === 0 : grid.position(next).beat === 1
+        tone.frequency.value = accent ? 1320 : 880
         gain.gain.setValueAtTime(.14, time)
         gain.gain.exponentialRampToValueAtTime(.0001, time + .045)
         tone.connect(gain).connect(bus)
         tone.start(time)
         tone.stop(time + .05)
       }
-      index++
+      if (counting) index++
+      else next = grid.nextBeat(next)
     }
   }
   schedule()

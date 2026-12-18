@@ -1,5 +1,6 @@
 import { splitRegion } from '../sampler/regions.js'
 import { ticksPerCycle } from '../studio/time.js'
+import { gridFor } from '../studio/conductor.js'
 import { baseName, unique, colors } from '../project.js'
 import { duplicateCode } from '../strudel/duplicate.js'
 
@@ -21,12 +22,13 @@ export const moveClip = (clip, trackId, start) => clipEdit(clip, { trackId, star
 
 export function arrangeParts(song, bars = 4, ids) {
   const edits = []
+  const length = gridFor(song).tick(bars + 1)
   if (song.mode !== 'arrange') edits.push({ type: 'mode', targetId: song.id, payload: { mode: 'arrange' } })
   // The UI passes fresh IDs. Headless callers can derive them from the input revision.
   song.patterns.forEach((p, i) => {
     if (p.kind === 'code' ? !p.source.trim() : !p.phrase.events.length) return
     const id = ids?.[i] ?? `clip-${song.revision}-${p.id}`
-    edits.push(addClip(song, newClip(id, p.id, p.homeTrackId, 0, bars * ticksPerCycle)))
+    edits.push(addClip(song, newClip(id, p.id, p.homeTrackId, 0, length)))
   })
   return edits
 }

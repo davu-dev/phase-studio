@@ -1,3 +1,4 @@
+import { ticksPerCycle } from './studio/time.js'
 import { planSample } from './strudel/samplePlayback.js'
 import { sampleKey } from './strudel/sampleRegistry.js'
 import { resolveVoice, soundKey } from './synthVoices.js'
@@ -36,7 +37,7 @@ export function queryProgram({ core, files, cps, tempoFileId, logTarget, host, s
   // Keep one entry point per placement for this compiled generation. Only
   // prior held gates are reusable. Query new onsets afresh on every wrap.
   const histories = new WeakMap()
-  function queryPattern(fileId, from, to, resume = false, placement) {
+  function queryPattern(fileId, from, to, resume = false, placement, grid) {
     const file = files.get(fileId)
     if (!file || from >= to) return []
     const events = []
@@ -63,11 +64,14 @@ export function queryProgram({ core, files, cps, tempoFileId, logTarget, host, s
         const start = held ? core.Fraction(from) : hap.whole.begin
         // An ungated one-shot can outlast its Strudel step or end before
         // it. Placement and range ends still limit the resulting voice.
-        const elapsed = held ? Number(start.sub(hap.whole.begin)) / cps : 0
+        const origin = grid && (placement.clock === 'song' ? 0 : placement.start) - placement.offset
+        const onset = grid && origin + Number(hap.whole.begin)*ticksPerCycle
+        const current = grid && origin + Number(start)*ticksPerCycle
+        const elapsed = held ? (grid ? grid.duration(onset,current) : Number(start.sub(hap.whole.begin))/cps) : 0
         let duration = held ? hap.endClipped.sub(start) : hap.duration
         let sampleGate
         if (held && !csound && (remote || samplers?.has(key))) {
-          sampleGate = Number(hap.duration) / cps
+          sampleGate = grid ? grid.duration(onset,onset + Number(hap.duration)*ticksPerCycle) : Number(hap.duration) / cps
           if (remote) {
             // Only the host knows decoded duration and the root chosen for
             // this hit. Defer its EOF and release check until preload.
@@ -77,7 +81,8 @@ export function queryProgram({ core, files, cps, tempoFileId, logTarget, host, s
           } else {
             const plan = planSample({ value:e, elapsed, sampleGate }, samplers)
             if (!plan && e.cut == null && e.scut == null) continue
-            duration = core.Fraction(plan ? (plan.length || plan.remaining) * cps : 0)
+            const length = plan ? plan.length || plan.remaining : 0
+            duration = core.Fraction(grid ? (grid.advance(current,length)-current)/ticksPerCycle : length*cps)
           }
         }
         if ((sampleGate == null && !(duration > 0)) || !Number.isFinite(Number(duration))) continue

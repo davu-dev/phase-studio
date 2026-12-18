@@ -18,7 +18,7 @@ import { discardDough } from './strudel/extensions/dough/host.js'
 import { voices } from './strudel/instruments.js'
 import { drumNames } from './synthDrums.js'
 import { createSynth, supportsSound } from './synth.js'
-import { regionAt, scheduleRegion } from './sampler/regions.js'
+import { regionAt, regionTicks, scheduleRegion } from './sampler/regions.js'
 import { mixLevel, mixTracks } from './project.js'
 import { orbitGroup } from './mix/orbits.js'
 import { fxReader } from './mix/automation.js'
@@ -30,7 +30,7 @@ import { outputTime } from './platform/outputTime.js'
 import { patternCode } from './visual/code.js'
 import { scoreInput } from './studio/song.js'
 import { handoff, playback, renderPlan, sampleRate, scheduleWindow, songEnd } from './studio/transport.js'
-import { secondsAt, ticksAt, ticksPerCycle } from './studio/time.js'
+import { ticksAt, ticksPerCycle } from './studio/time.js'
 import { liveContext, releaseAudio, startTransport } from './liveAudio.js'
 
 // A program handles one request at a time. If user JavaScript stalls, kill
@@ -47,8 +47,8 @@ function openProgram(signal, samples) {
     dispatch:commit=>session.port.postMessage({commit}),
     deliver:commit=>request({commit,acknowledge:true}),
     async compile(song, range) {
-      captured=song.mode==='arrange' && song.clips.filter(c=>c.performance && !c.muted &&
-        (!range || c.start < range.end && c.start + c.length > range.start))
+      captured=song.mode==='arrange' && song.clips.flatMap((c,index)=>c.performance && !c.muted &&
+        (!range || c.start < range.end && c.start + c.length > range.start) ? [{...c,index}] : [])
       await samples.setup()
       session = await startLanguage(signal,samples)
       const metadata = await request({ song: scoreInput(song), run: samples.generation })
@@ -63,11 +63,11 @@ function openProgram(signal, samples) {
       return metadata
     },
     async query(plan, from, until, recover = false) {
-      let windows = [...plan.windows(from, until)]
+      let windows = plan.scenes ? plan.scenes.windows(from,until) : [...plan.windows(from, until)]
       if (recover && windows.length) windows[0].range.resumeAudio = true
       let batches
       if (captured?.length) {
-        windows=capturedWindows(captured,windows,plan.bpm)
+        windows=capturedWindows(captured,windows,plan.mapped ? plan.grid : plan.bpm)
         batches=[]
         let count=0
         for (const window of windows) {
@@ -238,14 +238,18 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
         if (event.sourceFrame != null) {
           // If a tab wakes up mid-window, recover only missed entries.
           // A long region may already be sounding across many refills.
-          const key = event.pass + ':' + event.clipId
+          const key = (event.launchStart ?? event.pass) + ':' + event.clipId
           const buffer = media.buffers.get(event.value.assetId)
           if (!buffer || regions.has(key)) continue
           const when = Math.max(time, context.currentTime)
           const remaining = event.duration - (when - time)
           if (remaining <= 0) continue
-          const tick = event.tick + ticksAt(when - time, bpm)
-          const region = regionAt(clips.get(event.clipId), assets.get(event.value.assetId), tick, bpm)
+          const clock = plan?.mapped ? plan.grid : bpm
+          const tick = event.tick + regionTicks(event.tick,when - time,clock)
+          const source = clips.get(event.clipId)
+          const clip = event.launchStart == null ? source :
+            {...source,start:event.launchStart,length:event.launchEnd-event.launchStart}
+          const region = regionAt(clip, assets.get(event.value.assetId), tick, clock)
           if (!region) continue
           region.frames = Math.min(region.frames, remaining * buffer.sampleRate)
           const voice = scheduleRegion(context, buffer, region, when, channel)
@@ -270,7 +274,7 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
           if ('samplePlan' in event && !event.samplePlan) continue
           if (event.samplePlan && event.elapsed) {
             event.duration = event.samplePlan.length || event.samplePlan.remaining
-            event.durationTicks = ticksAt(event.duration, bpm)
+            event.durationTicks = regionTicks(event.tick,event.duration,plan?.mapped ? plan.grid : bpm)
           }
           const triggered = synth.trigger(event, onset, event.cps ?? cps)
           if (!triggered) discardDough(event)
@@ -318,7 +322,7 @@ const transitions = []
 
 function clockTick(session, now) {
   const seconds = Math.max(0, now - session.origin)
-  return session.plan.tickAt(session.plan.dynamic ? seconds : Math.floor(ticksAt(seconds, session.plan.bpm)))
+  return session.plan.tickAt(session.plan.dynamic ? seconds : Math.floor(session.plan.ticksAt(seconds)))
 }
 
 function enterSession(session, tick, now = session.origin) {
@@ -362,7 +366,7 @@ function advanceTrace() {
   const { trace, plan, levels } = sounding
   if (recording?.played) collectPerformance(recording,sounding,now)
   trace.advance(Math.min(now, (transitions[0]?.origin ?? Infinity) - 0.01), levels)
-  const output = plan.dynamic ? elapsed(sounding) : Math.min(plan.length, Math.floor(ticksAt(elapsed(sounding), plan.bpm)))
+  const output = plan.dynamic ? elapsed(sounding) : Math.min(plan.length, Math.floor(plan.ticksAt(elapsed(sounding))))
   lastTrace.pass = plan.passAt(output)
   lastTrace.end = plan.tickAt(output)
 }
@@ -496,6 +500,7 @@ export function getVisualTick() {
 export function getLiveBpm() {
   const session = displaySession()
   if (session?.plan.dynamic) return session.plan.rateAt(elapsed(session))*240
+  if (session?.plan.mapped) return session.plan.grid.bpm(getTick())
 }
 
 export async function pauseCheckpoint() {
@@ -533,7 +538,7 @@ export function getPosition() {
   const session = displaySession()
   const now=outputTime(context)
   const tick = clockTick(session,now)
-  return session.plan.dynamic ? session.plan.offset + Math.max(0,now-session.origin) : secondsAt(tick,session.plan.bpm)
+  return session.plan.dynamic ? session.plan.offset + Math.max(0,now-session.origin) : session.plan.grid.seconds(tick)
 }
 
 function activeDuration(event) {
@@ -755,6 +760,12 @@ async function refillClock(session, lead = .21) {
   commitHooks(session,events)
 }
 
+function nextWindow(plan, from, step) {
+  const end = plan.mapped || plan.scenes ?
+    Math.ceil(plan.ticksAt(plan.secondsAt(from) + (plan.scenes ? .16 : 1))) : from + step
+  return Math.min(end,plan.length)
+}
+
 async function pump(session, lead) {
   if (session.busy || current !== session) return
   advanceTrace()
@@ -771,7 +782,7 @@ async function pump(session, lead) {
     } finally { session.busy = false }
     return
   }
-  const cursor = Math.floor(ticksAt(now, plan.bpm))
+  const cursor = Math.floor(plan.ticksAt(now))
   if (cursor >= plan.length) {
     stop()
     session.options.onEnd?.()
@@ -781,9 +792,10 @@ async function pump(session, lead) {
   // A browser can delay a worker reply by a second even while the audio
   // clock is running. Request one window ahead, leaving the lead time for
   // actual audio scheduling unchanged. Pack preflight has its own queue.
-  if (session.until > ticksAt(now + 0.55, plan.bpm)) {
+  if (plan.scenes && session.until > plan.ticksAt(now + .12)) return
+  if (session.until > plan.ticksAt(now + 0.55)) {
     if (!session.prepared.length && !session.nextQuery) {
-      const until = Math.min(session.until + session.step, plan.length)
+      const until = nextWindow(plan,session.until,session.step)
       session.nextQuery = program.query(plan, session.until, until)
       // Handle failure when this window is consumed. Stop can cancel it.
       session.nextQuery.catch(() => {})
@@ -806,10 +818,10 @@ async function pump(session, lead) {
     if (ready?.loading) {
       await ready.loading
       if (session!==current) return
-      if (elapsed(session)>secondsAt(from,plan.bpm))
+      if (elapsed(session)>plan.secondsAt(from))
         throw Error('Samples were late. Retry playback to finish loading the pack before starting.')
     }
-    const until = ready?.until ?? Math.min(from + session.step, plan.length)
+    const until = ready?.until ?? nextWindow(plan,from,session.step)
     const query = session.nextQuery
     session.nextQuery = null
     const events = ready?.events ?? await (query && from === session.until
@@ -856,7 +868,7 @@ function rebasePrepared(queue, original, plan, media, patches) {
   if (delta < 0 || delta >= queue.at(-1).until)
     throw Error('Update moved outside the prepared sample range. The previous performance is still playing. Retry Update.')
   if (!delta) return
-  const offset = secondsAt(delta, plan.bpm)
+  const offset = original.secondsAt(delta)
   const patchSlugs = new Set(patches?.map(p => p.slug))
   const held = []
   for (const window of queue) {
@@ -883,7 +895,7 @@ function rebasePrepared(queue, original, plan, media, patches) {
         }
       }
       const duration = Math.max(0, event.duration - age)
-      const resumed = { ...event, start: 0, tick, duration, durationTicks: ticksAt(duration, plan.bpm),
+      const resumed = { ...event, start: 0, tick, duration, durationTicks: regionTicks(tick,duration,plan.mapped ? plan.grid : plan.bpm),
         elapsed: (event.elapsed ?? 0) + age, gateLimit: event.gateLimit - age }
       if (age >= event.gateLimit) {
         resumed.samplePlan = undefined
@@ -919,7 +931,7 @@ async function start(song, options, levels) {
     const samples = (options.sampleHost ?? createSampleHost()).begin(song, { ...options, signal: control.signal })
     const program = openProgram(control.signal, samples)
     const cycle = loop === undefined ? song.loop : loop
-    const range = { start: Math.min(options.from ?? 0, cycle?.start ?? Infinity), end: cycle?.end ?? Infinity }
+    const range = { start: options.scenes ? 0 : Math.min(options.from ?? 0, cycle?.start ?? Infinity), end: cycle?.end ?? Infinity }
     const compiling = performance.now()
     const [, metadata] = await Promise.all([
       enableAudio(control.signal), program.compile(song, range),
@@ -947,11 +959,11 @@ async function start(song, options, levels) {
     // A seek can start before the loop or in its middle. Preflight the
     // initial pass plus every later wrap, ignoring one-shot silence.
     async function preloadRegions(plan) {
-      const first = Math.min(plan.tickAt(0), cycle?.start ?? Infinity)
+      const first = plan.scenes ? 0 : Math.min(plan.tickAt(0), cycle?.start ?? Infinity)
       for (const clip of song.clips) {
         if (!clip.assetId || clip.muted || clip.start >= plan.end) continue
         const asset = assets.get(clip.assetId)
-        if (!regionAt(clip, asset, Math.max(first, clip.start), bpm)) continue
+        if (!regionAt(clip, asset, Math.max(first, clip.start), plan.mapped ? plan.grid : bpm)) continue
         const buffer = await media.load(clip.assetId)
         control.signal.throwIfAborted()
         if (!buffer) throw Error('Relink ' + asset.name + ' in Sample library before playing this arrangement.')
@@ -969,8 +981,9 @@ async function start(song, options, levels) {
       const replacement = previous && handoff(previous, elapsed(previous), lead)
       const plan = playback(song, bpm, {
         from: replacement?.from ?? options.from, loop, resume: !!replacement || options.resume,
-        recording: !!options.recordPass,
+        recording: !!options.recordPass || !!options.scenes,
       })
+      if (options.scenes) plan.scenes = options.scenes
       return { plan, time: replacement?.time }
     }
     // Check one reachable Arrange traversal at normal query cadence.
@@ -979,13 +992,13 @@ async function start(song, options, levels) {
       await preloadRegions(plan)
       const entry = plan.tickAt(0)
       const scoreEnd = options.recordPass ? Math.max(entry + step, songEnd(song)) : plan.end
-      const end = preflight ? scoreEnd - Math.min(entry, cycle?.start ?? entry) : step
-      if (Math.ceil(Math.min(end, plan.length) / step) > 4096)
+      const end = preflight && !plan.scenes ? scoreEnd - Math.min(entry, cycle?.start ?? entry) : nextWindow(plan,0,step)
+      if (plan.secondsAt(Math.min(end,plan.length)) > 4096)
         throw Error('Sample preflight exceeds 4,096 windows. Shorten the range.')
       let count = 0, bytes = 0, warm
       for (let from = 0; from < Math.min(end, plan.length);) {
         control.signal.throwIfAborted()
-        const until = Math.min(from + step, plan.length)
+        const until = nextWindow(plan,from,step)
         const events = await program.query(plan, from, until)
         // Keep a full bar in hand from the actual entry (including seeks).
         // Validate replacement graphs and recording passes in full up front.
@@ -1111,7 +1124,7 @@ async function start(song, options, levels) {
     // Schedule the worklet only after compilation and sample preloading.
     // The count-in and backing track share the same absolute downbeat.
     const origin = options.recordPass
-      ? options.recordPass({ context, mixBus, monitor, bpm })
+      ? options.recordPass({ context, mixBus, monitor, bpm:plan.bpm, plan })
       : time ?? context.currentTime + (dynamic || csound ? .11 : .035)
     graph.schedule(events, origin, bpm, trace, plan, 0, until)
     if (!dynamic) csound?.schedule(events,origin,options)
@@ -1179,7 +1192,7 @@ async function start(song, options, levels) {
       metadata.bpm = plan.rateAt(0)*240
       commitHooks(session,events)
     }
-    session.timer = setInterval(() => pump(session), dynamic ? 20 : 50)
+    session.timer = setInterval(() => pump(session), dynamic || plan.scenes ? 20 : 50)
     return metadata
   } catch (error) {
     detach()
@@ -1198,6 +1211,7 @@ async function start(song, options, levels) {
 async function bounce(context, program, graph, media, plan, signal, progress, csound) {
   const { bpm, length } = plan
   const chunk = plan.dynamic ? 3 : Math.ceil(bpm / 240 * 3) * ticksPerCycle
+  const nextChunk = from => plan.mapped ? Math.ceil(plan.ticksAt(plan.secondsAt(from)+3)) : from + chunk
   const canPause = typeof context.suspend === 'function' && typeof context.resume === 'function'
   // The WASM renderer needs the whole score. Reuse the same draws for
   // ordinary voices so composed and random patterns are evaluated once.
@@ -1207,9 +1221,9 @@ async function bounce(context, program, graph, media, plan, signal, progress, cs
     if (!plan.dynamic) {
       batches = []
       let bytes = 0
-      for (let from = 0; from < length; from += chunk) {
+      for (let from = 0; from < length; from = nextChunk(from)) {
         signal.throwIfAborted()
-        const events = await program.query(plan, from, Math.min(from + chunk, length))
+        const events = await program.query(plan, from, Math.min(nextChunk(from), length))
         bytes += JSON.stringify(events).length * 2
         if (bytes > 64 * 1024 * 1024) throw Error('Csound event trace exceeds 64 MiB. Shorten the render range.')
         batches.push(events)
@@ -1219,15 +1233,15 @@ async function bounce(context, program, graph, media, plan, signal, progress, cs
   }
   let rendering
   try {
-    for (let from = 0; plan.dynamic ? plan.batches.length : from < length; from += chunk) {
+    for (let from = 0; plan.dynamic ? plan.batches.length : from < length; from = nextChunk(from)) {
       signal.throwIfAborted()
-      const to = plan.dynamic && plan.batches.length===1 ? length : Math.min(from + chunk, length)
+      const to = plan.dynamic && plan.batches.length===1 ? length : Math.min(nextChunk(from), length)
       const events = batches ? batches.shift() : await program.query(plan, from, to)
       await media.preload(events)
       signal.throwIfAborted()
       graph.schedule(events, 0, bpm, null, plan, from, to)
       if (canPause || to === length) {
-        const pause = to < length ? context.suspend((plan.dynamic ? to : secondsAt(to, bpm)) - 0.1) : null
+        const pause = to < length ? context.suspend((plan.dynamic ? to : plan.secondsAt(to)) - 0.1) : null
         if (rendering) await context.resume()
         else rendering = context.startRendering()
         if (pause) await Promise.race([pause, rendering])

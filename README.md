@@ -113,7 +113,7 @@ On Windows and Linux use Ctrl in place of ⌘.
 Choose **Arrange** to open the timeline. Switching between Live and Arrange stops playback and keeps both layouts. **Arrange patterns** gives every nonempty file a four-bar clip on its home track. To place one pattern instead, click the ruler and use **+** on any track. Only placed patterns sound in Arrange. Their code can use definitions from unplaced files. Overlaps sound together through their destination channels.
 
 - Click a bar number to locate its start or click between numbers for a snapped position. Drag on the ruler to select a range. Use **Range** for numeric editing. **Loop** repeats the selection or the whole arrangement. Drag the blue selection or gold loop handles independently. Add a **Section** at the playhead and click its flag to jump there, rename it or edit its position.
-- Drag a clip to move it, or drag its right edge to resize. Extending a clip plays more cycles. Choose quarter, eighth, sixteenth or free snap. On touch screens, select the clip and use the fields below the grid. Bars and beats start at 1. Length uses beats, offset uses ticks, and one beat is 960 ticks.
+- Drag a clip to move it, or drag its right edge to resize. Extending a clip plays more cycles. Choose bar, beat, quarter, eighth, sixteenth or free snap. On touch screens, select the clip and use the fields below the grid. Bars and beats start at 1. Clip lengths use quarter notes across meter changes. One quarter note is 960 ticks.
 - **Repeat** places another copy immediately after the clip. **Duplicate** places a copy at the playhead. A chain icon shows clips sharing a pattern. Double-click a clip or press its source name to edit the shared file. Choose **Arrange** again to return. **Make independent** copies the pattern to a new muted Live channel while keeping the selected clip on its original destination track.
 - New clips start at local zero. **Follow timeline** uses the global cycle. **Split** at the playhead preserves the phrase on either clock. Use **Update** to hear edits during playback. Stop resets the playhead.
 - With a clip focused, use ← / → to move by the snap interval, Shift + ← / → to resize, and ↑ / ↓ to change track. R repeats, D duplicates, S splits, M mutes and Delete removes the placement. Undo and redo also work on the timeline.
@@ -125,6 +125,30 @@ Clips show miniature notes and drum hits for simple patterns Phase can read with
 For approved online packs, Phase can start with the opening bar ready while later samples load. **Stop** cancels pending work. If a sample misses its deadline, playback stops with a message. Retry once the pack is cached. Pinned and offline projects still check the full playback range first.
 
 To print a track, open **Mixer → FX → Freeze track** in Arrange. Phase renders a stereo WAV before channel processing and keeps the original clips muted in the project. The mixer stays editable. Keep the tempo fixed and choose **Restore track** before editing the original clips. The WAV remains in the sample library. Save a project backup to carry it with the arrangement.
+
+### Organize tracks and change the musical grid
+
+In **Arrange → Folders**, name a folder and check the tracks to move into it. Collapse the folder to see an overview of its clips. The tracks keep playing through their existing mixer channels. **Ungroup** removes the folder and keeps its tracks, automation and clips.
+
+Open **Tempo & meter** and add the initial tempo or time signature. Move the playhead and add another point, or enter a bar or an exact tick. **Apply maps** saves both maps in one undo step. Tempo changes are immediate, from 30 to 320 quarter notes per minute. Each time signature starts a new bar, even when it shortens the preceding bar. Beat snapping, the ruler, the metronome and the count-in use the selected beat unit. A Strudel cycle stays four quarter notes long.
+
+An explicit tempo map controls Arrange playback, recording and rendering. Remove the tempo points to use the original project or code tempo again. WAVs retain their original speed, so a tempo change can move a sound's end relative to the grid. Resize its clip to expose more audio. Restore frozen tracks before changing the tempo map.
+
+### Exchange MIDI files
+
+Choose **Import** and open one `.mid` or `.midi` file. You can also open **MIDI files** in Arrange or search for **Import MIDI** in Quick actions. Review the parts, select built-in voices or copy synth patches from Sound Lab, then choose **Create project**. Phase opens a separate editable arrangement. Channel 10 defaults to drums. The importer preserves note velocity, converts sustain pedal holds into note lengths and reads section markers, tempo and meter.
+
+Use **Export → Export MIDI** for Live cycles, a full arrangement, a loop, a selection or a played pass. Choose a played pass for generative code. Export uses 960 ticks per quarter note and supports separate tracks (type 1) or a merged track (type 0). MIDI omits recorded audio, effects and automation. Keep a project backup to preserve sounds and mix settings.
+
+Phase reads Standard MIDI files of type 0 or 1 with a musical time division, up to 8 MiB and 32,768 notes. Type 2 and SMPTE timing are unsupported. Pitch bends and most controller messages are skipped. Unmapped drum keys use generic percussion. Split individual notes longer than 64 cycles before import.
+
+### Launch and record scenes
+
+1. Choose **Arrange → Scenes → New scene**. Phase suggests clips at the playhead and patterns on the remaining unmuted tracks. Select a different clip, a pattern or **Silence** for each track, then save the scene. Edit a scene before deleting a source it uses.
+2. Choose the launch and loop length, from a beat to eight bars. Click a scene to start, then another to queue it for the next available boundary. Each loop restarts the selected sources. A shorter clip leaves space until the next loop.
+3. For an editable take, enable **Record to Arrange** before launching. By default the take starts on the first free bar after the existing clips. **At playhead** can overlap them. Choose **Stop scenes** and **Keep in Arrange** or discard the take. Phase includes the full final loop. One undo removes the entire take.
+
+The take keeps pattern links, audio trims and clip offsets. Generative patterns can sound different on replay. Use an audio recording when you need the exact performance.
 
 ## Record and assemble takes
 
@@ -415,7 +439,7 @@ Code and patch imports are limited to 4,000,000 bytes per batch. ZIP archives al
 | Export audio → Separate WAV stems (ZIP) | One aligned stereo file per ungrouped track or group, plus one shared effects return when needed. A single pass preserves random choices and relative levels. Stems include the master level and bypass master processing and normalization. Use up to 16 files including effects, subject to the render memory limit. |
 | Record live mix | While playing, save up to three minutes of stereo WAV before monitor volume. Stop or **Save live WAV** finishes the file. Includes Csound, effects and live changes. External device returns need separate audio recording. |
 
-A cycle is four beats. At 120 BPM, eight cycles make 16 seconds. In Live choose the number of cycles. In Arrange export the full arrangement through the last clip or the selected range once, even while looping. Set **Effect tail** to include up to 30 seconds of decay without triggering more notes. The limit is ten minutes per render, subject to device memory. Outside take projects, the last code-level `setcpm` or `setcps` overrides the transport tempo. Live follows tempo changes in the pattern. Arrange uses one tempo for the timeline. The tempo input also updates simple `setcpm(120 / 4)` declarations.
+A cycle is four quarter notes. At 120 BPM, eight cycles make 16 seconds. In Live choose the number of cycles. In Arrange export the full arrangement through the last clip or the selected range once, even while looping. Set **Effect tail** to include up to 30 seconds of decay without triggering more notes. The limit is ten minutes per render, subject to device memory. Live follows tempo changes in the pattern. Arrange follows its tempo map when present. Without a map, the last code-level `setcpm` or `setcps` generally sets the tempo unless the project uses a fixed transport tempo. The tempo input also updates simple `setcpm(120 / 4)` declarations. For composition code, choose a single-tempo range. Audio and MIDI exports can span multiple tempos.
 
 ## Compatibility
 

@@ -27,7 +27,8 @@ import { packSong, recoverSong } from './studio/bundle'
 import Library from './sampler/Library'
 import { renderSong, compositionReport, getPerformanceTrace } from './engine'
 import { renderRange, sampleRate } from './studio/transport'
-import { secondsAt, ticksPerCycle } from './studio/time'
+import { ticksPerCycle } from './studio/time'
+import { gridFor } from './studio/conductor'
 import { strToU8, zipSync } from 'fflate'
 import { builtInSounds } from './synth'
 import './dialogs.css'
@@ -235,6 +236,7 @@ function Reference({ close, insert, patches }) {
   )
 }
 function audibleLayers(song, range, bpm) {
+  const clock = song.tempoMap?.length ? gridFor(song,bpm) : bpm
   const patterns = song.patterns.filter(p => p.kind === 'code' ? p.source.trim() : p.phrase.events.length)
   const destinations = new Set()
   if (song.mode === 'live') {
@@ -245,7 +247,7 @@ function audibleLayers(song, range, bpm) {
     for (const clip of song.clips) {
       const tick = Math.max(clip.start, range.start)
       if (clip.muted || tick >= Math.min(clip.start + clip.length, range.end)) continue
-      if (sources.has(clip.patternId) || (clip.assetId && regionAt(clip, assets.get(clip.assetId), tick, bpm)))
+      if (sources.has(clip.patternId) || (clip.assetId && regionAt(clip, assets.get(clip.assetId), tick, clock)))
         destinations.add(clip.trackId)
     }
   }
@@ -276,7 +278,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
     range.end += range.start
   }
   const tempo = resolved?.bpm ?? bpm
-  const seconds = live && resolved ? resolved.seconds : secondsAt(range.end - range.start, tempo)+Number(tail)
+  const seconds = live && resolved ? resolved.seconds : gridFor(live ? {} : song,tempo).duration(range.start,range.end)+Number(tail)
   const audible = audibleLayers(song, range, tempo)
   const outputs = stems ? stemList(song) : null
   const width = outputs ? outputs.length * 2 : channels
@@ -476,13 +478,15 @@ function useDialogRead(close) {
   return { read, error, dismiss }
 }
 
-function ImportDialog({ close, load }) {
+function ImportDialog({ close, load, setDialog }) {
   const { read, error, dismiss } = useDialogRead(close)
   const [hover, setHover] = useState(false)
   const [newSet, setNewSet] = useState(false)
   const [progress, setProgress] = useState('')
   const input = useRef()
   function select(files) {
+    if (files.length === 1 && /\.midi?$/i.test(files[0].name))
+      return setDialog({ kind:'midi', mode:'import', file:files[0] })
     if (files.length) read(async signal => {
       setProgress('')
       try {
@@ -499,7 +503,7 @@ function ImportDialog({ close, load }) {
         ref={input}
         type="file"
         multiple
-        accept={'.strudel,.js,.mjs,.txt,.orc,.zip' + (newSet ? '' : ',.json,' + recordingAccept)}
+        accept={'.strudel,.js,.mjs,.txt,.orc,.zip,.mid,.midi' + (newSet ? '' : ',.json,' + recordingAccept)}
         onChange={(e) => {
           select(e.target.files)
           e.target.value = ''
@@ -521,7 +525,7 @@ function ImportDialog({ close, load }) {
       >
         <Upload size={24} />
         <strong>{hover ? 'Drop to import' : 'Choose files or drop them here'}</strong>
-        <small>{newSet ? 'Strudel code or a ZIP of patterns' : 'Patterns, audio, video, sounds or a project backup'}</small>
+        <small>{newSet ? 'Strudel code or a ZIP of patterns' : 'Patterns, MIDI, audio, video, sounds or a project backup'}</small>
       </button>
       {progress && <p role="status">{progress}</p>}
       <label className="dialog-line">
@@ -804,6 +808,7 @@ export function ExportMenu({ playing, print, togglePrint, project, song, active,
       <button onClick={() => setDialog({ kind: 'audio' })}>
         <Music2 /> Export audio <small>WAV / MP3</small>
       </button>
+      <button onClick={() => setDialog({ kind: 'midi', mode: 'export' })}><Music2 /> Export MIDI <small>.mid</small></button>
       <button onClick={resample}><AudioLines /> Resample to Sound Lab</button>
       <button disabled={!playing || (print && !print.finish)} onClick={togglePrint}
         title="Record stereo audio before monitor volume for up to three minutes. Stop saves the WAV.">

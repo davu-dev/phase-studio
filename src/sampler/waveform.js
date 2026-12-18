@@ -12,7 +12,7 @@ export function waveform(buffer, overview = false) {
     }
     return { samples: overview ? null : samples, peaks }
   })
-  return function draw(canvas, start, end, loop) {
+  return function draw(canvas, start, end, loop, frameAt) {
     const scale = window.devicePixelRatio || 1
     const width = canvas.width = Math.min(8192, Math.round(canvas.clientWidth * scale))
     const height = canvas.height = Math.round(canvas.clientHeight * scale)
@@ -28,12 +28,13 @@ export function waveform(buffer, overview = false) {
       const coarse = overview || stride > block
       const step = coarse ? block : 1
       for (let x = 0; x < width; x++) {
-        let from = start + stride * x
-        let to = Math.min(end, start + stride * (x + 1))
+        let from = frameAt ? frameAt(x / width) : start + stride * x
+        let to = Math.min(end, frameAt ? frameAt((x + 1) / width) : start + stride * (x + 1))
         if (loop) {
           const period = loop.end - loop.start
+          const span = to - from
           from = loop.start + (from - loop.start) % period
-          to = Math.min(loop.end, from + stride)
+          to = Math.min(loop.end, from + span)
         }
         const left = Math.floor(from / step)
         const right = Math.min(Math.ceil(to / step), coarse ? peaks.length / 2 : samples.length)

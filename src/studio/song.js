@@ -92,7 +92,7 @@ export function restoreProjectV2(data, newId) {
 
 // Only the fields used to compile and query music cross the worker boundary.
 // In particular, never clone sample bytes, patches or recording data.
-export function scoreInput({ profile, runtimePin, mode, bpm, tempoSource, patterns, clips = [], assets = [], patches = [], instruments = [] }) {
+export function scoreInput({ profile, runtimePin, mode, bpm, tempoSource, tempoMap, patterns, clips = [], assets = [], patches = [], instruments = [] }) {
   const source = ({ slug, assetId, trimFrames }) => ({
     slug, assetId, ...(trimFrames && { trimFrames: { start: trimFrames.start, end: trimFrames.end } }),
   })
@@ -101,6 +101,7 @@ export function scoreInput({ profile, runtimePin, mode, bpm, tempoSource, patter
   ]))
   return {
     profile: profile ?? 'strudel', runtimePin: runtimePin ?? currentPin, mode, bpm, ...(tempoSource && { tempoSource }),
+    ...(mode === 'arrange' && tempoMap?.length && { tempoMap, bpm: tempoMap[0].bpm, tempoSource: 'transport' }),
     patchSlugs: patches.map(p => p.slug),
     patterns: patterns.map(({ id, name, kind, source, phrase, homeTrackId }) => ({
       id, name, kind, homeTrackId, ...(kind === 'code' ? { source } : { phrase }),

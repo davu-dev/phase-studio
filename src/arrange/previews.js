@@ -4,7 +4,7 @@ import { sampleSounds } from '../sampler/instrument.js'
 // Compare actual musical content, including drafts and shared helpers.
 // Selecting a file or expanding the mixer does not invalidate a pass.
 export function previewKey(song) {
-  return JSON.stringify([song.id,song.bpm,song.tempoSource,song.loop,song.clips,
+  return JSON.stringify([song.id,song.bpm,song.tempoSource,song.tempoMap,song.meterMap,song.loop,song.clips,
     song.patterns.map(p=>[p.id,p.homeTrackId,p.source??p.phrase]),
     song.patches,song.instruments,song.sampleLocks,song.samplePacks,song.lanes])
 }

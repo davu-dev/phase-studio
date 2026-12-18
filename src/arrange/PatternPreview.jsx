@@ -3,7 +3,7 @@ import { getPreviewTrace } from '../engine.js'
 import { previewKey, readablePhrases, performanceMarks, staticMarks } from './previews.js'
 
 export function usePreviews(song,playing,visible) {
-  const key=useMemo(()=>visible?previewKey(song):null,[visible,song.id,song.bpm,song.tempoSource,song.loop,song.clips,song.patterns,song.patches,song.instruments,song.sampleLocks,song.samplePacks,song.lanes])
+  const key=useMemo(()=>visible?previewKey(song):null,[visible,song.id,song.bpm,song.tempoSource,song.tempoMap,song.meterMap,song.loop,song.clips,song.patterns,song.patches,song.instruments,song.sampleLocks,song.samplePacks,song.lanes])
   const phrases=useMemo(()=>visible?readablePhrases(song):new Map(),
     [visible,song.patterns,song.patches,song.instruments,song.sampleLocks,song.samplePacks])
   const [pass,set]=useState(null)

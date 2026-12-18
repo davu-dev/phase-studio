@@ -6,6 +6,7 @@ import { playedValue } from './capture.js'
 import { compileScore } from '../studio/score.js'
 import { checkCodeLimits, runsPatterns } from '../studio/song.js'
 import { secondsAt, ticksAt, ticksPerCycle } from '../studio/time.js'
+import { gridFor } from '../studio/conductor.js'
 import { renderPlan, scheduleWindow } from '../studio/transport.js'
 import { resolveVoice, supportsSound } from '../synthVoices.js'
 import { drumLengths } from '../synthDrums.js'
@@ -198,7 +199,18 @@ async function finish(report, source, range, patches = [], played = false, song)
   return report
 }
 
+// Portable Strudel code carries one tempo. Reject a changing range instead
+// of certifying code that would replay at the wrong speed.
+function rangeTempo(song, range) {
+  if (song?.mode !== 'arrange' || !song.tempoMap?.length) return
+  if (song.tempoMap.some(p=>p.tick>range.start && p.tick<range.end))
+    throw Error('Choose a single-tempo range for composition code. MIDI and audio export follow the full tempo map.')
+  return gridFor(song).bpm(range.start)
+}
+
 export async function exportScore(song, range) {
+  const tempo = rangeTempo(song,range)
+  if (tempo) song = {...song,bpm:tempo,tempoSource:'transport'}
   const live = song.mode === 'live'
   const candidates = live ? song.patterns.map(p => ({
     patternId: p.id, trackId: p.homeTrackId, start: 0, length: range.end, offset: 0,
@@ -231,7 +243,8 @@ export async function exportScore(song, range) {
 
 // Explicit conversion, using one already played pass of a single generation.
 export async function exportPlayed(trace, range, song) {
-  checkRange(range, trace.bpm)
+  const bpm = rangeTempo(song,range) ?? trace.bpm
+  checkRange(range,bpm)
   const events = trace.events.filter(e => e.pass === range.pass && e.tick >= range.start && e.tick < range.end)
-  return finish({ bpm: trace.bpm, files: [], omissions: [] }, events, range, trace.patches, true, song)
+  return finish({ bpm, files: [], omissions: [] }, events, range, trace.patches, true, song)
 }

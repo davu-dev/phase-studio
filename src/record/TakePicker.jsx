@@ -24,7 +24,7 @@ export default function TakePicker({ song, clip, selection, bpm, assets, readAss
     }).filter(row => row.start < row.end)
   if (choices.length < 2) return null
   const range = choices.find(row => row.takeId === chosen) ?? choices[0]
-  const duration = secondsAt(range.end - range.start, bpm)
+  const duration = bpm.duration ? bpm.duration(range.start, range.end) : secondsAt(range.end - range.start, bpm)
   async function audition() {
     if (preview) return preview.abort()
     const control = new AbortController()

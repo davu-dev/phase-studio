@@ -29,6 +29,8 @@ import {
   Download,
   Ellipsis,
   FilePlus2,
+  FileMusic,
+  LayoutGrid,
   Folder,
   Keyboard,
   PanelLeft,
@@ -64,6 +66,9 @@ import { phraseKind, readPhrase } from './visual/code'
 import { addClip, newClip } from './arrange/placements'
 import { duplicateCode } from './strudel/duplicate.js'
 import Timeline from './arrange/Timeline'
+import MidiDialog from './midi/MidiDialog'
+import SceneLauncher from './arrange/SceneLauncher'
+import { gridFor } from './studio/conductor'
 import Recorder, { RecordButton } from './record/Recorder'
 import NoteReview from './record/NoteReview'
 import Resample from './resample/Resample'
@@ -195,7 +200,7 @@ const signature = (p, mediaRevision) => JSON.stringify([
   p.patterns.map(f => [f.id, f.homeTrackId, f.source ?? f.phrase]), p.bpm, p.tempoSource, p.patches.map(({ name, ...sound }) => sound),
   p.instruments.map(({ name, ...settings }) => settings),
   p.assets.map(a => [a.id, a.frames, a.sampleRate, a.channels]),
-  p.mode, p.mode === 'arrange' && [p.clips, p.loop],
+  p.mode, p.mode === 'arrange' && [p.clips, p.loop, p.tempoMap, p.meterMap],
 ])
 async function openSession() {
   let store
@@ -300,7 +305,8 @@ function StudioView({ initial, store }) {
     playing = !!performance,
     dirty = playing && performance.key !== signature(project, mediaRevision)
   const resolved = performance ?? (paused && pausedPerformance.key === signature(project, mediaRevision) ? pausedPerformance : null)
-  const bpm = resolved?.bpm ?? project.bpm
+  const bpm = (arrange && project.tempoMap?.[0]?.bpm) || (resolved?.bpm ?? project.bpm)
+  const grid = useMemo(() => arrange ? gridFor(project,bpm) : null, [arrange,project.tempoMap,project.meterMap,bpm])
   const canRecord = arrange && !playing && !pending && !print && !recording
   function changeFile(id, changes) {
     const edits = []
@@ -482,7 +488,7 @@ function StudioView({ initial, store }) {
     const first = take.changes[0].song
     const name = unique(first.name.slice(0, 54) + ' take', studio.projects)
     const base = copySong({ ...first, mode: 'arrange', bpm: take.bpm, name,
-      clips: [], lanes: [], loop: null, markers: [] }, uid)
+      clips: [], scenes: [], lanes: [], loop: null, markers: [], tempoMap: [], meterMap: [] }, uid)
     const edits = recordPerformance({ ...take, base, newId: uid }, take.changes)
     const result = checkLive(applyBatch(base, { projectId: base.id, revision: 0, edits }))
     if (!result.clips.length) throw Error('No audible placements. Unmute a track and play a longer section.')
@@ -730,7 +736,7 @@ function StudioView({ initial, store }) {
         volume: .85, muted: false, solo: false, pan: 0, outputId: 'master' }
       edits.push({ type: 'add', targetId: project.id, payload: { track } })
     }
-    const clip = newRegion(uid(), asset, trackId, start, arrange ? bpm : project.bpm)
+    const clip = newRegion(uid(), asset, trackId, start, project.tempoMap?.length ? gridFor(project,bpm) : bpm)
     try {
       update(undefined, [...edits, addClip(project, clip)])
       switchMode('arrange', false)
@@ -866,8 +872,10 @@ function StudioView({ initial, store }) {
         changes.active = blank.id
       }
     }
-    update(changes, edits)
-    if (remove) halt()
+    try {
+      update(changes, edits)
+      if (remove) halt()
+    } catch (e) { notify(e.message) }
   }
   function appendFiles(list, sounds = [], apply = update) {
     if (!list.length) throw Error('No Strudel files found.')
@@ -941,8 +949,11 @@ function StudioView({ initial, store }) {
     const { id, homeTrackId } = edit.payload.pattern
     edit.payload.pattern = { id, name, homeTrackId, ...content }
     const edits = [...soundEdits, edit]
-    if (arrange && start != null) edits.push(addClip(project,
-      newClip(uid(), id, homeTrackId, start, content.phrase?.length)))
+    if (arrange && start != null) {
+      const bar = grid.position(start).bar
+      const length = content.phrase?.length ?? (grid.tick(bar+4) - grid.tick(bar))
+      edits.push(addClip(project,newClip(uid(),id,homeTrackId,start,length)))
+    }
     const selection = { active: id, open: [...open, id] }
     const song = state.documentSong
     checkBackupLimits(applyBatch(song, { projectId: song.id, revision: song.revision, edits, selection }))
@@ -1501,6 +1512,20 @@ function StudioView({ initial, store }) {
   function openTool(kind) {
     if (innerWidth <= 820) showExplorer(false)
     if(kind==='modular') return openCanvas()
+    if (kind==='scenes') {
+      if (recording || reviewTake || print) return notify('Finish capture before launching scenes.')
+      state.commit()
+      const cursor = playing ? getTick() : position
+      const open = () => {
+        if (playing || pending || paused) halt()
+        stopPreview()
+        setDialog({kind,position:cursor})
+      }
+      if (!requestTrust(open,false,true)) open()
+      return
+    }
+    if (kind === 'import-midi' || kind === 'export-midi')
+      return setDialog({ kind:'midi', mode:kind === 'import-midi' ? 'import' : 'export' })
     setDialog({ kind })
   }
   const studioNav = (
@@ -1553,6 +1578,7 @@ function StudioView({ initial, store }) {
           switchMode={switchMode}
           position={position}
           locate={locate}
+          grid={grid} mapped={!!(arrange && project.tempoMap?.length)}
           fixedTempo={project.tempoSource === 'transport'} calculated={resolved?.calculated}
           bpm={bpm}
           setTempo={setTempo}
@@ -1670,6 +1696,16 @@ function StudioView({ initial, store }) {
           <div className={'code-view ' + (view === 'lab' ? 'hidden' : '')}>
             {arrange && (
               <Timeline key={project.id} song={state.documentSong} visible={view === 'timeline' && !expanded}
+                stopForEdit={() => { if (playing || pending || paused) halt() }}
+                tools={<>
+                  <button title="Scene launcher" aria-label="Scenes" onClick={() => openTool('scenes')}>
+                    <LayoutGrid /><span>Scenes</span>
+                  </button>
+                  <MenuButton aria-label="MIDI files" title="MIDI files" menu={<>
+                    <button onClick={() => openTool('import-midi')}>Import MIDI</button>
+                    <button onClick={() => openTool('export-midi')}>Export MIDI</button>
+                  </>}><FileMusic /><span>MIDI files</span></MenuButton>
+                </>}
                 onTranscribe={transcribe}
                 onEditRecording={editRecording}
                 recorder={<RecordButton song={state.documentSong} open={openRecorder} saved={state.status.saved}
@@ -1913,7 +1949,7 @@ function StudioView({ initial, store }) {
         )}
       </footer>
       {permission}
-      {dialog?.kind === 'actions' ? <QuickActions close={() => setDialog(null)}
+      {dialog?.kind === 'actions' ? <QuickActions arrange={arrange} close={() => setDialog(null)}
         resample={() => openResample()}
         editRecording={project.assets.length ? () => editRecording(assets.get(sound?.assetId) ?? project.assets.at(-1)) : undefined}
         openRecorder={canRecord ? openRecorder : undefined}
@@ -1926,6 +1962,19 @@ function StudioView({ initial, store }) {
           setPanel(name)
         }}
       /> : dialog?.kind === 'connections' ? <Connections liveBusy={playing || pending} onImportReturn={(file, signal) => load([file], signal)} onClose={()=>setDialog(null)}/> :
+      dialog?.kind === 'scenes' ? <SceneLauncher song={state.documentSong} position={dialog.position}
+        sampleHost={sampleHost} readAsset={readMedia} update={update} close={()=>setDialog(null)}
+        placed={(start,count)=>{
+          setDialog(null)
+          setPosition(start)
+          notify(count + ' scene clips added · Undo once to remove the take')
+        }} /> :
+      dialog?.kind === 'midi' ? <MidiDialog mode={dialog.mode} file={dialog.file} song={state.documentSong}
+        selection={arrange ? selection : null} trace={getPerformanceTrace(project.id)} notify={notify}
+        close={() => setDialog(null)} onImport={song => {
+          const name = unique(song.name.slice(0,64), studio.projects)
+          return changeProject({ ...song, name }) ?? false
+        }} /> :
       dialog?.kind === 'workspace' ? <Workspace file={file} shared={dialog.shared} close={()=>setDialog(null)}
         open={openPattern} insert={code=>{trusted.current=null; setDialog(null); insert(code)}}/> :
       dialog?.kind === 'resample' ? <Resample key={project.id} song={state.documentSong}
@@ -1958,7 +2007,7 @@ function StudioView({ initial, store }) {
       dialog?.kind === 'recorder' ? <Recorder key={project.id} song={state.documentSong} tick={dialog.tick}
         initialTrack={dialog.track} readAsset={readMedia} sampleHost={sampleHost} volume={prefs.volume}
         close={() => setDialog(null)} save={saveRecording} /> :
-      dialog?.kind === 'transcribe' ? <NoteReview asset={dialog.asset} trimFrames={dialog.trimFrames}
+      dialog?.kind === 'transcribe' ? <NoteReview song={state.documentSong} tick={dialog.start} asset={dialog.asset} trimFrames={dialog.trimFrames}
         bpm={bpm} tempoMap={dialog.tempoMap} voices={voices} readAsset={readMedia} volume={prefs.volume}
         close={() => setDialog(null)}
         save={phrase => copyLayer(dialog.asset.name, { kind: 'notes', phrase }, 'notes', dialog.start, undefined, false)} /> :

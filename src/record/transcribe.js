@@ -17,10 +17,11 @@ export function reviewClock(bpm, tempoMap, offsetSeconds = 0) {
 
 // Review and snap on the recorded beat grid. The piano roll uses the
 // project tempo, so map both ends of each note through the preview clock.
-export function arrangeNotes(phrase, bpm, tempoMap, offsetSeconds) {
+export function arrangeNotes(phrase, clock, tempoMap, offsetSeconds, start = 0) {
   if (!tempoMap?.length) return phrase
-  const seconds = reviewClock(bpm, tempoMap, offsetSeconds)
-  const projectTick = tick => Math.round(ticksAt(seconds(tick), bpm))
+  const seconds = reviewClock(clock, tempoMap, offsetSeconds)
+  const projectTick = tick => Math.round(clock.advance
+    ? clock.advance(start, seconds(tick)) - start : ticksAt(seconds(tick), clock))
   const length = Math.max(1, projectTick(phrase.length))
   if (length > maxPhraseTicks) throw Error('Select up to 64 bars at the project tempo.')
   const events = phrase.events.map(event => {

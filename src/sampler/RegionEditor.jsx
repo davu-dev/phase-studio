@@ -4,9 +4,8 @@ import { IconButton } from '../ui'
 import { previewRegion } from '../engine'
 import TakePicker from '../record/TakePicker'
 import { clipEdit } from '../arrange/placements'
-import { secondsAt, ticksAt } from '../studio/time'
 import { loadBuffer } from './buffers'
-import { crossfade, regionAt, regionSettings } from './regions'
+import { crossfade, regionAt, regionSettings, regionTicks } from './regions'
 import { NumberField, useRecording, WaveEditor } from './Sampler'
 import { waveform } from './waveform'
 
@@ -72,7 +71,9 @@ export function useOverviews(readAsset, mediaRevision) {
 export function ClipWaveform({ clip, asset, bpm, overviews }) {
   const canvas = useRef()
   const [missing, setMissing] = useState(false)
-  const { sourceFrame, frames, loopFrames, fades } = regionAt(clip, asset, clip.start, bpm)
+  const { sourceFrame, fraction, frames, loopFrames, fades } = regionAt(clip, asset, clip.start, bpm)
+  const first = sourceFrame + fraction
+  const length = regionTicks(clip.start, frames / asset.sampleRate, bpm)
   useEffect(() => {
     const el = canvas.current
     let closed = false, observer
@@ -80,16 +81,20 @@ export function ClipWaveform({ clip, asset, bpm, overviews }) {
       if (closed) return
       setMissing(!draw)
       if (!draw) return
-      observer = new ResizeObserver(() => draw(el, sourceFrame, sourceFrame + frames, loopFrames))
+      const frameAt = bpm.tempoMap?.length > 1
+        ? ratio => first + bpm.duration(clip.start, clip.start + ratio * length) * asset.sampleRate
+        : null
+      observer = new ResizeObserver(() => draw(el, first, first + frames, loopFrames, frameAt))
       observer.observe(el)
     })
     return () => { closed = true; observer?.disconnect() }
-  }, [overviews, asset, sourceFrame, frames, loopFrames])
-  return <span className="audio-peaks" style={{ width: 100 * frames / asset.sampleRate / secondsAt(clip.length, bpm) + '%' }}>
+  }, [overviews, asset, first, frames, loopFrames, bpm, clip.start, length])
+  return <span className="audio-peaks" style={{ width: 100 * length / clip.length + '%' }}>
     <canvas ref={canvas} />
     {missing && <strong>Offline</strong>}
     {fades.some(f => f.gain < 1) && <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-      <polyline points={fades.map(({ frame, gain }) => [frame / frames * 100, 100 - gain * 100].join(',')).join(' ')} />
+      <polyline points={fades.map(({ frame, gain }) =>
+        [regionTicks(clip.start, frame / asset.sampleRate, bpm) / length * 100, 100 - gain * 100].join(',')).join(' ')} />
     </svg>}
   </span>
 }
@@ -119,7 +124,8 @@ export default function RegionEditor({ song, selection, select, clip, asset, ass
     const offset = next.start !== visible.start ? next.start : Math.min(clip.offset, next.end - 1)
     const settings = { ...region, trimFrames: next }
     delete settings.origin
-    const length = loop ? clip.length : Math.max(clip.length, Math.ceil(ticksAt((next.end - offset) / asset.sampleRate, bpm)))
+    const length = loop ? clip.length : Math.max(clip.length,
+      Math.ceil(regionTicks(clip.start, (next.end - offset) / asset.sampleRate, bpm)))
     edit({ offset, region: settings, length })
   }
   async function listen() {

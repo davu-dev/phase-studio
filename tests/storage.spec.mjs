@@ -180,11 +180,22 @@ test('v1 and v2 backups load into fresh songs, reject invalid Live layouts and n
   await page.reload()
   await expect(page.locator('.cm-content')).toContainText('Do not play me')
   await expect(page.locator('.readiness')).toHaveText('Ready')
-  data.project.mode = 'arrange'
-  data.project.tracks[0].pan = 0.5
-  await importBackup(page, data)
+  // Duplicate tabs are invalid. Arrange projects with panned tracks are
+  // valid and must retain the timing map without running their code.
+  const invalid = structuredClone(data)
+  invalid.project.open.push(invalid.project.active)
+  await importBackup(page, invalid)
   await expect(page.locator('dialog .failure')).toContainText('Live')
   await expect(page.locator('.project-selector')).toContainText('After dark 2')
+  await page.keyboard.press('Escape')
+  data.project.mode = 'arrange'
+  data.project.tracks[0].pan = 0.5
+  data.project.tempoMap = [{ tick: 0, bpm: 93 }, { tick: 3840, bpm: 116 }]
+  await importBackup(page, data)
+  await expect(page.locator('.project-selector')).toContainText('After dark 3')
+  await expect(page.getByLabel('Tempo', {exact:true})).toHaveValue('93')
+  await expect(page.getByRole('button',{name:'116 BPM',exact:true})).toBeVisible()
+  await expect(page.locator('.readiness')).toHaveText('Ready')
 })
 
 test('switching projects leaves the competing draft and other tab’s new song alone', async ({ page, context }) => {

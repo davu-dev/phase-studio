@@ -5,6 +5,21 @@ import { valueAt } from './automation.js'
 // Split every loop wrap and tempo change before interpolating in audio time.
 // This also schedules interpolation on silent windows and sustained notes.
 export function automationWindows(plan, from, until) {
+  if (plan.mapped) {
+    const spans = []
+    for (const {output, range} of plan.windows(from,until)) {
+      const seconds = tick => plan.secondsAt(output + tick - range.start)
+      let start = range.start
+      for (const {tick} of plan.grid.tempoMap) {
+        if (tick >= range.end) break
+        if (tick <= start) continue
+        spans.push({start,end:tick,seconds})
+        start = tick
+      }
+      spans.push({start,end:range.end,seconds})
+    }
+    return spans
+  }
   if (!plan.dynamic) return Array.from(plan.windows(from,until), ({output,range}) => ({
     ...range, seconds: tick => secondsAt(output+tick-range.start,plan.bpm),
   }))

@@ -1,13 +1,32 @@
 import { uid } from '../project.js'
 import { addClip } from '../arrange/placements.js'
-import { newRegion, regionAt, splitRegion } from '../sampler/regions.js'
-import { ticksAt } from '../studio/time.js'
+import { newRegion, regionAt, regionTicks, splitRegion } from '../sampler/regions.js'
+import { gridFor } from '../studio/conductor.js'
 import { checkRange } from '../studio/transport.js'
 
-export function takeRange(take, bpm = take.tempoMap?.[0]?.cps * 240) {
-  if (!Number.isFinite(bpm) || bpm <= 0) throw Error('Choose a valid tempo for these takes.')
-  const length = Math.ceil(ticksAt(take.frames / take.sampleRate, bpm))
+export function takeRange(take, clock = take.tempoMap?.[0]?.cps * 240) {
+  if (!clock?.advance && !(Number.isFinite(clock) && clock > 0)) throw Error('Choose a valid tempo for these takes.')
+  const length = Math.ceil(regionTicks(take.start, take.frames / take.sampleRate, clock))
   return { start: take.start, end: take.start + length }
+}
+
+// Anchor the captured grid to WAV frame zero, including any latency trim.
+// A draft can be recovered after the song has acquired a different map.
+export function recordingTempoMap(song, take) {
+  const tempoMap = take.arrangeTempoMap ?? song.tempoMap
+  if (!tempoMap?.length) return
+  const grid = gridFor({ tempoMap })
+  const { start, sampleRate = take.asset?.sampleRate, frames = take.asset?.frames, offsetFrames = 0 } = take
+  const points = [{ seconds: 0, cycle: 0, cps: grid.bpm(start) / 240 }]
+  for (const point of tempoMap) {
+    if (point.tick <= start) continue
+    const seconds = grid.duration(start, point.tick) + offsetFrames / sampleRate
+    if (seconds >= frames / sampleRate) break
+    const prev = points.at(-1), cps = point.bpm / 240
+    if (seconds <= 0) prev.cps = cps
+    else if (prev.cps !== cps) points.push({ seconds, cycle: prev.cycle + (seconds - prev.seconds) * prev.cps, cps })
+  }
+  return points
 }
 
 // Ranges are absolute, end-exclusive song ticks. Slice from the original
@@ -62,8 +81,9 @@ function place(song, clip, bpm, overdub) {
 }
 
 export function compEdits(song, takeId, range, bpm = song.bpm) {
-  const [clip] = comp(song.takes, [{ ...range, takeId }], bpm)
-  return place(song, clip, bpm, false)
+  const clock = song.tempoMap?.length && !bpm.advance ? gridFor(song, bpm) : bpm
+  const [clip] = comp(song.takes, [{ ...range, takeId }], clock)
+  return place(song, clip, clock, false)
 }
 
 // The caller batches these edits with any new track and WAV. Keep PCM,
@@ -72,15 +92,16 @@ export function takeEdits(song, capture, { overdub = false } = {}) {
   const { id, asset, trackId, bpm = song.bpm, tempoMap, offsetFrames = 0 } = capture
   if (!Number.isSafeInteger(offsetFrames) || offsetFrames >= asset.frames)
     throw Error('The offset would trim the whole take. Choose a smaller recording offset.')
-  const delay = Math.round(ticksAt(Math.max(0, -offsetFrames) / asset.sampleRate, bpm))
+  const clock = song.tempoMap?.length ? gridFor(song, bpm) : bpm
+  const delay = Math.round(regionTicks(capture.start, Math.max(0, -offsetFrames) / asset.sampleRate, clock))
   const crop = Math.max(0, offsetFrames)
   const take = {
     id, assetId: asset.id, trackId, start: capture.start + delay,
     offsetFrames: crop, frames: asset.frames - crop, sampleRate: asset.sampleRate,
-    tempoMap: tempoMap ?? [{ seconds: 0, cycle: 0, cps: bpm / 240 }],
+    tempoMap: tempoMap ?? recordingTempoMap(song, capture) ?? [{ seconds: 0, cycle: 0, cps: bpm / 240 }],
   }
-  const [clip] = comp([take], [{ takeId: id, ...takeRange(take, bpm) }], bpm)
-  const result = place(song, clip, bpm, overdub)
+  const [clip] = comp([take], [{ takeId: id, ...takeRange(take, clock) }], clock)
+  const result = place(song, clip, clock, overdub)
   result.edits.unshift({ type: 'add', targetId: song.id, payload: { take } })
   return result
 }

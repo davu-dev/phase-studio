@@ -1,0 +1,37 @@
+.midi-file {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.midi-report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 18px;
+  font-size: .9rem;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.midi-parts {
+  max-height: 34dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.midi-parts .dialog-line {
+  padding: 8px 4px 8px 0;
+}
+.midi-parts select {
+  width: min(154px, 46%);
+}
+.midi-warnings {
+  margin: 10px 0;
+  padding-left: 18px;
+  max-height: 17dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: .8125rem;
+  line-height: 1.55;
+  color: #ffcb80;
+}

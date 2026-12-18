@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Circle, Headphones, Mic, Square, Undo2 } from 'lucide-react'
 import { Modal } from '../ui'
 import { download, uid } from '../project'
 import { playSong, stop } from '../engine'
-import { ticksPerBeat } from '../studio/time'
+import { gridFor } from '../studio/conductor'
+import { secondsAt } from '../studio/time'
 import { armInput, listInputs } from '../platform/input'
 import { beginTake, listDrafts, discardTake, recoverTake } from './takes'
 import { cue } from './session'
@@ -77,11 +78,14 @@ export default function Recorder({ song, tick, initialTrack, readAsset, sampleHo
   const [tempo, setTempo] = useState(song.bpm)
   const idle = phase === 'idle', armed = phase === 'armed', active = phase === 'active'
   const mix = device === 'mix', split = !mix && channels === 'split'
-  const beat = tick / ticksPerBeat + (active && elapsed > 0 ? elapsed * tempo / 60 : 0)
+  const grid = useMemo(() => gridFor(song, tempo), [song, tempo])
+  const currentTick = active && elapsed > 0 ? grid.advance(tick, elapsed) : tick
+  const { bar, beat, subtick } = grid.position(currentTick)
   const ready = idle || armed
   const waiting = active && elapsed < 0
   const separate = device && devices.length > 1 && !mix && !split
-  const remainingBeats = Math.min(count * 4, Math.ceil(-elapsed * tempo / 60))
+  const remainingBeats = Math.min(count * grid.meter(tick).numerator,
+    Math.ceil(-elapsed / secondsAt(grid.beatTicks(tick), grid.bpm(tick))))
 
   function refresh() {
     listDrafts(song.id).then(rows => setDrafts(rows.filter(r => !song.takes.some(t => t.id === r.id))))
@@ -205,7 +209,7 @@ export default function Recorder({ song, tick, initialTrack, readAsset, sampleHo
       control.signal.throwIfAborted()
       const { context, bpm, mixBus } = clock
       if (mix) input.connectSource(mixBus)
-      const origin = cue(clock, count, click, control.signal, tick)
+      const origin = cue({ ...clock, grid: gridFor(song, bpm) }, count, click, control.signal, tick)
       session.origin = origin
       setTempo(bpm)
       const sources = split && input.channels === 2
@@ -216,7 +220,7 @@ export default function Recorder({ song, tick, initialTrack, readAsset, sampleHo
         session.takes.push(beginTake(source.input, {
           projectId: song.id, trackId: i ? uid() : track || uid(),
           name: (name.trim() || 'Take') + source.suffix,
-          origin, tick, bpm, offsetFrames: +offset, channel:source.channel,
+          origin, tick, bpm, offsetFrames: +offset, channel:source.channel, arrangeTempoMap:song.tempoMap,
           onLimit: reason => finish(session, reason),
         }))
       }
@@ -241,7 +245,7 @@ export default function Recorder({ song, tick, initialTrack, readAsset, sampleHo
         monitor.gain.value = volume
         monitor.connect(context.destination)
         control.signal.addEventListener('abort', () => monitor.disconnect(), { once: true })
-        recordPass({ context, monitor, bpm: song.bpm })
+        recordPass({ context, monitor, bpm: grid.bpm(tick) })
       }
       if (!control.signal.aborted) setPhase('active')
     } catch (e) {
@@ -291,7 +295,7 @@ export default function Recorder({ song, tick, initialTrack, readAsset, sampleHo
                 ({ idle:'Ready', finding:'Finding inputs…', arming:'Connecting…', starting:'Preparing audio…', saving:'Saving…' })[phase]}
             </strong>
             <small>{waiting && count ? remainingBeats + (remainingBeats === 1 ? ' beat to start' : ' beats to start') :
-              'Bar ' + (Math.floor(beat / 4) + 1) + ' · Beat ' + (active ? Math.floor(beat % 4) + 1 : +(beat % 4 + 1).toFixed(2))} · {+tempo.toFixed(2)} BPM</small>
+              'Bar ' + bar + ' · Beat ' + (active ? beat : +(beat + subtick / grid.beatTicks(tick)).toFixed(2))} · {+grid.bpm(currentTick).toFixed(2)} BPM</small>
           </div>
           <output aria-live="off">{waiting ? '−' : ''}{time(elapsed)}</output>
         </div>

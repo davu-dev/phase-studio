@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test'
+
+const button = (page,name) => page.getByRole('button',{name,exact:true})
+async function create(page,name,solo=false) {
+  await button(page,'New scene').click()
+  await page.getByLabel('Scene name').fill(name)
+  if (solo) {
+    const slots = page.locator('.scene-slots select')
+    for (let i=1; i<await slots.count(); i++) await slots.nth(i).selectOption('')
+  }
+  await button(page,'Save scene').click()
+  await expect(button(page,'Launch '+name)).toBeVisible()
+}
+
+test('scene transitions follow the audio clock, then become a single undoable Arrange take',async ({page})=>{
+  await page.goto('/')
+  await button(page,'Arrange').click()
+  await button(page,'Arrange patterns').click()
+  await button(page,'Scenes').click()
+  await create(page,'Full')
+  await create(page,'Solo',true)
+  await button(page,'Record to Arrange').click()
+  await button(page,'Launch Full').click()
+  const active = name=>expect(button(page,'Launch '+name)).toHaveAttribute('aria-pressed','true',{timeout:12000})
+  await active('Full')
+  await button(page,'Launch Solo').click()
+  await active('Solo')
+  await button(page,'Stop scenes').click()
+  await button(page,'Keep in Arrange').click()
+  const clips = page.locator('.clip')
+  expect(await clips.count()).toBeGreaterThanOrEqual(11)
+  await button(page,'Undo project edit').click()
+  await expect(clips).toHaveCount(5)
+  await button(page,'Redo project edit').click()
+  await expect(page.getByText('Saved in this browser')).toBeVisible()
+  await page.reload()
+  await button(page,'Scenes').click()
+  await expect(button(page,'Launch Full')).toBeVisible()
+  await button(page,'Delete Solo').click()
+  await expect(button(page,'Launch Solo')).toHaveCount(0)
+})
+
+test('narrow scene launcher can preview beat loops without saving placements',async ({page})=>{
+  await page.setViewportSize({width:375,height:800})
+  await page.goto('/')
+  await button(page,'Arrange').click()
+  await button(page,'Scenes').click()
+  await create(page,'Beat')
+  await page.getByLabel('Launch and loop').selectOption('beat')
+  await button(page,'Launch Beat').click()
+  await expect(page.locator('.scene-clock')).toContainText('Beat 2',{timeout:12000})
+  await button(page,'Stop scenes').click()
+  await button(page,'Close').click()
+  await expect(page.locator('.clip')).toHaveCount(0)
+})

@@ -1,0 +1,85 @@
+.scene-settings, .scene-row, .scene-launch, .scene-clock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.scene-settings {
+  margin: 8px 0 14px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.scene-settings label {
+  flex: 1 1 120px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.scene-settings select {
+  margin-top: 5px;
+  width: 100%;
+  min-height: 36px;
+}
+.scene-arm[aria-pressed=true] {
+  color: #ff8585;
+  border-color: currentColor;
+}
+.scene-clock {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+.scene-clock strong {
+  color: var(--accent);
+}
+.scene-list, .scene-slots {
+  overflow-y: auto;
+  max-height: 40dvh;
+  overscroll-behavior: contain;
+}
+.scene-slots .dialog-line {
+  padding: 8px 0;
+}
+.scene-slots span {
+  border-left: solid 3px;
+  padding-left: 8px;
+  overflow-wrap: anywhere;
+}
+.scene-slots select {
+  width: 56%;
+  flex-shrink: 0;
+}
+.scene-row {
+  padding-block: 4px;
+}
+.scene-row .scene-launch {
+  text-align: left;
+  padding: 10px 12px;
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.scene-row .scene-launch span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.scene-row .scene-launch svg {
+  width: 15px;
+  color: var(--accent);
+}
+.scene-row .scene-launch:hover, .scene-row .scene-launch[aria-pressed=true] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+.scene-row .scene-launch[data-queued=true] {
+  border: 1px dashed var(--accent);
+}
+.scene-launch small {
+  color: var(--muted);
+  white-space: nowrap;
+}

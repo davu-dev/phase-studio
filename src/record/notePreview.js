@@ -1,6 +1,7 @@
 import { liveContext, releaseAudio, startTransport } from '../liveAudio.js'
 import { loadBuffer } from '../sampler/buffers.js'
 import { reviewClock } from './transcribe.js'
+import { cpsAt } from '../strudel/clock.js'
 import { createSynth } from '../synth.js'
 
 // A review lives outside the transport. Cancel also owns pending device
@@ -47,7 +48,8 @@ export async function notePreview({ buffer, start, end, bpm, tempoMap, volume, p
     while (next < events.length && seconds(events[next].tick) <= elapsed + .15) {
       const { sound, midi, tick, duration, velocity } = events[next++]
       const at = seconds(tick)
-      synth.trigger({ s: sound, note: midi, gain: velocity }, origin + at, seconds(tick + duration) - at, bpm / 240)
+      const cps = tempoMap?.length ? cpsAt(at + offset, tempoMap) : bpm / 240
+      synth.trigger({ s: sound, note: midi, gain: velocity }, origin + at, seconds(tick + duration) - at, cps)
     }
     if (elapsed >= seconds(phrase.length) + .25) done()
   }

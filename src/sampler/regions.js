@@ -7,9 +7,15 @@ export function regionSettings(clip, asset) {
   }
 }
 
-export function newRegion(id, asset, trackId, start, bpm) {
+// WAVs retain their sample rate. Tempo changes affect only how much of
+// the ruler they occupy and where a seek falls in the recording.
+export function regionTicks(start, seconds, clock) {
+  return clock.advance ? clock.advance(start, seconds) - start : ticksAt(seconds, clock.bpm ?? clock)
+}
+
+export function newRegion(id, asset, trackId, start, clock) {
   return {
-    id, assetId: asset.id, trackId, start, length: Math.ceil(ticksAt(asset.frames / asset.sampleRate, bpm)),
+    id, assetId: asset.id, trackId, start, length: Math.ceil(regionTicks(start, asset.frames / asset.sampleRate, clock)),
     offset: 0, clock: 'local', muted: false, region: regionSettings({}, asset),
   }
 }
@@ -30,6 +36,27 @@ function position(region, { frame, ticks, bpm }, rate) {
   const x = frame + framesAt(ticks, rate, bpm)
   const { start, end } = region.trimFrames
   return region.loop && x >= end ? start + (x - start) % (end - start) : x
+}
+
+// Addition of fractional frame intervals can put an exact loop boundary
+// a few ulps below the last frame. Keep fractional phase everywhere else.
+function snapFrame(frame) {
+  return Math.abs(frame - Math.round(frame)) < 1e-7 ? Math.round(frame) : frame
+}
+
+function originAt(clip, asset, tick, clock) {
+  if (!clock.duration) {
+    const origin = basis(clip, asset, clock.bpm ?? clock)
+    return { ...origin, ticks: origin.ticks + tick - clip.start }
+  }
+  const region = regionSettings(clip, asset)
+  const first = region.origin ? position(region, region.origin, asset.sampleRate) : clip.offset
+  const frame = snapFrame(first + clock.duration(clip.start, tick) * asset.sampleRate)
+  // Store only the exact source position at a mapped cut. It survives
+  // moving that clip or editing tempo points before it.
+  const origin = { frame, ticks: 0, bpm: clock.bpm(tick) }
+  origin.frame = position(region, origin, asset.sampleRate)
+  return origin
 }
 
 export function checkRegion(clip, asset) {
@@ -57,11 +84,10 @@ export function checkRegion(clip, asset) {
   }
 }
 
-export function splitRegion(clip, tick, id, asset, bpm) {
+export function splitRegion(clip, tick, id, asset, clock) {
   const region = regionSettings(clip, asset)
   const length = tick - clip.start
-  const origin = { ...basis(clip, asset, bpm) }
-  origin.ticks += length
+  const origin = originAt(clip, asset, tick, clock)
   const offset = Math.floor(position(region, origin, asset.sampleRate))
   if (offset >= region.trimFrames.end) throw Error('Split inside the trimmed recording.')
   return [
@@ -76,26 +102,33 @@ export function splitRegion(clip, tick, id, asset, bpm) {
 // even if the placement extends farther into silence.
 export function regionAt(clip, asset, tick, clock) {
   if (tick < clip.start || tick >= clip.start + clip.length) return null
-  const bpm = clock.bpm ?? clock
   const rate = asset.sampleRate
-  const framesFor = ticks => framesAt(ticks, rate, bpm)
+  const framesFor = ticks => clock.duration ? snapFrame(clock.duration(tick, tick + ticks) * rate)
+    : framesAt(ticks, rate, clock.bpm ?? clock)
   const region = regionSettings(clip, asset)
   const { trimFrames, loop, fadeInTicks, fadeOutTicks, headTicks = 0, tailTicks = 0 } = region
-  const origin = basis(clip, asset, bpm)
   const elapsed = tick - clip.start
-  const x = position(region, { ...origin, ticks: origin.ticks + elapsed }, rate)
+  const x = position(region, originAt(clip, asset, tick, clock), rate)
   const available = loop ? Infinity : trimFrames.end - x
   const frames = Math.min(available, framesFor(clip.length - elapsed))
   if (!(frames > 0)) return null
-  const head = framesFor(headTicks + elapsed)
-  const tail = Math.min(available, framesFor(clip.length - elapsed + tailTicks))
-  const attack = framesFor(fadeInTicks), release = framesFor(fadeOutTicks)
-  const points = [0, frames]
+  const head = headTicks + elapsed
+  const tail = Math.min(loop ? Infinity : regionTicks(tick, available / rate, clock), clip.length - elapsed + tailTicks)
+  const span = Math.min(tail, clip.length - elapsed)
+  const attack = fadeInTicks, release = fadeOutTicks
+  const points = [0, span]
   if (attack + release > head + tail) points.push((attack * tail - release * head) / (attack + release))
   else points.push(attack - head, tail - release)
-  const fades = [...new Set(points)].filter(f => f >= 0 && f <= frames).sort((a, b) => a - b)
-    .map(frame => ({ frame, gain: Math.min(1, attack ? (head + frame) / attack : 1,
-      release ? (tail - frame) / release : 1) }))
+  // Web Audio ramps in seconds. Split active fades at each tempo change
+  // so opposing fades remain complementary in musical time.
+  if (attack || release) for (const point of clock.tempoMap ?? []) {
+    const dt = point.tick - tick
+    if (dt >= span) break
+    if (dt > 0 && (dt < attack - head || dt > tail - release)) points.push(dt)
+  }
+  const fades = [...new Set(points)].filter(dt => dt >= 0 && dt <= span).sort((a, b) => a - b)
+    .map(dt => ({ frame: dt === span ? frames : framesFor(dt),
+      gain: Math.min(1, attack ? (head + dt) / attack : 1, release ? (tail - dt) / release : 1) }))
   const sourceFrame = Math.floor(x)
   return { sourceFrame, fraction: x - sourceFrame, frames, fades, loopFrames: loop ? trimFrames : null }
 }
@@ -126,10 +159,10 @@ export function scheduleRegion(ctx, buffer, region, when, output) {
   return { source, stop: (at = ctx.currentTime) => source.stop(Math.min(at, end)) }
 }
 
-export function crossfade(a, first, b, second, bpm) {
+export function crossfade(a, first, b, second, clock) {
   const end = (clip, asset) => {
-    const { frames } = regionAt(clip, asset, clip.start, bpm)
-    return clip.start + ticksAt(frames / asset.sampleRate, bpm)
+    const { frames } = regionAt(clip, asset, clip.start, clock)
+    return clip.start + regionTicks(clip.start, frames / asset.sampleRate, clock)
   }
   const firstEnd = end(a, first)
   const overlap = Math.round(firstEnd - b.start)

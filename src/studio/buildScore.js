@@ -1,9 +1,10 @@
 import { playedEvents } from '../arrange/played.js'
 import { addWindowEvent } from '../query-program.js'
-import { regionAt } from '../sampler/regions.js'
+import { regionAt, regionTicks } from '../sampler/regions.js'
 import { sampleKey } from '../strudel/sampleRegistry.js'
 import { compileSet } from '../strudel/modules.js'
 import { eventGain, soundKey } from '../synthVoices.js'
+import { gridFor } from './conductor.js'
 import { runsPatterns } from './song.js'
 import { secondsAt, ticksAt, ticksPerCycle } from './time.js'
 
@@ -11,7 +12,7 @@ function audioEvent(clip, asset, tick, bpm) {
   const region = regionAt(clip, asset, tick, bpm)
   if (!region) return
   const { sourceFrame, frames } = region
-  const durationTicks = Math.min(clip.start + clip.length - tick, ticksAt(frames / asset.sampleRate, bpm))
+  const durationTicks = Math.min(clip.start + clip.length - tick, regionTicks(tick,frames / asset.sampleRate,bpm))
   return {
     trackId: clip.trackId, clipId: clip.id, tick, durationTicks, sourceFrame,
     value: { assetId: asset.id }, locations: [],
@@ -34,8 +35,10 @@ export async function buildScore(song, logTarget, samples) {
         adsr:p.adsr, sampleRate:assets.get(sound.assetId).sampleRate })
     }
   }
-  const program = await compileSet(patterns, song, logTarget, slugs, samplers, samples)
-  const bpm = program?.bpm ?? song.bpm
+  const grid = !live && song.tempoMap?.length ? gridFor(song) : null
+  const score = grid ? {...song,bpm:grid.bpm(0),tempoSource:'transport'} : song
+  const program = await compileSet(patterns, score, logTarget, slugs, samplers, samples)
+  const bpm = program?.bpm ?? score.bpm
   const placements = live
     ? patterns.map(p => ({ patternId: p.id, trackId: p.homeTrackId, start: 0, length: Infinity, offset: 0 }))
     : song.clips
@@ -53,7 +56,7 @@ export async function buildScore(song, logTarget, samples) {
       if (event.tick !== tick || event.sampleGate == null || group == null ||
           !eventGain(event.value) || Number(event.value.speed) === 0) continue
       const clip = placements[order.get(event.clipId)]
-      const onset = Math.max(clip.start, tick - ticksAt(event.elapsed, bpm))
+      const onset = Math.max(clip.start, grid ? grid.advance(tick,-event.elapsed) : tick - ticksAt(event.elapsed, bpm))
       groups.set(group, Math.min(groups.get(group) ?? tick, onset))
       earliest = Math.min(earliest, onset)
     }
@@ -76,11 +79,11 @@ export async function buildScore(song, logTarget, samples) {
           if (onset < groups.get(group)) continue
           const key = soundKey(e.s ?? e.sound)
           if (!samples?.registry?.has(sampleKey(key, e.bank)) && (e.bank || !samplers.has(key))) continue
-          const elapsed = secondsAt(tick - onset, bpm)
+          const elapsed = grid ? grid.duration(onset,tick) : secondsAt(tick - onset, bpm)
           addWindowEvent(result, {
             trackId: clip.trackId, clipId: clip.id, fileId: event.fileId, tick, durationTicks: 0,
             chokeOnly: true, elapsed, value: e, entryElapsed: event.elapsed ?? 0,
-            sampleGate: event.sampleGate ?? Number(event.duration) * 240 / bpm,
+            sampleGate: event.sampleGate ?? (grid ? grid.duration(onset,onset + Number(event.duration)*ticksPerCycle) : Number(event.duration) * 240 / bpm),
           })
         }
         start = stop
@@ -91,7 +94,10 @@ export async function buildScore(song, logTarget, samples) {
   function events(range, resume = false) {
     program?.beginWindow?.()
     const result = []
-    for (const clip of placements) {
+    const launch = range.launch
+    const active = launch ? launch.indices.map(i => ({...placements[i],start:launch.start,
+      length:Math.min(placements[i].length,launch.end-launch.start)})) : placements
+    for (const clip of active) {
       const clipEnd = clip.start + clip.length
       const start = Math.max(clip.start, range.start)
       const end = Math.min(clipEnd, range.end)
@@ -99,12 +105,12 @@ export async function buildScore(song, logTarget, samples) {
       const entering = resume || (!live && start === clip.start)
       if (clip.assetId != null) {
         if (!entering && !range.resumeAudio) continue
-        const event = audioEvent(clip, assets.get(clip.assetId), start, bpm)
+        const event = audioEvent(clip, assets.get(clip.assetId), start, grid ?? bpm)
         if (event) addWindowEvent(result, event)
         continue
       }
       if (clip.performance) {
-        for (const e of playedEvents(clip,start,end,entering,bpm,samplers)) addWindowEvent(result,e)
+        for (const e of playedEvents(clip,start,end,entering,grid ?? bpm,samplers)) addWindowEvent(result,e)
         continue
       }
       if (!program) continue
@@ -113,7 +119,7 @@ export async function buildScore(song, logTarget, samples) {
       const origin = (clip.clock === 'song' ? 0 : clip.start) - clip.offset
       const from = (start - origin) / ticksPerCycle
       const to = (end - origin) / ticksPerCycle
-      for (const event of program.queryPattern(clip.patternId, from, to, entering, clip)) {
+      for (const event of program.queryPattern(clip.patternId, from, to, entering, clip, grid)) {
         // Multiply the Strudel fractions before conversion. Stored clip
         // bounds are integral, but generated subdivisions need not be.
         const tick = origin + Number(event.start.mul(ticksPerCycle))

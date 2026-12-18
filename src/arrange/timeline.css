@@ -12,7 +12,7 @@
   isolation: isolate;
   container-type: inline-size;
 }
-.timeline-tools, .clip-tools, .clip-fields, .arrange-start, .timeline label {
+.timeline-tools, .arrange-scale, .clip-tools, .clip-fields, .arrange-start, .timeline label {
   display: flex;
   gap: 6px;
   align-items: center;
@@ -79,6 +79,7 @@
   color: var(--text);
 }
 .timeline-scroll {
+  --section-height: calc(var(--marker-height) + var(--map-height));
   --ruler-height: calc(var(--section-height) + var(--bar-height) + var(--band-height));
   flex: 1;
   overflow: auto;
@@ -103,7 +104,15 @@
   background-size: var(--grid-size);
   pointer-events: none;
 }
-.ruler-row, .track-row {
+.song-grid.mapped::before, .song-grid.mapped .ruler { background-image: none }
+.meter-lines, .meter-lines i {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.song-grid > .meter-lines { inset: var(--ruler-height) 0 0 var(--rail-width) }
+.meter-lines i { background-image: var(--grid-lines) }
+.ruler-row, .track-row, .folder-row {
   display: grid;
   grid-template-columns: var(--rail-width) 1fr;
 }
@@ -191,7 +200,7 @@
   background-size: var(--grid-size);
 }
 .sections {
-  height: var(--section-height);
+  height: var(--marker-height);
   background: var(--bg);
   overflow: hidden;
   position: relative;
@@ -206,6 +215,17 @@
   white-space: nowrap;
   background: var(--timeline-accent);
 }
+.sections.map-strip { height: var(--map-height) }
+.timeline .map-strip button[title] {
+  color: #90bfff;
+  border-color: currentColor;
+  background: #6eaeff17;
+  overflow: hidden;
+  justify-content: start;
+  padding-inline: 3px;
+  font: 11px var(--mono);
+}
+.timeline .map-strip button:hover { background: #6eaeff30 }
 .bars {
   height: calc(var(--bar-height) - 1px);
   cursor: crosshair;
@@ -223,6 +243,7 @@
 .bars button:nth-child(4n + 1) {
   color: var(--accent);
 }
+.mapped .bars button { overflow: hidden; padding-inline: 2px }
 .interval {
   position: absolute;
   height: 6px;
@@ -299,7 +320,10 @@
   .timeline .clip .clip-notes + small {display:none}
 }
 @container timeline-clip (max-width: 54px) {
-  .timeline .clip small, .timeline .clip > svg { display: none }
+  .timeline .clip small, .timeline .clip > svg:not(.clip-notes) { display: none }
+}
+@container timeline-clip (max-width: 24px) {
+  .timeline .clip > .clip-notes { display: none }
 }
 .timeline .clip:hover, .timeline .clip[aria-pressed=true] {
   border-color: var(--track);
@@ -385,8 +409,20 @@
   padding: 5px;
 }
 .timeline-hint svg { width: 15px; height: 15px; margin-right: 4px }
+@container (max-width: 1290px) {
+  .timeline-tools [aria-label="Capture selection"] span { display: none }
+}
+@container (max-width: 1180px) {
+  .timeline-tools :is([aria-label="Add section"], [aria-label="Loop"]) span { display: none }
+}
+@container (max-width: 1070px) {
+  .timeline-tools :is(.record-audio, .new-pattern) span { display: none }
+}
+@container (max-width: 950px) {
+  .timeline-tools button span { display: none }
+}
 @container (max-width: 915px) {
-  .timeline-tools button span, .clip-tools button:nth-child(2) span {
+  .clip-tools button:nth-child(2) span {
     display: none;
   }
   .clip-fields label {
@@ -402,6 +438,9 @@
     max-width: none;
     font-size: 12px;
   }
+}
+@container (max-width: 700px) {
+  .timeline-tools, .arrange-scale { gap: 1px }
 }
 @container (max-width: 610px) {
   .timeline-scroll {
@@ -423,7 +462,7 @@
   }
   .timeline-tools select { max-width: 60px; padding-inline: 3px }
   .timeline-tools .zoom-percent { width: 42px }
-  .timeline-tools, .clip-tools {
+  .clip-tools {
     gap: 1px;
   }
   .clip-tools button span, .timeline-tools .divide, .timeline-tools label span, .timeline-hint span:last-child {
@@ -464,6 +503,11 @@
   .timeline-hint {
     font-size: 12px;
   }
+}
+@container (max-width: 540px) {
+  .arrange-scale { flex-basis: 100%; justify-content: end }
+  .arrange-scale label { margin-right: auto }
+  .timeline-tools .arrange-scale label span { display: inline }
 }
 @container (max-width: 374px) {
   .timeline-tools { gap: 0; padding-inline: 3px }
@@ -627,3 +671,95 @@
 .csound-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 16px 0; }
 .csound-fields label { display: grid; min-width: 0; gap: 6px; }
 .csound-fields :is(select,input) { min-width: 0; width: 100%; }
+
+.folder-row .rail-label {
+  padding-inline: 4px;
+  gap: 0;
+  background: color-mix(in srgb, var(--panel) 93%, var(--accent));
+}
+.folder-row .rail-label button:first-child {
+  flex: 1;
+  min-width: 0;
+  justify-content: start;
+  padding-inline: 2px;
+}
+.folder-row strong { text-align: left; font-size: 12px }
+.folder-row .rail-label button.icon { width: 26px; padding-inline: 3px }
+.folder-lane {
+  position: relative;
+  display: flex;
+  align-items: center;
+  background: var(--timeline-accent);
+  border-bottom: 1px solid var(--border);
+}
+.folder-lane i { position: absolute; opacity: 0.3 }
+.folder-lane span {
+  position: sticky;
+  left: calc(var(--rail-width) + 10px);
+  margin-inline: 10px;
+  color: var(--text);
+  font: 11px var(--mono);
+}
+.track-row[data-folder] .rail-label { padding-left: 18px }
+.track-row[data-folder] .rail-label::before { left: 7px }
+.folder-members {
+  max-height: 40vh;
+  overflow: auto;
+}
+.folder-members label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  padding-block: 10px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.folder-members i { flex: none; width: 8px; height: 8px; border-radius: 50% }
+.folder-members small { margin-left: auto }
+.folder-members input { accent-color: var(--accent) }
+.dialog-content .map-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: 12px;
+}
+.dialog-content .map-heading h3 { margin: 0 }
+.map-section {
+  padding-bottom: 12px;
+  border-top: 1px solid var(--border);
+}
+.map-points { max-height: 32vh; overflow-y: auto }
+.map-row, .meter-values {
+  display: grid;
+  align-items: center;
+  gap: 6px;
+}
+.map-row {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) minmax(100px, 1.4fr) 30px;
+  margin-bottom: 6px;
+}
+.map-row span { color: var(--muted); font-size: 12px }
+.meter-values { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) }
+.dialog-content .map-row input[type=number], .map-row select {
+  height: 34px;
+  min-width: 0;
+  padding: 4px;
+  font: 13px var(--mono);
+  appearance: textfield;
+}
+.map-row input::-webkit-inner-spin-button { appearance: none }
+.map-row select {
+  color: var(--text);
+  background: var(--bg);
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  appearance: auto;
+}
+.map-row input:disabled { opacity: .6 }
+.map-points .remove { font-size: 12px; padding-block: 6px }
+@container (max-width: 610px) {
+  .track-row[data-folder] .rail-label { padding-left: 8px }
+  .track-row[data-folder] .rail-label::before { left: 2px }
+}

@@ -1,10 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Square, Trash2 } from 'lucide-react'
 import { useRecording } from '../sampler/Sampler'
+import { gridFor } from '../studio/conductor'
 import { instruments } from '../synthVoices'
 import { IconButton, Modal } from '../ui'
 import { NumberBox } from '../visual/EditorTools'
 import { editNotes } from '../visual/phraseEdits'
+import { recordingTempoMap } from './comp'
 import { notePreview } from './notePreview'
 import { arrangeNotes, reviewThreshold } from './transcribe'
 import './noteReview.css'
@@ -60,7 +62,7 @@ function NoteGrid({ rows, length, grid, update }) {
   </div>
 }
 
-function Review({ result, asset, buffer, start, end, voices, bpm, tempoMap, volume, close, save }) {
+function Review({ result, asset, buffer, start, end, voices, bpm, tempoMap, clock, tick, volume, close, save }) {
   const { phrase, confidence, uncertainRanges } = result
   const initial = () => phrase.events.map((event, id) => ({ id, event, confidence: confidence[id] }))
   const [notes, setNotes] = useState(initial)
@@ -105,7 +107,7 @@ function Review({ result, asset, buffer, start, end, voices, bpm, tempoMap, volu
   function insert() {
     stop()
     try {
-      save(arrangeNotes(proposal, bpm, tempoMap, start / buffer.sampleRate))
+      save(arrangeNotes(proposal, clock, tempoMap, start / buffer.sampleRate, tick))
       close()
     } catch (error) { fail(error.message) }
   }
@@ -141,7 +143,7 @@ function Review({ result, asset, buffer, start, end, voices, bpm, tempoMap, volu
       </details>}
     {!!notes.length && <>
       <NoteGrid rows={rows} length={phrase.length} grid={grid} update={update} />
-      <small>Pitch confidence shown under each note. Timing uses 960 ticks per beat.
+      <small>Pitch confidence shown under each note. Timing uses 960 ticks per quarter note.
         {grid ? ' Choose Original to edit ticks.' : ''}</small>
     </>}
     {error && <p className="failure" role="alert">{error}</p>}
@@ -154,15 +156,23 @@ function Review({ result, asset, buffer, start, end, voices, bpm, tempoMap, volu
   </div>
 }
 
-export default function NoteReview({ asset, trimFrames, readAsset, voices, bpm, tempoMap, volume = .8, close, save }) {
+export default function NoteReview({ asset, trimFrames, readAsset, voices, bpm, tempoMap: recorded, song, tick = 0, volume = .8, close, save }) {
   const { buffer, error } = useRecording(asset, readAsset)
   const { start, end } = trimFrames ?? { start: 0, end: asset.frames }
+  const map = song?.tempoMap
+  const clock = useMemo(() => gridFor({ tempoMap: map }, bpm), [map, bpm])
+  // For an imported sample, review and snap on the grid where it will be
+  // inserted. A take retains its original clock even after being moved.
+  const tempoMap = useMemo(() => recorded ?? recordingTempoMap({ tempoMap: map }, {
+    start: tick, sampleRate: asset.sampleRate, offsetFrames: start, frames: end,
+  }), [recorded, map, tick, asset.sampleRate, start, end])
   const result = useAnalysis(buffer, start, end, bpm, tempoMap)
   return <Modal title="Hum to notes" width={540} onClose={close}>
-    <p>{asset.name} · {((end - start) / asset.sampleRate).toFixed(2)} s · {tempoMap?.length ? 'Recorded tempo' : bpm + ' BPM'}</p>
+    <p>{asset.name} · {((end - start) / asset.sampleRate).toFixed(2)} s · {recorded?.length ? 'Recorded tempo'
+      : map?.length ? 'Project tempo map' : bpm + ' BPM'}</p>
     <small>Review a single melody before adding it to the piano roll. The original recording stays unchanged.</small>
     {error || result?.error ? <p className="failure" role="alert">{error || result.error}</p> :
       !result || !buffer ? <p role="status">Listening for notes…</p> :
-        <Review {...{ result, asset, buffer, start, end, voices, bpm, tempoMap, volume, close, save }} />}
+        <Review {...{ result, asset, buffer, start, end, voices, bpm, tempoMap, clock, tick, volume, close, save }} />}
   </Modal>
 }

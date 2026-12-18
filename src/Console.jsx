@@ -144,7 +144,7 @@ function Visualizer({ playing, mode }) {
   }, [playing, mode])
   return <canvas className="phase-waves" ref={ref} aria-label={mode + ' audio visualizer'} />
 }
-function Time({ playing, bpm, arrange, position, locate, pausedSeconds }) {
+function Time({ playing, bpm, grid, arrange, position, locate, pausedSeconds }) {
   const [tick, set] = useState(position)
   useEffect(() => {
     if (!playing) return
@@ -152,9 +152,9 @@ function Time({ playing, bpm, arrange, position, locate, pausedSeconds }) {
     return () => clearInterval(timer)
   }, [playing])
   const cursor = playing ? tick : position
-  const pos = playing ? getPosition() : pausedSeconds ?? secondsAt(cursor, bpm)
-  const bar = Math.floor(cursor / ticksPerCycle) + 1
-  const beat = Math.floor(cursor % ticksPerCycle / ticksPerBeat) + 1
+  const pos = playing ? getPosition() : pausedSeconds ?? grid?.seconds(cursor) ?? secondsAt(cursor, bpm)
+  const bar = grid?.position(cursor).bar ?? Math.floor(cursor / ticksPerCycle) + 1
+  const beat = grid?.position(cursor).beat ?? Math.floor(cursor % ticksPerCycle / ticksPerBeat) + 1
   const two = t => String(Math.floor(t)).padStart(2, '0')
   return (
     <div className="time">
@@ -164,13 +164,13 @@ function Time({ playing, bpm, arrange, position, locate, pausedSeconds }) {
           <span>.{two((pos * 100) % 100)}</span>
         </span>
         {arrange ? (
-          <button title="Locate start of bar" onClick={() => locate((bar - 1) * ticksPerCycle)}>
+          <button title="Locate start of bar" onClick={() => locate(grid?.tick(bar) ?? (bar - 1) * ticksPerCycle)}>
             {bar} · {beat}
           </button>
         ) : <small title="Bar and beat">{bar} · {beat}</small>}
       </div>
-      <div className="pips" title="Beat in cycle">
-        {[1, 2, 3, 4].map(i => (
+      <div className="pips" title="Beat in bar">
+        {Array.from({length:grid?.meter(cursor).numerator ?? 4}, (_,i) => i+1).map(i => (
           <i key={i} className={playing && beat === i ? 'lit' : ''} />
         ))}
       </div>
@@ -179,14 +179,14 @@ function Time({ playing, bpm, arrange, position, locate, pausedSeconds }) {
 }
 export function Transport({
   playing, pending, run, halt, bpm, setTempo, volume, setVolume, dirty,
-  pause, paused, pausedSeconds, arrange, position, locate, calculated, fixedTempo, switchMode, recording, review, toggleCapture,
+  grid, mapped, pause, paused, pausedSeconds, arrange, position, locate, calculated, fixedTempo, switchMode, recording, review, toggleCapture,
 }) {
   const [liveBpm, setLiveBpm] = useState()
   useEffect(() => {
-    if (!playing || arrange) return
+    if (!playing || (arrange && !mapped)) return
     const timer = setInterval(()=>setLiveBpm(getLiveBpm()),50)
     return () => clearInterval(timer)
-  },[playing,arrange])
+  },[playing,arrange,mapped])
   const previous = useRef(0.8)
   const [draft, setDraft] = useState(null)
   const commit = () => {
@@ -235,7 +235,7 @@ export function Transport({
         </button>
       )}
       <b className="divide" />
-      <label className="tempo" title={fixedTempo ? 'Take tempo follows this control. Code tempo commands are ignored.' :
+      <label className="tempo" title={mapped ? 'Edit the tempo map in Arrange → Tempo & meter.' : fixedTempo ? 'Take tempo follows this control. Code tempo commands are ignored.' :
         'Tempo in beats per minute. Code tempo commands take priority.'}>
         <Timer size={17} />
         <input
@@ -243,9 +243,9 @@ export function Transport({
           min="30"
           max="320"
           aria-label="Tempo"
-          disabled={recording}
+          disabled={recording || mapped}
           onFocus={(e) => e.target.select()}
-          value={draft ?? +(playing && !arrange && liveBpm ? liveBpm : bpm).toFixed(2)}
+          value={draft ?? +(playing && (!arrange || mapped) && liveBpm ? liveBpm : grid?.bpm(position) ?? bpm).toFixed(2)}
           onBlur={commit}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -258,7 +258,7 @@ export function Transport({
         />
         <span>BPM{fixedTempo && <small>Take</small>}{calculated && <small title="Calculated in code">Calculated</small>}</span>
       </label>
-      <Time pausedSeconds={pausedSeconds} playing={playing} bpm={bpm} arrange={arrange} position={position} locate={locate} />
+      <Time grid={grid} pausedSeconds={pausedSeconds} playing={playing} bpm={bpm} arrange={arrange} position={position} locate={locate} />
       <div className="monitor" role="group" aria-label="Monitor volume">
         <IconButton
           title={volume ? 'Mute output' : 'Unmute output'}

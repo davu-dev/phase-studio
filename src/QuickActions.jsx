@@ -7,7 +7,7 @@ import {
 import { Modal } from './ui'
 
 export default function QuickActions({
-  close, files, sounds, openFile, selectSound, openTool, newFile, newVisual,
+  arrange, close, files, sounds, openFile, selectSound, openTool, newFile, newVisual,
   newProject, switchMode, toggleView, panel, openRecorder, resample, editRecording,
 }) {
   const [query, setQuery] = useState('')
@@ -27,6 +27,7 @@ export default function QuickActions({
     ['Editor', 'Workspace', CodeXml, () => toggleView('editor')],
     ['Live', 'Play unmuted patterns', Infinity, () => switchMode('live')],
     ['Arrange', 'Timeline', ListMusic, () => switchMode('arrange')],
+    ...(arrange ? [['Scene launcher', 'Arrange', ListMusic, () => openTool('scenes')]] : []),
     ...(openRecorder ? [['Record audio', 'Mic, line or mix', Mic, openRecorder]] : []),
     ['Mixer', 'Levels & effects', SlidersVertical, () => panel('Mixer')],
     ['Visualizer', 'Playback', Activity, () => panel('Visualizer')],
@@ -34,6 +35,8 @@ export default function QuickActions({
     ['New blank project', 'Strudel', FolderPlus, () => newProject('New')],
     ['New audio project', 'Timeline', FolderPlus, () => newProject('New audio')],
     ['Import', 'Files & projects', Upload, () => openTool('import')],
+    ['Import MIDI', 'New arrangement', Upload, () => openTool('import-midi')],
+    ['Export MIDI', 'Standard MIDI file', Download, () => openTool('export-midi')],
     ['Export audio', 'WAV or MP3', Download, () => openTool('audio')],
     ['Export composition code', 'Strudel', CodeXml, () => openTool('composition')],
     ['Connections', 'MIDI & devices', Cable, () => openTool('connections')],
