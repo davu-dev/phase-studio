@@ -1,5 +1,6 @@
 import { deviceInputs } from '../platform/devices.js'
 import { gestureTimeline } from './gestureTimeline.js'
+import { discardDough } from './extensions/dough/host.js'
 import { replayPrefix, seedHeld } from './history.js'
 import { cycleAt, timeAt, cpsAt } from './clock.js'
 import { ticksPerCycle, displayTick } from '../studio/time.js'
@@ -51,8 +52,9 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
     if (pending && (reset || controlsChanged)) {
       // The effective clock or control values changed. Release only callbacks
       // that never reached the scheduling frontier, then resume at its edge.
-      const ids = pending.events
-        .slice(pending.index)
+      const discarded = pending.events.slice(pending.index)
+      discarded.forEach(discardDough)
+      const ids = discarded
         .filter((e) => e.hook)
         .map((e) => [e.id, null])
       if (ids.length) program.dispatch({ ids })
@@ -65,7 +67,10 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
       while (pending.events[pending.index]?.seconds < stop - 1e-10) events.push(pending.events[pending.index++])
       while (pending.changes[pending.change]?.seconds < stop - 1e-10) applyChanges([pending.changes[pending.change++]])
       cursor = { seconds: stop, cycle: cycleAt(stop, tempoHistory) }
-      if (stop >= pending.until - 1e-10) pending = undefined
+      if (stop >= pending.until - 1e-10) {
+        for (let i = pending.index; i < pending.events.length; i++) discardDough(pending.events[i])
+        pending = undefined
+      }
       if (to <= stop + 1e-10) return events
       options.seconds = to - stop
     }

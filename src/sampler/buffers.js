@@ -44,17 +44,25 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
   const groups = new Map()
   let size = 0
   function reserve(frames, channels) {
-    size += frames * channels * 4
-    if (size > 512 * 1024 * 1024)
+    let bytes = frames * channels * 4
+    if (size + bytes > 512 * 1024 * 1024)
       throw Error('This performance exceeds 512 MiB of decoded samples. Trim or split the recordings.')
+    size += bytes
+    // Ordinary samples live for the generation. Evictable buffers can
+    // return their share once the cache and all voices have let go.
+    return () => {
+      size -= bytes
+      bytes = 0
+    }
   }
   async function load(id) {
     if (!buffers.has(id)) {
       const asset = assets.get(id)
-      reserve(asset.frames, asset.channels)
+      const release = reserve(asset.frames, asset.channels)
       try {
         buffers.set(id, await loadBuffer(ctx, asset, readAsset, signal))
       } catch (cause) {
+        release()
         signal.throwIfAborted()
         buffers.set(id, null)
         const error = new Error(asset.name + ' is silent. ' + cause.message)

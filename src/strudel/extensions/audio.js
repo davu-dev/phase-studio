@@ -1,6 +1,6 @@
 import { getADSRValues, getParamADSR, webAudioTimeout } from '../dsp/helpers.mjs'
 import { validateExtension, buildGraph } from './graphs.js'
-import { doughLibrary } from './dough/host.js'
+import { doughLibrary, hasPreparedDough, startDough } from './dough/host.js'
 import { doughEvent } from './dough/recipe.js'
 import { extensionDescriptors, hasExtension } from './metadata.js'
 
@@ -46,7 +46,7 @@ export function reserveExtensions(ctx,event,start) {
   for (const [item,effect] of items) {
     if (item.kind === 'dough' && !effect) {
       doughEvent(item,event.duration + elapsed)
-      if (!event.extensionBuffer) throw Error('The Dough sound must finish loading before playback.')
+      if (!hasPreparedDough(event)) throw Error('The Dough sound must finish loading before playback.')
       entry.cost++
     } else {
       const {cost,delays} = validateExtension(item,effect)
@@ -86,15 +86,7 @@ export function extensionSource(ctx,event) {
   return (start,onEnded) => {
     const end = start + duration + Math.max(Number(value.release ?? .01),Number(value.FXrelease ?? 0))
     if (recipe.kind === 'graph') return buildGraph(ctx,recipe,start,end,elapsed,onEnded)
-    if (recipe.kind === 'dough') {
-      const node = ctx.createBufferSource()
-      node.buffer = event.extensionBuffer
-      node.onended = onEnded
-      node.start(start,elapsed)
-      const stop = Math.min(start+node.buffer.duration-elapsed,end+.02)
-      node.stop(stop)
-      return {node,end:stop,stop:t=>node.stop(Math.min(stop,t))}
-    }
+    if (recipe.kind === 'dough') return startDough(ctx,event,start,end,onEnded)
     const source = processor(ctx,recipe,start,end,duration,elapsed,false)
     const node = source.connect(ctx.createGain())
     if (recipe.bytebeat) {

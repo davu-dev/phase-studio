@@ -587,10 +587,12 @@
     ],
     "strudelCsound": [
       "calibrate live returns on restart and seek",
+      "measure live Csound against a Web Audio impulse",
       "offline Csound follows track mute"
     ],
     "mixer": [
       "duckorbit crosses files",
+      "a future DJ filter leaves the beginning",
       "draw, save and clear a Strudel FX lane"
     ],
     "audioRegions": [

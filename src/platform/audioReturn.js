@@ -7,8 +7,15 @@ export async function listReturnInputs(env, signal) {
   const media = env.navigator?.mediaDevices
   if (!media?.getUserMedia) throw Error('Audio returns need microphone access on HTTPS or localhost.')
   const probe = await media.getUserMedia({ audio: true, video: false })
+  const tracks = probe.getTracks()
+  // Enumeration can wait indefinitely for a visible document. Release the
+  // temporary stream immediately on Stop, including during that wait.
+  function release() {
+    for (const track of tracks.splice(0)) track.stop()
+  }
   try {
     signal.throwIfAborted()
+    signal.addEventListener('abort', release, { once: true })
     const ports = await media.enumerateDevices?.()
     signal.throwIfAborted()
     const choices = (ports ?? []).filter((port) => port.kind === 'audioinput' && port.deviceId)
@@ -16,7 +23,8 @@ export async function listReturnInputs(env, signal) {
     if (!choices.length) choices.push({ id: '', name: 'Browser default input' })
     return { snapshot: () => ({ choices }) }
   } finally {
-    for (const track of probe.getTracks()) track.stop()
+    signal.removeEventListener('abort', release)
+    release()
   }
 }
 

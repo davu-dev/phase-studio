@@ -273,6 +273,7 @@ function StudioView({ initial, store }) {
     [performance, setPerformance] = useState(null),
     [pending, setPending] = useState(false)
   const trusted = useRef()
+  const externalApproval = useRef()
   const ed = useRef(),
     toastTimer = useRef(),
     generation = useRef(0),
@@ -525,7 +526,7 @@ function StudioView({ initial, store }) {
       halt()
     } else if (arrange || sync) notify('Use Live mode and turn off tab sync to follow MIDI.')
     else if (pending || dialog) notify('Finish the current action before starting from MIDI.')
-    else if (!requestTrust(() => run(), true)) run()
+    else run(undefined, true)
   }))
 
   function requestTrust(callback, external = false) {
@@ -536,18 +537,32 @@ function StudioView({ initial, store }) {
       p.kind === 'code' && p.source.trim() && !starterParts.some(([, code]) => code === p.source))
     if (!names.length && !customCode) return false
     const key = JSON.stringify([project.id, names, extensionReviewKey(project)])
-    if (trusted.current === key) return false
+    const source = externalSource(project)
+    if (trusted.current === key && (!external || externalApproval.current === source)) return false
     setDialog({kind:'trust', external, confirm() {
+      if (!state.isCurrent() || externalSource(history.current) !== source) {
+        setDialog(null)
+        notify('This set changed. Review the current files before playing.')
+        return
+      }
       trusted.current = key
+      externalApproval.current = source
       setDialog(null)
       callback()
     }})
     return true
   }
-  async function run(p) {
-    if (requestTrust(()=>run(p))) return
+  function externalSource(song) {
+    return JSON.stringify([song.id, song.patterns.map(p=>[p.id,p.name,p.kind,p.source ?? p.phrase])])
+  }
+  async function run(p, external = false) {
     state.commit()
     p ??= history.current
+    if (external && externalSource(p) !== externalSource(project)) {
+      notify('This set changed. Send Start again to review it.')
+      return
+    }
+    if (requestTrust(()=>run(p,external),external)) return
     const n = ++generation.current
     setPending(true)
     try {

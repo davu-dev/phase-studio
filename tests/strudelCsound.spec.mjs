@@ -190,12 +190,79 @@ test('calibrate live returns on restart and seek, edit captured notes and render
     const ctx = new OfflineAudioContext(2, 48000, 48000)
     const data = (await ctx.decodeAudioData(await blob.arrayBuffer())).getChannelData(0)
     const tone = data.slice(9600,16800)
-    return {readings, frequency:restored.clips[0].performance.events[0].csound.frequency,
+    const first = restored.clips[0]
+    const clips = Array.from({length:9}, (_, i) => ({...first, id:uid(), start:i * first.length}))
+    let counts
+    try {
+      const start = await engine.playSong({...restored, clips})
+      const seek = await engine.seek(8 * first.length)
+      counts = [start, seek].map(m => m.csound.returns.length)
+    } finally { engine.stop() }
+    return {readings, counts, frequency:restored.clips[0].performance.events[0].csound.frequency,
       onset:data.findIndex(x=>Math.abs(x)>.001)/48000, cycles:tone.filter((x,i)=>x>0 && tone[i-1]<=0).length}
   })
+  expect(result.counts).toEqual([1,1])
   expect(result.readings).toHaveLength(3)
   for (const r of result.readings) expect(r).toMatchObject({latencyFrames:expect.any(Number),sampleRate:expect.any(Number)})
   expect(result.frequency).toEqual(220)
   expect(result.onset).toBeCloseTo(.15, 2)
   expect(Math.abs(result.cycles - 33)).toBeLessThanOrEqual(1)
+})
+
+// Measure a separate note after calibration. A latency estimate alone says
+// nothing about where that note actually arrives on the mixer clock.
+test('measure live Csound against a Web Audio impulse across starts and sample rates', async ({page}, testInfo) => {
+  await page.goto('/')
+  const readings = await page.evaluate(async () => {
+    const {openCsound} = await import('/src/strudel/csoundHost.js')
+    const song = {mode:'live',patterns:[{id:'file',homeTrackId:'track'}]}
+    const config = {fileIds:['file'],orchestra:'instr Alignment\naPulse mpulse .5, 0\nouts aPulse, aPulse\nendin\n'}
+    const result = []
+    for (const sampleRate of [44100,48000]) {
+      const ctx = new AudioContext({sampleRate})
+      try {
+        await ctx.resume()
+        for (const offset of [0,.06]) {
+          const control = new AbortController()
+          const probes = []
+          try {
+            const host = await openCsound(ctx, config, song, control.signal)
+            function meter() {
+              const tap = new AudioWorkletNode(ctx, 'phase-csound-probe')
+              probes.push(tap)
+              tap.connect(ctx.destination)
+              const frame = new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(Error('Missing impulse on '+sampleRate+' Hz return')), 1600)
+                tap.port.onmessage = ({data}) => { clearTimeout(timer); resolve(data) }
+              })
+              return {tap,frame}
+            }
+            const expected = meter()
+            const actual = meter()
+            host.connect({track:() => actual.tap})
+            const pulse = ctx.createConstantSource()
+            pulse.connect(expected.tap)
+            const origin = ctx.currentTime + .14
+            pulse.start(origin + offset)
+            pulse.stop(origin + offset + .002)
+            host.schedule([{trackId:'track',start:offset,csound:{instrument:'Alignment',frequency:440},
+              value:{},gate:.01,cps:1}],origin,{})
+            const [a,b] = await Promise.all([actual.frame, expected.frame])
+            result.push({...host.latencies[0],errorFrames:a-b})
+          } finally {
+            control.abort()
+            for (const probe of probes) {
+              probe.port.postMessage('stop')
+              probe.port.close()
+              probe.disconnect()
+            }
+          }
+        }
+      } finally { await ctx.close() }
+    }
+    return result
+  })
+  await testInfo.attach('live-impulse-frames',{body:JSON.stringify(readings),contentType:'application/json'})
+  expect(readings.map(r => r.sampleRate)).toEqual([44100,44100,48000,48000])
+  for (const r of readings) expect(Math.abs(r.errorFrames)).toBeLessThanOrEqual(1)
 })

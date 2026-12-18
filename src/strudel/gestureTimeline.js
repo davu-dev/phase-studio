@@ -15,11 +15,12 @@ export function rememberReplay(checkpoint, plan) {
 const epsilon = 1e-9
 
 export function gestureTimeline(checkpoint) {
-  let recording, playing
+  let recording, playing, discardNotes = false
   const resume = resumes.get(checkpoint?.tempo)
   if (resume) replay(resume.take, resume.start)
 
   function stop() {
+    if (playing) discardNotes = true
     playing = recording = undefined
   }
 
@@ -86,9 +87,15 @@ export function gestureTimeline(checkpoint) {
           replay: true,
         }
       }
-      playing = undefined
+      stop()
     }
-    const values = liveInputs()
+    let values = liveInputs()
+    // The first consuming read after replay drains keys queued while live
+    // input was bypassed. Keep CC and sensor state, including extra ports.
+    if (discardNotes) {
+      discardNotes = false
+      if (values?._devices) values = { ...values, _devices: heldDevices(values._devices) }
+    }
     recording?.sample(now, seconds, values ?? {})
     return { values, seconds }
   }

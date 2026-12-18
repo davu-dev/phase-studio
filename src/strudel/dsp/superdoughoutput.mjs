@@ -55,7 +55,8 @@ export class Orbit {
 
   applyDjf(value, t) {
     if (this.djfNode == null) {
-      this.djfNode = getWorklet(this.audioContext, 'djf-processor', { value });
+      // A future first change must leave already sounding peers unfiltered.
+      this.djfNode = getWorklet(this.audioContext, 'djf-processor', { value: 0.5 });
       this.summingNode.disconnect();
       this.summingNode.connect(this.djfNode);
       this.djfNode.connect(this.output);

@@ -52,7 +52,8 @@ async function run() {
   const files = [...new Set(installed.map(c=>c.test))]
   const stems = [...new Set([...Object.keys(regressions), ...files.map(file=>file.slice(6,-9))])]
   const suites = stems.flatMap(s=>s==='strudelInteractions' ? ['strudelGestures','strudelSequences','strudelRepl'] : [s])
-  const node = spawnSync(process.execPath,['--test','--test-reporter=tap',...suites.map(s=>'tests/'+s+'.test.mjs')],{encoding:'utf8'})
+  const node = spawnSync(process.execPath,['--test','--test-reporter=tap','tests/doughMemory.test.mjs','tests/portable.test.mjs',
+    ...suites.map(s=>'tests/'+s+'.test.mjs')],{encoding:'utf8'})
   if (node.status!==0 || !/^# pass [1-9]/m.test(node.stdout) || /^# (?:skipped|todo) [1-9]/m.test(node.stdout)) {
     console.error(node.stderr,node.stdout)
     problems.push('Failed, empty or skipped Node suite')

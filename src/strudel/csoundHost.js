@@ -1,6 +1,7 @@
+import { returnSlots } from '../arrange/csoundNotes.js'
 import presets from './presets.orc?raw'
-import { calibrate } from './csoundCalibration.js'
-import { scoreLine, liveOffset } from './csound.js'
+import { calibrate, stereoReturn } from './csoundCalibration.js'
+import { scoreLine, liveOffset, timedScore } from './csound.js'
 
 function orchestra(rate) {
   return 'sr=' + rate + '\nksmps=64\nnchnls=2\n0dbfs=1\n' + presets + '\n'
@@ -8,13 +9,16 @@ function orchestra(rate) {
 
 // Distinct placements can route one file to multiple tracks and vice versa.
 // Keep each stereo return independent so track mute, solo and FX still work.
-export async function openCsound(context, config, song, signal) {
+export async function openCsound(context, config, song, signal, range) {
   const files = new Set(config.fileIds)
   const ids = new Set(song.mode === 'live'
     ? song.patterns.filter(p => files.has(p.id)).map(p => p.homeTrackId)
-    : song.clips.filter(c => !c.muted && !c.performance && files.has(c.patternId)).map(c => c.trackId))
+    : song.clips.filter(c => !c.muted && !c.performance && files.has(c.patternId) &&
+        (!range || c.start < range.end && c.start + c.length > range.start)).map(c => c.trackId))
   const routes = new Map([...ids].map(trackId => [trackId, {trackId, ...config}]))
-  for (const [clipId, route] of config.captures ?? []) routes.set(clipId, {clipId, ...route})
+  const slots = returnSlots(config.captures)
+  const volumes = new Map()
+  for (const [id, slot] of slots) if (id === slot) routes.set(id, config.captures.get(id))
   if (routes.size > 8) throw Error('Use up to eight simultaneous Csound track returns.')
   const returns = new Map()
   await Promise.all([...routes].map(async ([id, route]) => returns.set(id, await openReturn(context, route, signal))))
@@ -24,16 +28,30 @@ export async function openCsound(context, config, song, signal) {
     connect(graph) {
       for (const [id, input] of returns) {
         const route = routes.get(id)
-        input.connect(graph.track(route.trackId, route.clipId))
+        const channel = graph.track(route.trackId)
+        if (slots.has(id)) {
+          // Only the Csound return is shared. Other voices in a mixed take
+          // still use their own clip rack, including any release tails.
+          const gain = context.createGain()
+          gain.connect(channel)
+          volumes.set(id, gain.gain)
+          input.connect(gain)
+        } else input.connect(channel)
       }
     },
     schedule(events, origin, options) {
       const now = context.currentTime
       for (const e of events) {
+        const id = e.captured ? slots.get(e.clipId) : e.trackId
+        if (e.captured && e.volume != null && volumes.has(id)) {
+          const gain = volumes.get(id)
+          if (e.initial) gain.setValueAtTime(e.volume, e.start + origin)
+          else gain.setTargetAtTime(e.volume, e.start + origin, .008)
+        }
         if (!e.csound || e.carried || e.start + origin < now - 0.06) continue
-        const input = returns.get(e.captured ? e.clipId : e.trackId)
+        const input = returns.get(id)
         if (!input) throw Error('No Csound return for this track. Apply .csound() in the playing file.')
-        if (input.send(e, liveOffset(e.start + origin - now, input.latency), options.onWarning)) {
+        if (input.send(e, e.start + origin, options.onWarning)) {
           e.played = true
           e.duration = Math.min(e.gate * e.cps - (e.elapsed ?? 0), e.gateLimit ?? Infinity)
         }
@@ -42,23 +60,41 @@ export async function openCsound(context, config, song, signal) {
   }
 }
 
-// The browser library owns and closes its context. Route its stereo stream
-// into the Phase mixer without giving it ownership of the transport context.
+// Compute relative time inside the Csound thread. Main-thread message
+// latency must never become part of the musical offset.
+const dispatcher = `
+instr PhaseLatencyProbe
+aHit mpulse 0.5, 0
+outs aHit, aHit
+endin
+instr PhaseNamedEvent
+Sname strget p4
+Sdata strget p9
+inow times
+schedule Sname, max(0, p5 - inow), p6, p7, p8, Sdata
+endin
+instr PhaseNumberedEvent
+Sdata strget p9
+inow times
+schedule p4, max(0, p5 - inow), p6, p7, p8, Sdata
+endin
+`
+
+// The browser library owns and closes its own audio context.
 async function openReturn(context, config, signal) {
   const { Csound } = await import('@csound/browser')
   signal.throwIfAborted()
   const audio = new AudioContext({ sampleRate: context.sampleRate })
-  const output = audio.createMediaStreamDestination()
-  const input = context.createMediaStreamSource(output.stream)
-  let latency = config.latencyMs == null ? {latencyMs:20, estimated:true} : {latencyMs:config.latencyMs}
+  const control = new AbortController()
+  let input, late = false
+  let latency = config.latencyMs == null ? {latencyMs:45, estimated:true} : {latencyMs:config.latencyMs}
   let runtime,
     disposed = false,
     timer
   function release() {
     if (disposed) return
     disposed = true
-    input.disconnect()
-    output.stream.getTracks().forEach((t) => t.stop())
+    control.abort()
     runtime?.terminateInstance().catch(() => {})
     if (audio.state !== 'closed') audio.close().catch(() => {})
   }
@@ -70,11 +106,13 @@ async function openReturn(context, config, signal) {
     await runtime.setOption('-m0d')
     await runtime.setOption('--sample-accurate')
     await runtime.setOption('-odac')
-    const probe = 'instr PhaseLatencyProbe\naHit mpulse 0.5, 0\nouts aHit, aHit\nendin\n'
-    if (await runtime.compileOrc(orchestra(audio.sampleRate) + probe)) throw Error('Could not load Csound instruments.')
+    const bridge = await stereoReturn(context, audio, control.signal)
+    input = bridge.input
+    input.port.onmessage = () => { late = true }
+    if (await runtime.compileOrc(orchestra(audio.sampleRate) + dispatcher)) throw Error('Could not load Csound instruments.')
     if (await runtime.start()) throw Error('Could not start Csound.')
     const node = await runtime.getNode()
-    node.connect(output)
+    node.connect(bridge.sender)
     if (config.latencyMs == null) {
       try { latency = await calibrate(context, runtime, input, signal) ?? latency }
       catch { signal.throwIfAborted() }
@@ -102,10 +140,16 @@ async function openReturn(context, config, signal) {
     connect(track) {
       input.connect(track)
     },
-    send(event, offset, warn) {
+    send(event, time, warn) {
       if (disposed) return
       try {
-        const line = scoreLine(event, offset)
+        if (late) {
+          warn?.(Error('A Csound return missed an audio block. Restart playback to recalibrate.'))
+          late = false
+        }
+        const line = latency.epoch == null
+          ? scoreLine(event, liveOffset(time - context.currentTime, latency))
+          : timedScore(event, Math.round(time * latency.sampleRate) - latency.epoch, latency.sampleRate)
         if (line) runtime.inputMessage(line).catch((e) => {
           if (!disposed) warn?.(e)
         })

@@ -14,6 +14,7 @@ import { createSampleHost } from './platform/sampleSources.js'
 import { sampleLibrary } from './sampler/buffers.js'
 import { resolveVoice, soundKey } from './synthVoices.js'
 import { createAudioHost, prepareAudio } from './strudel/audio.js'
+import { discardDough } from './strudel/extensions/dough/host.js'
 import { voices } from './strudel/instruments.js'
 import { drumNames } from './synthDrums.js'
 import { createSynth, supportsSound } from './synth.js'
@@ -42,8 +43,9 @@ function openProgram(signal, samples) {
     hydraFrame:hydraFrame=>request({hydraFrame}),
     dispatch:commit=>session.port.postMessage({commit}),
     deliver:commit=>request({commit,acknowledge:true}),
-    async compile(song) {
-      captured=song.mode==='arrange' && song.clips.filter(c=>c.performance && !c.muted)
+    async compile(song, range) {
+      captured=song.mode==='arrange' && song.clips.filter(c=>c.performance && !c.muted &&
+        (!range || c.start < range.end && c.start + c.length > range.start))
       await samples.setup()
       session = await startLanguage(signal,samples)
       const metadata = await request({ song: scoreInput(song), run: samples.generation })
@@ -252,7 +254,10 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
         checkStrudelSound(song, media, event, file)
         // Skip expired notes if a tab has been suspended, instead of firing
         // the entire backlog on the first available sample.
-        if (time < context.currentTime - 0.06) continue
+        if (time < context.currentTime - 0.06) {
+          discardDough(event)
+          continue
+        }
         try {
           const onset = Math.max(time, context.currentTime)
           if ('samplePlan' in event && !event.samplePlan) continue
@@ -261,6 +266,7 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
             event.durationTicks = ticksAt(event.duration, bpm)
           }
           const triggered = synth.trigger(event, onset, event.cps ?? cps)
+          if (!triggered) discardDough(event)
           if (triggered && trace) {
             event.played = true
             trace.queue(event, onset, event.pass)
@@ -749,6 +755,7 @@ async function pump(session, lead) {
     // some, the mixer can still recover any ongoing audio regions in them.
     while (queue.length && queue[0].until <= from) {
       const missed = queue.shift()
+      missed.events.forEach(discardDough)
       if (queue.length) graph.schedule(missed.events.filter(e => e.sourceFrame != null), origin, plan.bpm)
     }
     const ready = queue.shift()
@@ -807,14 +814,19 @@ function rebasePrepared(queue, original, plan, media, patches) {
         return true
       }
       const age = -event.start
-      if (age >= event.gateLimit && !event.canChoke) return false
+      if (age >= event.gateLimit && !event.canChoke) {
+        discardDough(event)
+        return false
+      }
       if (event.sourceFrame == null) {
         const value = event.value
         const key = soundKey(value.s ?? value.sound)
         const instrument = media.instruments.get(key)
         const voice = resolveVoice(value, key, instrument ?? event.sample ?? patchSlugs.has(key))
-        if (!voice || voice.drum) return false
-        if (!event.canChoke && !event.samplePlan && age >= event.duration) return false
+        if (!voice || voice.drum || (!event.canChoke && !event.samplePlan && age >= event.duration)) {
+          discardDough(event)
+          return false
+        }
       }
       const duration = Math.max(0, event.duration - age)
       const resumed = { ...event, start: 0, tick, duration, durationTicks: ticksAt(duration, plan.bpm),
@@ -852,9 +864,11 @@ async function start(song, options, levels) {
     checkSession(song)
     const samples = (options.sampleHost ?? createSampleHost()).begin(song, { ...options, signal: control.signal })
     const program = openProgram(control.signal, samples)
+    const cycle = loop === undefined ? song.loop : loop
+    const range = { start: Math.min(options.from ?? 0, cycle?.start ?? Infinity), end: cycle?.end ?? Infinity }
     const compiling = performance.now()
     const [, metadata] = await Promise.all([
-      enableAudio(control.signal), program.compile(song),
+      enableAudio(control.signal), program.compile(song, range),
       prepareAudio(context),
     ])
     const compileMs = performance.now() - compiling
@@ -865,9 +879,9 @@ async function start(song, options, levels) {
       if (recording?.played && (recording.played.orchestra ?? '') !== metadata.csound.orchestra)
         throw Error('Finish the current take before changing the Csound orchestra.')
       const { openCsound } = await import('./strudel/csoundHost.js')
-      csound = await openCsound(context,metadata.csound,song,control.signal)
+      csound = await openCsound(context,metadata.csound,song,control.signal,range)
       metadata.csound.returns = csound.latencies
-      if (csound.latencies.some(r => r.estimated)) options.onWarning?.(Error('Csound calibration unavailable. Using a 20 ms return estimate.'))
+      if (csound.latencies.some(r => r.estimated)) options.onWarning?.(Error('Csound calibration unavailable. Using a 45 ms return estimate.'))
     }
     const { bpm } = metadata
     const sampleMap = samples.mapSignature()
@@ -879,7 +893,6 @@ async function start(song, options, levels) {
     // A seek can start before the loop or in its middle. Preflight the
     // initial pass plus every later wrap, ignoring one-shot silence.
     async function preloadRegions(plan) {
-      const cycle = loop === undefined ? song.loop : loop
       const first = Math.min(plan.tickAt(0), cycle?.start ?? Infinity)
       for (const clip of song.clips) {
         if (!clip.assetId || clip.muted || clip.start >= plan.end) continue
@@ -897,7 +910,6 @@ async function start(song, options, levels) {
     // never identifies a sound or authorizes a request on its own.
     const preflight = hasPacks || (previous && (previous.hasPacks ||
       song.patterns.some(p => /\bbank\b/.test(p.source))))
-    const cycle = loop === undefined ? song.loop : loop
     function entryPoint(lead) {
       const replacement = previous && handoff(previous, elapsed(previous), lead)
       const plan = playback(song, bpm, {
@@ -1009,6 +1021,7 @@ async function start(song, options, levels) {
       if (preflight) {
         rebasePrepared(prepared, batch.plan, retry.plan, media, song.patches)
       } else {
+        for (const window of prepared) window.events.forEach(discardDough)
         prepared.length = 0
         await prepare(retry)
         control.signal.throwIfAborted()
@@ -1157,10 +1170,11 @@ export async function renderSong(song, {
   if (!['wav', 'mp3'].includes(format)) throw new Error('Choose WAV or MP3.')
   const samples = sampleHost.begin(song, { signal, readAsset })
   const program = openProgram(signal, samples)
+  const mediaLifetime = new AbortController()
   let buffer
   try {
     onProgress?.(0)
-    const metadata = await program.compile(song)
+    const metadata = await program.compile(song, range)
     const plan = song.mode === 'live'
       ? await planRange(program,song,metadata.bpm,range) : renderPlan(song, metadata.bpm, range)
     const { seconds } = plan
@@ -1176,12 +1190,15 @@ export async function renderSong(song, {
     output.gain.setValueAtTime(1, Math.max(0, seconds - 0.005))
     output.gain.linearRampToValueAtTime(0, seconds)
     output.connect(offline.destination)
-    const media = sampleLibrary(offline, song, { readAsset, signal, onWarning, samples })
+    const media = sampleLibrary(offline, song, {
+      readAsset, signal: AbortSignal.any([signal, mediaLifetime.signal]), onWarning, samples,
+    })
     const graph = mixer(offline, output, song, media, undefined, {
       ...options, bpm: plan.dynamic ? plan.rateAt(0) * 240 : plan.bpm,
     })
     buffer = await bounce(offline, program, graph, media, plan, signal, p => onProgress?.(0.05 + 0.6 * p), metadata.csound)
   } finally {
+    mediaLifetime.abort()
     program.close()
   }
   signal.throwIfAborted()

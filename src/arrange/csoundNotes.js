@@ -55,7 +55,7 @@ export function editCsoundNote(record, { index, seconds, duration, frequency, in
 export async function configureCaptures(metadata, clips, review) {
   const captures = new Map()
   const approved = new Set()
-  for (const { id, trackId, performance } of clips) {
+  for (const { id, trackId, performance, start, length } of clips) {
     if (!performance.events.some(e => e.csound)) continue
     const orchestra = performance.orchestra ?? ''
     if (orchestra && !approved.has(orchestra)) {
@@ -63,10 +63,28 @@ export async function configureCaptures(metadata, clips, review) {
       if (await review?.(orchestra) !== true) throw Error('Csound orchestra permission denied.')
       approved.add(orchestra)
     }
-    captures.set(id, { trackId, orchestra })
+    captures.set(id, { trackId, orchestra, start, length })
   }
   if (captures.size) {
     metadata.csound ??= { fileIds: [], orchestra: '' }
     metadata.csound.captures = captures
   }
+}
+
+// Allocate in timeline order. Compatible clips may reuse a stereo stream
+// as soon as the previous placement ends, including across a loop wrap.
+export function returnSlots(captures = new Map()) {
+  const slots = new Map()
+  const active = []
+  for (const [id, { trackId, orchestra, start, length }] of [...captures].sort((a,b) => a[1].start - b[1].start)) {
+    let slot = active.find(s => s.trackId === trackId && s.orchestra === orchestra && s.end <= start)
+    if (!slot) {
+      if (active.length === 8) throw Error('Use up to eight simultaneous Csound track returns.')
+      slot = { id, trackId, orchestra }
+      active.push(slot)
+    }
+    slot.end = start + length
+    slots.set(id, slot.id)
+  }
+  return slots
 }

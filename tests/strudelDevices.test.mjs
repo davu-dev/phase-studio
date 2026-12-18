@@ -4,6 +4,7 @@ import { connectMidi } from '../src/platform/midi.js'
 import { createDevices } from '../src/platform/devices.js'
 import { startLanguage } from '../src/strudel/evaluate.js'
 import { runtimePin } from '../src/strudel/profile.js'
+import { performancePlan } from '../src/strudel/performance.js'
 
 function midiHost() {
   const keys = { id: 'keys', name: 'Keyboard' }
@@ -349,4 +350,77 @@ test('a late return recording grant is released after Stop without creating an a
   assert.equal(host.snapshot().connections.audioReturn, undefined)
   assert.equal(host.returnFile(), undefined)
   host.disconnect()
+})
+
+test('Stop closes every discovery track while input enumeration is still pending', async () => {
+  const stopped = []
+  let complete
+  const mediaDevices = {
+    getUserMedia: async () => ({
+      getTracks: () => ['left', 'right'].map((id) => ({ stop: () => stopped.push(id) })),
+    }),
+    enumerateDevices: () => new Promise((resolve) => { complete = resolve }),
+  }
+  const host = createDevices({ navigator: { mediaDevices } })
+  const pending = host.open('returnInputs')
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(typeof complete, 'function')
+  host.stop()
+  assert.deepEqual(stopped, ['left', 'right'])
+  assert.deepEqual(host.snapshot().connections, {})
+  complete([{ kind: 'audioinput', deviceId: 'late' }])
+  await pending
+  assert.deepEqual(stopped, ['left', 'right'])
+  assert.deepEqual(host.snapshot().connections, {})
+})
+
+test('an armed MIDI output ignores keys played during gesture replay and keeps current CC values', async (t) => {
+  const { env, keys, pad, left } = midiHost()
+  const host = createDevices(env)
+  const worker = await startLanguage(new AbortController().signal)
+  t.after(() => { worker.close(); host.disconnect() })
+  await host.open('midi')
+  host.select('input', keys.id)
+  host.togglePort('input', pad.id, true)
+  host.select('output', left.id)
+  const source = `const keyboard = await midikeys()
+const pads = await midikeys(1)
+const wheel = await midin()
+$: keyboard(.05).midi()
+$: pads(.05).midi()
+$: note("a4*16").gain(wheel(7)).s("sine")`
+  await worker.request({
+    run: 10,
+    song: { profile: 'strudel', runtimePin, bpm: 240, mode: 'live', patterns: [{ id: 'f', kind: 'code', source }] },
+  })
+  const program = { generation: 10, timing: (timing) => worker.request({ timing }) }
+  const plan = await performancePlan(program, 240, { readDevices: host.inputs, inputs: {} })
+  const session = { plan, program, origin: 0 }
+  async function advance() {
+    const now = plan.until
+    const batch = await plan.next(0.125)
+    session.until = plan.until
+    host.commit(session, batch, now)
+    return batch
+  }
+  const midi = { cc: { 7: 0.25 }, keys: [{ note: 65, midichan: 1, velocity: 1 }] }
+  const take = { duration: 0.25, changes: [{ offset: 0, patch: {}, devices: { midi } }] }
+  plan.gestures.replay(take)
+  await advance()
+  keys.onmidimessage({ data: [144, 60, 120] })
+  await advance()
+  pad.onmidimessage({ data: [144, 61, 120] })
+  keys.onmidimessage({ data: [176, 7, 99] })
+  const live = await advance()
+  assert.equal(live.find((e) => e.value.note === 'a4').value.gain, 99 / 127)
+  assert.deepEqual(left.sent, [])
+  keys.onmidimessage({ data: [144, 62, 120] })
+  await advance()
+  assert.deepEqual(left.sent.map(([bytes]) => bytes), [[144, 62, 120], [128, 62, 0]])
+  plan.gestures.replay(take)
+  await advance()
+  pad.onmidimessage({ data: [144, 63, 120] })
+  plan.gestures.stop()
+  await advance()
+  assert.equal(left.sent.length, 2)
 })

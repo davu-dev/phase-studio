@@ -1,14 +1,69 @@
 import { doughEvent } from './recipe.js'
 
+// A queue entry may be shallow-copied when resuming a note. Both copies
+// share one claim, which stays local to the host and out of project data.
+const prepared = Symbol('prepared Dough note')
+
+function release(entry) {
+  if (--entry.owners === 0) entry.release()
+}
+
+function take(claim) {
+  if (!claim?.entry) return
+  const {entry,queued} = claim
+  queued.delete(claim)
+  claim.queued = null
+  claim.entry = null
+  return entry
+}
+
+export function discardDough(event) {
+  const entry = take(event[prepared])
+  if (entry) release(entry)
+}
+
+export function hasPreparedDough(event) {
+  return !!event[prepared]?.entry
+}
+
+export function startDough(ctx,event,start,end,onEnded) {
+  const entry = take(event[prepared])
+  if (!entry) throw Error('The Dough sound must finish loading before playback.')
+  // Transfer the queued reference to the source. stop() schedules a future
+  // stop, so the voice still owns the PCM until the ended event.
+  let node
+  try {
+    node = ctx.createBufferSource()
+    node.buffer = entry.buffer
+    node.onended = () => {
+      node.onended = null
+      release(entry)
+      onEnded()
+    }
+    const offset = event.elapsed ?? 0
+    node.start(start,offset)
+    const stop = Math.min(start+node.buffer.duration-offset,end+.02)
+    node.stop(stop)
+    return {node,end:stop,stop:t=>node.stop(Math.min(stop,t))}
+  } catch (error) {
+    if (node) node.onended = null
+    release(entry)
+    throw error
+  }
+}
+
 // Only the generation's loader owns the worker and cached PCM. A captured
 // event retains its bounded recipe, never a worker or an AudioBuffer.
 export function doughLibrary(ctx, signal, reserve) {
   const cache = new Map()
+  const queued = new Set()
   let worker, busy, frameCount = 0
   function close() {
     worker?.terminate()
     worker = undefined
     busy?.(Error('Dough rendering stopped.'))
+    for (const claim of queued) release(take(claim))
+    for (const entry of cache.values()) release(entry)
     cache.clear()
     frameCount = 0
   }
@@ -41,21 +96,34 @@ export function doughLibrary(ctx, signal, reserve) {
     const recipe = event.value._phaseExtension
     const duration = event.duration + (event.elapsed ?? 0)
     const key = doughEvent(recipe,duration)
+    if (event[prepared]?.queued === queued && event[prepared].entry?.key === key) return
+    discardDough(event)
     if (!cache.has(key)) {
       const [left,right] = await render(recipe,duration)
       signal?.throwIfAborted()
-      reserve(left.length,2)
-      const buffer = ctx.createBuffer(2,left.length,ctx.sampleRate)
-      buffer.copyToChannel(left,0)
-      buffer.copyToChannel(right,1)
-      frameCount += left.length
-      while (cache.size && (frameCount > ctx.sampleRate * 60 || cache.size >= 128)) {
+      while (cache.size && (frameCount + left.length > ctx.sampleRate * 60 || cache.size >= 128)) {
         const first = cache.keys().next().value
-        frameCount -= cache.get(first).length
+        const oldest = cache.get(first)
+        frameCount -= oldest.buffer.length
         cache.delete(first)
+        release(oldest)
       }
-      cache.set(key,buffer)
+      const unreserve = reserve(left.length,2)
+      try {
+        const buffer = ctx.createBuffer(2,left.length,ctx.sampleRate)
+        buffer.copyToChannel(left,0)
+        buffer.copyToChannel(right,1)
+        cache.set(key,{key,buffer,owners:1,release:unreserve})
+        frameCount += left.length
+      } catch (error) {
+        unreserve()
+        throw error
+      }
     }
-    event.extensionBuffer = cache.get(key)
+    const entry = cache.get(key)
+    entry.owners++
+    const claim = {entry,queued}
+    queued.add(claim)
+    event[prepared] = claim
   }
 }

@@ -215,3 +215,27 @@ test('draw, save and clear a Strudel FX lane, including reload and undo', async 
   await page.keyboard.press('Control+z')
   await expect(page.getByText('Automate FX · 1')).toBeVisible()
 })
+
+test('a future DJ filter leaves the beginning of the shared orbit dry', async ({page}) => {
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const {createStrudelSet,newFile} = await import('/src/project.js')
+    const {renderSong} = await import('/src/engine.js')
+    async function energy(control) {
+      const song = createStrudelSet('Orbit filter', [
+        newFile('pad','note("a2*4").s("sine").orbit(0)'),
+        newFile('control','note("~ a3").s("sine").gain(.001).orbit(0)' + control),
+      ])
+      const blob = await renderSong(song, {normalize:false,range:{start:0,end:3840}})
+      const pcm = new Int16Array(await blob.arrayBuffer(),44)
+      return [.1,1.35].map(t => {
+        const at = Math.round(t*44100)*2
+        return pcm.subarray(at,at+4096).reduce((s,v) => s + v*v,0)
+      })
+    }
+    return {dry:await energy(''), dj:await energy('.djf(.99)')}
+  })
+  expect(result.dry[0]).toBeGreaterThan(0)
+  expect(result.dj[0] / result.dry[0]).toBeCloseTo(1,2)
+  expect(result.dj[1]).toBeLessThan(result.dry[1]*.1)
+})

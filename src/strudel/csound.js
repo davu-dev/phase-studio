@@ -82,7 +82,7 @@ export function liveOffset(offset, { latencyFrames, sampleRate, latencyMs }) {
   return Math.max(0, offset - (latencyMs ?? 20) / 1000)
 }
 
-export function scoreLine({ csound: { instrument, frequency, midi }, value, gate, cps, elapsed = 0, gateLimit = Infinity }, offset) {
+function fieldsFor({ csound: { instrument, frequency, midi }, value, gate, cps, elapsed = 0, gateLimit = Infinity }, offset) {
   const p1 = instrumentField(instrument)
   const p3 = Math.min(gate * cps - elapsed, gateLimit)
   if (elapsed > 0 && p3 <= 0) return null
@@ -95,7 +95,27 @@ export function scoreLine({ csound: { instrument, frequency, midi }, value, gate
     .join('/')
     .replace(/["\\\x00-\x1f]/g, '')
     .slice(0, 2048)
-  return ['i', p1, Math.max(0, offset), p3, p4, p5, '"' + fields + '"'].join(' ')
+  return [p1, p3, p4, p5, '"' + fields + '"']
+}
+
+export function scoreLine(event, offset) {
+  const values = fieldsFor(event, offset)
+  if (!values) return null
+  const [p1, ...fields] = values
+  return ['i', p1, Math.max(0, offset), ...fields].join(' ')
+}
+
+// Csound 6.18 schedules a realtime event in the nearest k-period, then
+// applies its within-block sample offset. Select the preceding period for
+// offsets in the second half. A quarter sample avoids truncation on a
+// floating-point boundary when translating frame numbers to seconds.
+export function timedScore(event, frame, rate) {
+  const target = (frame + .25 - (frame % 64 >= 32 ? 64 : 0)) / rate
+  const values = fieldsFor(event, target)
+  if (!values) return null
+  const [p1, ...fields] = values
+  const dispatcher = typeof p1 === 'string' ? 'PhaseNamedEvent' : 'PhaseNumberedEvent'
+  return ['i', '"' + dispatcher + '"', 0, .002, p1, target, ...fields].join(' ')
 }
 
 // A tagged template keeps an imported orchestra readable. Escape both JS

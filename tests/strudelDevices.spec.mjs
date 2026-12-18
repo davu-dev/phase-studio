@@ -79,6 +79,17 @@ test('MIDI start asks for trust, follows 24 PPQN, continues at the pointer and s
   await connections(page)
   await expect(dialog.getByRole('alert')).toContainText(/clock lost/i)
   expect(await page.evaluate(() => requests)).toEqual([false])
+  await button(dialog,'Done').click()
+  // External transport is bound to exactly the code the user reviewed.
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('note("e4").midi()')
+  await page.evaluate(()=>drive(250))
+  await expect(button(page,'Run trusted code')).toBeVisible()
+  await expect(page.locator('.readiness')).toHaveText('Ready')
+  await page.evaluate(()=>{clearInterval(sourceTimer);send(252)})
+  await expect(button(page,'Run trusted code')).toHaveCount(0)
+  await expect(page.locator('.readiness')).toHaveText('Ready')
 })
 
 test('SysEx, two outputs and an approved remote controller map release on project switch', async ({ page }) => {
