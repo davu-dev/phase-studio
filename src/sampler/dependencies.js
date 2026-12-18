@@ -3,7 +3,7 @@ import { sampleReferences } from '../strudel/sampleReferences.js'
 import { sampleContext } from '../visual/sample.js'
 import { cdn, manifests, dirt } from '../strudel/defaultSamples.js'
 import { lockedRegistry, matchSelection, sampleURL, validateAudio } from '../strudel/sampleMaps.js'
-import { checkLocks, sampleKey } from '../strudel/sampleRegistry.js'
+import { checkLocks, sampleKey, selectSamples } from '../strudel/sampleRegistry.js'
 
 const encoder = new TextEncoder()
 const hash = text => sha256(encoder.encode(text))
@@ -41,11 +41,23 @@ export async function verifyLocks(song) {
 // The effective registry can include additional maps loaded in this session.
 // Validate it after registration, before replacing a working project or graph.
 export function verifySelections(locks, registry, rights) {
+  const layers = new Map()
   for (const hit of locks.hits) {
     const entry = rights.get(hit.url) ?? registry.get(sampleKey(hit.selector,hit.bank))
     if (!matchSelection(registry,hit) || hit.license !== entry.license || hit.attribution !== entry.attribution)
       throw Error('Pinned '+sampleKey(hit.selector,hit.bank)+' would change. Check the source, variant, root and credits.')
+    if (hit.layerVelocity != null) {
+      const key = JSON.stringify([hit.selector,hit.bank,hit.variant ?? hit.index,hit.targetHz,hit.layerVelocity])
+      if (!layers.has(key)) {
+        const choices = selectSamples(entry,hit.selector,hit.bank,hit.variant ?? hit.index,
+          { freq:hit.targetHz, velocity:hit.layerVelocity / 127 })
+        layers.set(key, new Set(choices.map(choice => choice.url)))
+      }
+      layers.get(key).delete(hit.url)
+    }
   }
+  for (const missing of layers.values())
+    if (missing.size) throw Error('Incomplete SF2 layers. Pin all the samples for this note again.')
 }
 
 // A license string from an imported document is not evidence of permission.

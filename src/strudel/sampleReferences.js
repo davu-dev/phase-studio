@@ -16,6 +16,7 @@ const preservesSelection = new Set([
 // Inventory selection literals without evaluating the program or requiring
 // its rhythm, transforms or mix controls to fit the editable visual subset.
 export function sampleReferences(source, locks, registry) {
+  const layered = [...registry.values()].some(entry => entry.layered)
   const values = []
   const inspected = new Set()
   let uncertain = false, budget = 16384
@@ -103,14 +104,14 @@ export function sampleReferences(source, locks, registry) {
     let transformed = false, cuts = 1
     for (const call of chain) {
       inspected.add(call.to)
-      const key = name(call)
+      const key = name(call)==='vel' ? 'velocity' : name(call)
       if (key==='pure') {
         const [event,...extra] = args(call)
         if (extra.length || !event || typeof event!=='object' || Array.isArray(event)) throw Error()
         // Phase writes literal JS objects inside timeCat. Their s and
         // sound values are single selectors, not mini-notation sequences.
         const value = {}
-        for (const k of ['s','sound','n','bank','note','freq']) {
+        for (const k of ['s','sound','n','bank','note','freq','velocity']) {
           if (!(k in event)) continue
           const token = event[k]
           if (!Number.isFinite(token) && (typeof token!=='string' || token.length>256)) throw Error()
@@ -131,7 +132,7 @@ export function sampleReferences(source, locks, registry) {
         cuts *= +n
         continue
       }
-      if (!soundName(key) && !['bank','n','note','freq'].includes(key)) {
+      if (!soundName(key) && !(layered && key==='velocity') && !['bank','n','note','freq'].includes(key)) {
         if (!preservesSelection.has(key) || !selectors.length) uncertain = true
         transformed = true
         continue
@@ -162,7 +163,7 @@ export function sampleReferences(source, locks, registry) {
           const [s,n] = token.split(':')
           value.s = s
           if (n!=null) value.n = n
-        } else if (key==='note' || key==='freq') value[key] = Number.isFinite(+token) ? +token : token
+        } else if (key==='note' || key==='freq' || key==='velocity') value[key] = Number.isFinite(+token) ? +token : token
         else value[key] = token
       }
       if (rest || value.s==null || !registry.has(sampleKey(value.s,value.bank))) continue

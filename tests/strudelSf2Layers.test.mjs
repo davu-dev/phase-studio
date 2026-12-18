@@ -69,3 +69,38 @@ test('SF2 pinning keeps both channels at the same pitch, verifies velocity and p
   offline.sampleLocks.hits[0].layerVelocity = 10
   await assert.rejects(verifyLocks(offline), /would change/)
 })
+
+test('legacy single-layer SF2 projects reconnect with the same layout and sample bytes', async () => {
+  const id = crypto.randomUUID()
+  const { folder, handles } = await importSoundfont(file(), id, 0, { index:0 })
+  assert.deepEqual(folder.map.gm_piano, { a4:'folder:'+id+'/0' })
+  assert.deepEqual(folder.map._soundfont.zones, { a4:{ low:60, high:80, root:69, start:0, end:0.1 } })
+  const song = { id:'old', samplePacks:{ version:1, defaults:false, folders:[folder], sources:[] } }
+  const host = createSampleHost({ decode })
+  const original = await importSoundfont(file(),id,0,folder.map._soundfont)
+  await host.reconnectFolder(song,id,original,new AbortController().signal)
+  const stage = host.begin(song)
+  await stage.setup()
+  const hit = await stage.resolveSample(folder.name,'',0,{ note:69, velocity:0.25 })
+  assert.equal(hit.layerVelocity,undefined)
+  assert.equal(hit.layers,undefined)
+  assert.deepEqual(stage.snapshot().bytes.get(hit.digest),
+    new Uint8Array(await handles.get('folder:'+id+'/0').arrayBuffer()))
+})
+
+test('SF2 checks every selected layer and includes velocity when reporting unpinned dependencies', async () => {
+  const { sampleDependencies } = await import('../src/sampler/dependencies.js')
+  const { stage, song, folder } = await setup()
+  await stage.resolveSample(folder.name, '', 0, { note:60, velocity:0.75 })
+  const { sampleLocks, bytes } = stage.snapshot()
+  sampleLocks.confirmed = [...bytes.keys()]
+  const project = { ...song, sampleLocks }
+  await verifyLocks(project)
+  const dependencies = source => sampleDependencies({ ...project, patterns:[{kind:'code',name:'p',source}] }).external
+  assert.deepEqual(dependencies('note(60).s("gm_piano").velocity(0.75)'), [])
+  assert.match(dependencies('note(60).s("gm_piano").velocity(0.25)').join(), /unpinned/)
+  assert.match(dependencies('note(69).s("gm_piano").velocity(0.75)').join(), /unpinned/)
+  sampleLocks.hits.pop()
+  sampleLocks.confirmed.pop()
+  await assert.rejects(verifyLocks(project), /layer/)
+})

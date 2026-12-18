@@ -1,5 +1,5 @@
 import { lockedRegistry } from '../strudel/sampleMaps.js'
-import { sampleKey, selectSample } from '../strudel/sampleRegistry.js'
+import { sampleKey, selectSamples } from '../strudel/sampleRegistry.js'
 import { sampleSounds } from '../sampler/instrument.js'
 
 export const controls = ['n','bank','begin','end','speed','unit','clip','cut','scut','loop','loopBegin','loopEnd',
@@ -58,8 +58,10 @@ export function sampleContext(song) {
         throw Error('Sample settings changed. Restore the played settings or play again before converting.')
       return instrument
     }
-    const choice = selectSample(entry,s,value.bank,value.n,value)
-    const hit = hits.get(choice.url)
+    const choices = selectSamples(entry,s,value.bank,value.n,value)
+    const [choice] = choices
+    // The primary asset alone is insufficient for an offline SF2 note.
+    const hit = choices.every(layer => hits.has(layer.url)) ? hits.get(choice.url) : undefined
     if (identity && (!hit || hit.digest!==identity.assetId ||
         ['revision','bank','selector','index','rootHz'].some(k=>choice[k]!==identity[k])))
       throw Error('Played sample changed or unpinned. Pin the played version before converting.')
