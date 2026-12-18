@@ -64,6 +64,8 @@ import { phraseKind, readPhrase } from './visual/code'
 import { addClip, newClip } from './arrange/placements'
 import { duplicateCode } from './strudel/duplicate.js'
 import Timeline from './arrange/Timeline'
+import Recorder, { RecordButton } from './record/Recorder'
+import { recordEdits } from './record/session'
 import Lab from './Lab'
 import { MakeInstrument } from './sampler/Sampler'
 import { newRegion } from './sampler/regions'
@@ -283,6 +285,7 @@ function StudioView({ initial, store }) {
     dirty = playing && performance.key !== signature(project, mediaRevision)
   const resolved = performance ?? (paused && pausedPerformance.key === signature(project, mediaRevision) ? pausedPerformance : null)
   const bpm = resolved?.bpm ?? project.bpm
+  const canRecord = arrange && !playing && !pending && !print && !recording
   function changeFile(id, changes) {
     const edits = []
     const trackId = project.patterns.find(p => p.id === id).homeTrackId
@@ -622,6 +625,29 @@ function StudioView({ initial, store }) {
     if (next === 'editor') setExpanded(false)
     setView(next)
     if (innerWidth <= 820) showExplorer(false)
+  }
+  function openRecorder() {
+    if (!canRecord) return
+    if (requestTrust(openRecorder)) return
+    state.commit()
+    stopPreview()
+    setExpanded(false)
+    toggleView('timeline')
+    const track = project.clips.find(c => c.id === selectedItem)?.trackId
+    setDialog({ kind: 'recorder', track, tick: position })
+  }
+  function saveRecording(takes, overdub, reason) {
+    if (!state.isCurrent()) throw Error('Reopen this project to recover the take.')
+    const { edits, media, clips } = recordEdits(history.current, takes, overdub)
+    update(undefined, edits, media)
+    refreshMedia(value => value + 1)
+    selectItem(clips[0].id)
+    setPausedPerformance(null)
+    setPosition(clips[0].start)
+    setDialog(null)
+    const warnings = [...new Set([reason, ...takes.flatMap(t => t.warnings)].filter(Boolean))]
+    if (warnings.length) log(warnings.join(' '), 'warn')
+    notify(warnings.join(' ') || (clips.length > 1 ? 'Recorded two inputs on separate tracks' : 'Take added to Arrange'))
   }
   function placeRecording(asset, start, trackId) {
     if (recording || reviewTake) return notify('Finish performance capture before arranging.')
@@ -1433,6 +1459,8 @@ function StudioView({ initial, store }) {
           <div className={'code-view ' + (view === 'lab' ? 'hidden' : '')}>
             {arrange && (
               <Timeline key={project.id} song={state.documentSong} visible={view === 'timeline' && !expanded}
+                recorder={<RecordButton song={state.documentSong} open={openRecorder} saved={state.status.saved}
+                  busy={dialog?.kind === 'recorder'} disabled={!canRecord} />}
                 playing={playing} bpm={bpm} position={position} locate={locate}
                 readAsset={readMedia} mediaRevision={mediaRevision} placeRecording={placeRecording}
                 selected={selectedItem} select={selectItem}
@@ -1664,6 +1692,7 @@ function StudioView({ initial, store }) {
       </footer>
       {permission}
       {dialog?.kind === 'actions' ? <QuickActions close={() => setDialog(null)}
+        openRecorder={canRecord ? openRecorder : undefined}
         files={files} sounds={labSounds} openFile={openFile} selectSound={selectSound}
         openTool={openTool} newFile={() => createFile()} newVisual={newVisual}
         newProject={projectDialog} switchMode={switchMode} toggleView={toggleView}
@@ -1675,6 +1704,9 @@ function StudioView({ initial, store }) {
       /> : dialog?.kind === 'connections' ? <Connections liveBusy={playing || pending} onImportReturn={(file, signal) => load([file], signal)} onClose={()=>setDialog(null)}/> :
       dialog?.kind === 'workspace' ? <Workspace file={file} shared={dialog.shared} close={()=>setDialog(null)}
         open={openPattern} insert={code=>{trusted.current=null; setDialog(null); insert(code)}}/> :
+      dialog?.kind === 'recorder' ? <Recorder key={project.id} song={state.documentSong} tick={dialog.tick}
+        initialTrack={dialog.track} readAsset={readMedia} sampleHost={sampleHost} volume={prefs.volume}
+        close={() => setDialog(null)} save={saveRecording} /> :
       dialog?.kind === 'make-instrument' ?
         <MakeInstrument asset={dialog.asset} trimFrames={dialog.trimFrames} voices={voices} readAsset={readMedia} close={() => setDialog(null)}
           save={instrument => {

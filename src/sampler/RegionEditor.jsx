@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { AudioLines, GripVertical, Piano, Play, Repeat, Square } from 'lucide-react'
 import { IconButton } from '../ui'
 import { previewRegion } from '../engine'
+import TakePicker from '../record/TakePicker'
 import { clipEdit } from '../arrange/placements'
-import { secondsAt } from '../studio/time'
+import { secondsAt, ticksAt } from '../studio/time'
 import { loadBuffer } from './buffers'
 import { crossfade, regionAt, regionSettings } from './regions'
 import { NumberField, useRecording, WaveEditor } from './Sampler'
@@ -93,12 +94,17 @@ export function ClipWaveform({ clip, asset, bpm, overviews }) {
   </span>
 }
 
-export default function RegionEditor({ clip, asset, assets, clips, bpm, readAsset, mediaRevision, edit, apply, notify, send }) {
+export default function RegionEditor({ song, selection, select, clip, asset, assets, clips, bpm, readAsset, mediaRevision, edit, apply, notify, send }) {
   const { buffer, error } = useRecording(asset, readAsset, mediaRevision)
   const [preview, setPreview] = useState(null)
   useEffect(() => () => preview?.abort(), [preview, clip, bpm])
   const region = regionSettings(clip, asset)
   const { trimFrames, loop, fadeInTicks, fadeOutTicks } = region
+  const { sourceFrame, fraction, frames } = regionAt(clip, asset, clip.start, bpm)
+  // One-shot cuts and slips select the actual audible frames without
+  // modifying the underlying recording. A loop retains its full cycle.
+  const audible = { start: sourceFrame, end: Math.min(trimFrames.end, sourceFrame + Math.ceil(fraction + frames)) }
+  const visible = loop ? trimFrames : audible
   const partner = clips.filter(c => c.trackId === clip.trackId && c.assetId && c.start !== clip.start &&
     c.start < clip.start + clip.length && c.start + c.length > clip.start)
     .sort((a, b) => Math.abs(a.start - clip.start) - Math.abs(b.start - clip.start))[0]
@@ -110,10 +116,11 @@ export default function RegionEditor({ clip, asset, assets, clips, bpm, readAsse
     } catch (error) { notify(error.message) }
   }
   function trim(next) {
-    const offset = next.start !== trimFrames.start ? next.start : Math.min(clip.offset, next.end - 1)
+    const offset = next.start !== visible.start ? next.start : Math.min(clip.offset, next.end - 1)
     const settings = { ...region, trimFrames: next }
     delete settings.origin
-    edit({ offset, region: settings })
+    const length = loop ? clip.length : Math.max(clip.length, Math.ceil(ticksAt((next.end - offset) / asset.sampleRate, bpm)))
+    edit({ offset, region: settings, length })
   }
   async function listen() {
     if (preview) return preview.abort()
@@ -128,7 +135,8 @@ export default function RegionEditor({ clip, asset, assets, clips, bpm, readAsse
   if (error) return <p className="failure" role="alert">{error}</p>
   if (!buffer) return <p role="status">Loading {asset.name}…</p>
   return <div className="sampler region-editor">
-    <WaveEditor buffer={buffer} asset={asset} trimFrames={trimFrames} changeTrim={trim}>
+    {clip.takeId && <TakePicker {...{ song, clip, selection, bpm, assets, readAsset, apply, select, notify }} />}
+    <WaveEditor buffer={buffer} asset={asset} trimFrames={visible} changeTrim={trim}>
       <NumberField label="Fade in ticks" value={fadeInTicks} max={clip.length}
         change={fadeInTicks => edit({ region: { ...region, fadeInTicks, headTicks: 0 } })} />
       <NumberField label="Fade out ticks" value={fadeOutTicks} max={clip.length}
@@ -137,15 +145,12 @@ export default function RegionEditor({ clip, asset, assets, clips, bpm, readAsse
         {preview ? <Square /> : <Play />}
       </IconButton>
       <button aria-pressed={loop} onClick={() => {
-        const settings = { ...region, loop: !loop }
+        const settings = { ...region, trimFrames: visible, loop: !loop }
         delete settings.origin
         edit({ region: settings })
       }}><Repeat />Loop audio</button>
       <button title="Fade between overlapping recordings on this track" disabled={!partner} onClick={blend}>Crossfade</button>
-      <button onClick={() => {
-        const frames = regionAt(clip, asset, clip.start, bpm).frames
-        send({ start: clip.offset, end: Math.min(trimFrames.end, clip.offset + Math.ceil(frames)) })
-      }}><Piano />Send to Sampler</button>
+      <button onClick={() => send(audible)}><Piano />Send to Sampler</button>
     </WaveEditor>
   </div>
 }

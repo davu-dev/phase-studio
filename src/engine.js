@@ -26,7 +26,7 @@ import { createMixGraph } from './mix/graph.js'
 import { performanceTrace } from './visual/capture.js'
 import { patternCode } from './visual/code.js'
 import { scoreInput } from './studio/song.js'
-import { handoff, playback, renderPlan, sampleRate, scheduleWindow } from './studio/transport.js'
+import { handoff, playback, renderPlan, sampleRate, scheduleWindow, songEnd } from './studio/transport.js'
 import { secondsAt, ticksAt, ticksPerCycle } from './studio/time.js'
 import { liveContext, releaseAudio, startTransport } from './liveAudio.js'
 
@@ -914,6 +914,7 @@ async function start(song, options, levels) {
       const replacement = previous && handoff(previous, elapsed(previous), lead)
       const plan = playback(song, bpm, {
         from: replacement?.from ?? options.from, loop, resume: !!replacement || options.resume,
+        recording: !!options.recordPass,
       })
       return { plan, time: replacement?.time }
     }
@@ -922,7 +923,8 @@ async function start(song, options, levels) {
     async function prepare({ plan }) {
       await preloadRegions(plan)
       const entry = plan.tickAt(0)
-      const end = preflight ? plan.end - Math.min(entry, cycle?.start ?? entry) : step
+      const scoreEnd = options.recordPass ? Math.max(entry + step, songEnd(song)) : plan.end
+      const end = preflight ? scoreEnd - Math.min(entry, cycle?.start ?? entry) : step
       if (Math.ceil(Math.min(end, plan.length) / step) > 4096)
         throw Error('Sample preflight exceeds 4,096 windows. Shorten the range.')
       let count = 0, bytes = 0
@@ -1043,7 +1045,11 @@ async function start(song, options, levels) {
       throw Error('Update took too long. The previous performance is still playing. Retry Update.')
     if (dynamic && previous && (previous !== current || previous.plan.dynamic && previous.origin + previous.until !== time))
       throw Error('Update crossed the next scheduling window. The previous performance is still playing. Retry Update.')
-    const origin = time ?? context.currentTime + (dynamic || csound ? .11 : .035)
+    // Schedule the worklet only after compilation and sample preloading.
+    // The count-in and backing track share the same absolute downbeat.
+    const origin = options.recordPass
+      ? options.recordPass({ context, mixBus, monitor, bpm })
+      : time ?? context.currentTime + (dynamic || csound ? .11 : .035)
     graph.schedule(events, origin, bpm, trace)
     if (!dynamic) csound?.schedule(events,origin,options)
     control.signal.throwIfAborted()

@@ -83,3 +83,57 @@ test('Stop and a timeout each release a pending Play, and another tap can recove
   ctx.dispatchEvent(new Event('statechange'))
   await retry
 })
+
+test('hardware input keeps the shared session in play-and-record until the last stream closes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const session = { type: 'auto' }
+  globalThis.AudioContext = TestContext
+  globalThis.document = { hidden: false }
+  Object.defineProperty(navigator, 'audioSession', { configurable: true, value: session })
+  t.after(() => {
+    delete globalThis.AudioContext
+    delete globalThis.document
+    delete navigator.audioSession
+  })
+  // Keep the context independent from other tests in this module.
+  const audio = await import('../src/liveAudio.js?input')
+  const ctx = audio.liveContext('line', { input: true })
+  assert.equal(ctx.initialSession, 'play-and-record')
+  assert.equal(audio.liveContext('transport'), ctx)
+  audio.liveContext('mic', { input: true })
+  session.type = 'auto'
+  audio.recoverAudio()
+  assert.equal(session.type, 'play-and-record')
+  audio.releaseAudio('line')
+  assert.equal(session.type, 'play-and-record')
+  audio.releaseAudio('mic')
+  assert.equal(session.type, 'playback')
+  audio.releaseAudio('transport')
+  t.mock.timers.tick(200)
+  assert.equal(session.type, 'auto')
+  audio.liveContext('mic', { input: true })
+  audio.releaseAudio('mic')
+  assert.equal(session.type, 'auto')
+})
+
+test('cancelling a pending microphone analysis frees the capture category before a late grant', async t => {
+  const { openSensor } = await import('../src/platform/sensors.js')
+  const session = { type: 'auto' }
+  globalThis.AudioContext = TestContext
+  Object.defineProperty(navigator, 'audioSession', { configurable: true, value: session })
+  t.after(() => {
+    delete globalThis.AudioContext
+    delete navigator.audioSession
+  })
+  const control = new AbortController()
+  let grant, stopped = 0
+  const mediaDevices = { getUserMedia: () => new Promise(resolve => { grant = resolve }) }
+  const pending = openSensor({ navigator: { mediaDevices } }, 'micLevel', control.signal)
+  await Promise.resolve()
+  assert.equal(session.type, 'play-and-record')
+  control.abort()
+  assert.equal(session.type, 'auto')
+  grant({ getTracks: () => [{ stop: () => { stopped++ } }] })
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.equal(stopped, 1)
+})

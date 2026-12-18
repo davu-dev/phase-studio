@@ -83,7 +83,7 @@ function railsFor(clips) {
 
 export default function Timeline({
   song, visible, playing, bpm, position, locate, selection, setSelection,
-  selected, select, readAsset, mediaRevision, placeRecording,
+  selected, select, readAsset, mediaRevision, placeRecording, recorder,
   history, travel, update, notify, openFile, setDialog, openCapture, patternMenu,
 }) {
   const [snap, setSnap] = useState(beat / 4)
@@ -309,6 +309,7 @@ export default function Timeline({
         <IconButton title="Undo project edit" disabled={!history.canUndo} onClick={() => travel('undo')}><Undo2 /></IconButton>
         <IconButton title="Redo project edit" disabled={!history.canRedo} onClick={() => travel('redo')}><Redo2 /></IconButton>
         <b className="divide" />
+        {recorder}
         <button title="Add section at playhead" aria-label="Add section" onClick={() => changeMarker()}><Flag /><span>Add section</span></button>
         <button title={loop ? 'Turn off looping' : selection ? 'Loop the selected range' : 'Loop the entire arrangement'} aria-label="Loop" aria-pressed={!!loop}
           disabled={!loop && !clips.length} onClick={() => changeLoop(loop ? null : selection ?? { start: 0, end: songEnd(song) })}>
@@ -473,7 +474,7 @@ export default function Timeline({
             </select></label>}
           </div>
           {recording && visible && <RegionEditor key={'wave-' + current.id} clip={current} asset={recording}
-            {...{ assets, clips, bpm, readAsset, mediaRevision, edit, apply, notify }}
+            {...{ song, selection, select, assets, clips, bpm, readAsset, mediaRevision, edit, apply, notify }}
             send={trimFrames => setDialog({ kind: 'make-instrument', asset: recording, trimFrames })} />}
         </> : marker ? <div className="clip-fields">
           <button title="Rename section" onClick={() => changeMarker(marker)}><Flag />{marker.name}</button>

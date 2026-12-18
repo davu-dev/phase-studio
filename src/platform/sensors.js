@@ -128,14 +128,17 @@ export function frequencyBands(bytes) {
 async function microphone(env, signal, closed) {
   const media = env.navigator?.mediaDevices
   if (!media?.getUserMedia) throw Error('Microphone access requires HTTPS or localhost.')
-  const context = liveContext(signal)
+  const context = liveContext(signal, { input: true })
   let stream, input
   function close() {
+    signal.removeEventListener('abort', close)
     input?.disconnect()
     for (const track of stream?.getTracks() ?? []) track.stop()
+    input = stream = undefined
     releaseAudio(signal)
   }
   try {
+    signal.addEventListener('abort', close, { once: true })
     await context.resume()
     signal.throwIfAborted()
     stream = await media.getUserMedia({ audio: true, video: false })

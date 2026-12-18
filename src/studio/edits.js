@@ -34,6 +34,13 @@ function add(song, payload) {
     song.assets = [...song.assets, payload.asset]
     return
   }
+  if (payload.take) {
+    fields(payload, ['take'])
+    const required = ['id', 'assetId', 'trackId', 'start', 'offsetFrames', 'frames', 'sampleRate']
+    fields(payload.take, [...required, 'tempoMap'], required)
+    song.takes = [...song.takes, payload.take]
+    return
+  }
   if (payload.lane) {
     fields(payload, ['lane'])
     checkPerformanceLane(payload.lane, song)
@@ -45,7 +52,7 @@ function add(song, payload) {
     const keys = ['id', 'trackId', 'patternId', 'clock', 'start', 'length', 'offset', 'muted']
     if (payload.clip.assetId != null) {
       const required = ['id', 'trackId', 'assetId', 'start', 'length', 'offset']
-      fields(payload.clip, [...required, 'clock', 'muted', 'region'], required)
+      fields(payload.clip, [...required, 'clock', 'muted', 'region', 'takeId'], required)
     } else fields(payload.clip, [...keys,'performance'], keys)
     song.clips = [...song.clips, payload.clip]
     return
@@ -86,6 +93,16 @@ function removeTrack(song, id) {
     return track
   })
   song.lanes = song.lanes.filter(l => l.targetId !== id)
+  // A clip moved to a different track is still a valid WAV placement.
+  const removed = new Set(song.takes.filter(t => t.trackId === id).map(t => t.id))
+  if (removed.size) {
+    song.takes = song.takes.filter(t => !removed.has(t.id))
+    song.clips = song.clips.map(c => {
+      if (!removed.has(c.takeId)) return c
+      const { takeId, ...placement } = c
+      return placement
+    })
+  }
 }
 
 function remove(song, pattern, patch) {
@@ -150,7 +167,11 @@ function apply(song, { type, targetId, payload }) {
         if (song.sound === instrument.id) song.sound = song.patches[0]?.id ?? song.instruments[0]?.id ?? null
         return
       }
-      if (asset) return void (song.assets = song.assets.filter(a => a !== asset))
+      if (asset) {
+        song.takes = song.takes.filter(t => t.assetId !== asset.id)
+        song.assets = song.assets.filter(a => a !== asset)
+        return
+      }
       if (track && !song.patterns.some(p => p.homeTrackId === track.id)) {
         if (song.clips.some(c => c.trackId === track.id)) throw Error('Move or remove this track’s clips first.')
         removeTrack(song, track.id)

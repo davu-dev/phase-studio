@@ -9,9 +9,9 @@ export function newClip(id, patternId, trackId, start, length = 4 * ticksPerCycl
 
 // Portable rows can carry nullable links outside the strict code edit schema.
 // Project only the new copy, preserving the original document for round trips.
-export function addClip(song, { id, patternId, assetId, trackId, start, length, offset, clock, muted, region, performance }) {
+export function addClip(song, { id, patternId, assetId, trackId, start, length, offset, clock, muted, region, performance, takeId }) {
   const clip = assetId != null
-    ? { id, assetId, trackId, start, length, offset, clock: 'local', muted: muted ?? false, ...(region && { region }) }
+    ? { id, assetId, trackId, start, length, offset, clock: 'local', muted: muted ?? false, ...(region && { region }), ...(takeId && { takeId }) }
     : { id, patternId, trackId, start, length, offset, clock, muted, ...(performance && { performance }) }
   return { type: 'add', targetId: song.id, payload: { clip } }
 }

@@ -115,6 +115,18 @@ Choose **Arrange** to open the timeline. Switching between Live and Arrange stop
 
 For a 16-bar variation, arrange the starter, select the lead and press R three times. Repeat other parts where you want them. At 128 BPM bar 9 starts at 15 seconds and the full arrangement exports 30 seconds.
 
+## Record and assemble takes
+
+1. Open **Arrange** or create a **New audio project**. Stop playback, choose a start on the ruler and click **Record** (the red circle on a narrow screen). You can also choose **Record audio** in **Quick actions**. A take can run past the last clip. Recording makes one continuous pass even when playback looping is on.
+2. Choose a destination and a source. **Find inputs** requests permission to list named microphones and line inputs. **Arm input** opens the chosen source so you can check the meter. **Studio mix** records the arrangement before monitor volume and excludes the click and input monitoring.
+3. For a two-channel interface, choose **Stereo** for one WAV or **Split L / R** for two tracks. With two independent devices, choose a **Second input** to record another mono track. If a second input is unavailable, check the message before recording with the first.
+4. Use headphones for the count-in, click and optional **Monitor input**. Monitoring starts off. Choose a one- or two-bar count-in if needed. **Recording offset** trims late input by a positive number of frames or delays the placement for a negative value. The source WAV stays intact.
+5. Choose **Record take**, perform, then **Stop and save**. **Discard take** cancels the pass. A new take replaces just the overlapping recorded sections on its destination track. Check **Overdub** to keep those sections playing alongside it.
+
+To assemble a performance, select a range on the ruler, then select a recorded clip. Choose **Alternate takes**, audition the part and click **Use take**. Without a range, this uses the overlapping part of the selected clip. Undo restores the previous placement. **Send to Sampler** opens the selected audio as a playable instrument.
+
+Phase writes one-second chunks locally during recording. A take stops at the 64 MiB WAV limit. After an interruption, reopen **Record** in the same project to **Recover** available chunks or **Save WAV** separately. An incomplete final second may be lost. Check any warning about missing audio. Wait for **Saved in this browser** before leaving and use **Export → Project backup** to keep the audio and editable project together.
+
 ## Capture a Live performance
 
 Choose **Capture** in Live to start playback and capture together, or press it during playback to start at the current position. If an update is already scheduled, capture starts when the new version sounds. This records changes without using a microphone. Use **Update** to apply pattern or synth knob edits. Only revisions that reach the audio clock enter the take. Mixer changes apply immediately. Keep the same tracks and sound list during a take. Finish capture before changing WAV instruments, pad settings, pins or sample maps.

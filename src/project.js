@@ -94,7 +94,7 @@ export function loadStudio() {
 export function checkLive(song) {
   const { patterns, tracks, patches, open, active } = song
   if (!['live', 'arrange'].includes(song.mode) || (song.mode === 'live' && !patterns.length) || 'files' in song ||
-      ['takes', 'buses'].some(key => song[key].length) ||
+      song.buses.length ||
       patterns.some(p => p.instrumentId != null) ||
       tracks.some(t => t.pan !== 0 || t.instrumentId != null) ||
       new Set(patterns.map(p => p.homeTrackId)).size !== patterns.length)

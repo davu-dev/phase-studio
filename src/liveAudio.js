@@ -1,8 +1,9 @@
-// Both live outputs belong to one music session. On iOS an "auto" session
+// Live inputs and outputs share one music session. On iOS an "auto" session
 // can advance the Web Audio clock normally while the Ring/Silent switch
 // silences the speakers. Request playback before creating the first context.
 let context
 const outputs = new Map()
+const inputs = new Set()
 
 function setSessionType(type) {
   try {
@@ -13,11 +14,21 @@ function setSessionType(type) {
   }
 }
 
-export function liveContext(output) {
-  setSessionType('playback')
-  if (!context || context.state === 'closed') {
-    context = new AudioContext({ latencyHint: 'interactive' })
+function updateSession() {
+  setSessionType(inputs.size ? 'play-and-record' : outputs.size ? 'playback' : 'auto')
+}
+
+export function liveContext(output, { input = false } = {}) {
+  setSessionType(input || inputs.size ? 'play-and-record' : 'playback')
+  try {
+    if (!context || context.state === 'closed') {
+      context = new AudioContext({ latencyHint: 'interactive' })
+    }
+  } catch (error) {
+    updateSession()
+    throw error
   }
+  if (input) inputs.add(output)
   clearTimeout(outputs.get(output))
   outputs.set(output, null)
   return context
@@ -28,9 +39,16 @@ export function liveContext(output) {
 export function releaseAudio(output, fadeMs = 100) {
   if (!outputs.has(output)) return
   clearTimeout(outputs.get(output))
+  // Mic sources are disconnected immediately. Keep the capture category
+  // only while another hardware input still owns the shared context.
+  if (inputs.delete(output)) {
+    outputs.delete(output)
+    updateSession()
+    return
+  }
   const timer = setTimeout(() => {
     outputs.delete(output)
-    if (!outputs.size) setSessionType('auto')
+    if (!outputs.size) updateSession()
   }, fadeMs)
   outputs.set(output, timer)
 }
@@ -39,7 +57,7 @@ export function releaseAudio(output, fadeMs = 100) {
 // the tab after an interruption, without ever starting audio in an idle tab.
 export function recoverAudio() {
   if (!outputs.size || document.hidden || context.state === 'closed') return
-  setSessionType('playback')
+  updateSession()
   if (context.state !== 'running') context.resume().catch(() => {})
 }
 

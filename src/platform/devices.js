@@ -15,6 +15,7 @@ const bridges = ['osc', 'serial', 'mqtt', 'socket']
 // arm a destination, select hardware, or serialize the broker state.
 export function createDevices(env) {
   const ports = new Map(),
+    armed = new Map(),
     timers = new Map(),
     listeners = new Set(),
     transport = new Set()
@@ -66,13 +67,32 @@ export function createDevices(env) {
     changed()
   }
   function disconnect() {
+    releaseInputs('Recording interrupted. Check the partial take.')
     for (const kind of ports.keys()) close(kind)
     notice('')
+  }
+  // Recorder capabilities stay local to the UI. Never include device IDs,
+  // media streams or capture state in a pattern's input snapshot.
+  function reserveInput(id, interrupt) {
+    if (armed.has(id)) throw Error('That recording input is already armed.')
+    if (id !== 'mix' && (ports.has('micLevel') || ports.has('audioReturn')))
+      throw Error('Disconnect microphone analysis or the audio return before arming an input.')
+    armed.set(id, interrupt)
+    return () => {
+      if (armed.get(id) === interrupt) armed.delete(id)
+    }
+  }
+  function releaseInputs(reason) {
+    const callbacks = [...armed.values()]
+    armed.clear()
+    for (const interrupt of callbacks) interrupt(reason)
   }
   async function open(kind, address, option, credentials) {
     // Do not publish an unvalidated URL (possibly with inline credentials)
     // or authentication data even in a pending connection snapshot.
     try {
+      if (['audioReturn', 'micLevel', 'returnInputs'].includes(kind) && [...armed.keys()].some(id => id !== 'mix'))
+        throw Error('Disarm the recording input before connecting another microphone service.')
       if (bridges.includes(kind) && kind !== 'serial') socketURL(address, kind === 'osc')
       if (kind === 'mqtt' && typeof option !== 'string') throw Error('Enter one MQTT topic.')
       if (kind === 'audioReturn') {
@@ -158,6 +178,7 @@ export function createDevices(env) {
     }
   }
   function stop() {
+    releaseInputs('Recording stopped.')
     cancel()
     follower?.stop()
     ports.get('audioReturn')?.client?.finish()
@@ -275,6 +296,7 @@ export function createDevices(env) {
   }
   return {
     open,
+    reserveInput,
     close,
     disconnect,
     inputs,

@@ -272,6 +272,11 @@ function inspectSong(song, newId) {
     if ((clip.patternId != null) === (clip.assetId != null)) throw Error('Expected one clip source.')
     if (clip.patternId != null) link(clip, 'patternId', 'patterns')
     else link(clip, 'assetId', 'assets')
+    if ('takeId' in clip) {
+      const take = entries.get(clip.takeId)?.row
+      link(clip, 'takeId', 'takes')
+      if (take.assetId !== clip.assetId) throw Error('Use the recording that belongs to this take.')
+    }
     if ('performance' in clip) {
       if (clip.patternId == null) throw Error('A captured performance needs a pattern.')
       checkPlayed(clip.performance)
@@ -299,6 +304,17 @@ function inspectSong(song, newId) {
     const asset = entries.get(take.assetId).row
     if (take.offsetFrames + take.frames > asset.frames || ('sampleRate' in take && take.sampleRate !== asset.sampleRate))
       throw Error('Take does not match its recording.')
+    if ('tempoMap' in take) {
+      const points = take.tempoMap
+      if (!Array.isArray(points) || points.length > 65536 || points[0]?.seconds !== 0 || points[0]?.cycle !== 0)
+        throw Error('Start the take tempo map at zero.')
+      for (const [i, point] of points.entries()) {
+        if (!Number.isFinite(point?.seconds) || !Number.isFinite(point.cycle) || !Number.isFinite(point.cps) ||
+            point.cps <= 0 || Object.keys(point).length !== 3 ||
+            (i && (point.seconds <= points[i - 1].seconds || point.cycle <= points[i - 1].cycle)))
+          throw Error('Invalid take tempo map.')
+      }
+    }
   }
   const selectors = new Set(song.patches.map(p => p.slug))
   function samplerSelector(slug) {

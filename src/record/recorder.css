@@ -1,0 +1,56 @@
+.timeline-tools .record-audio svg { color: var(--danger); width: 12px }
+.timeline-tools .record-audio b { color: var(--warn) }
+.take-recorder {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: .8125rem;
+}
+.take-screen {
+  background: var(--dark);
+  border-radius: 10px;
+  padding: 14px 16px 10px;
+}
+.take-time, .take-level, .take-options, .take-options label, .take-draft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.take-time, .take-draft { justify-content: space-between; flex-wrap: wrap }
+.take-time output { font: 500 1.5rem var(--mono) }
+.take-time strong { font-size: .9rem; font-weight: 600; color: var(--accent) }
+.take-time .take-live { color: var(--danger) }
+.take-level { margin-top: 10px; color: var(--muted); font: 11px var(--mono) }
+.take-level span { min-width: 6ch; text-align: right }
+.take-level [role=meter] { flex: 1; background: var(--border); border-radius: 3px; overflow: hidden }
+.take-level [role=meter] div { height: 7px; background: var(--accent) }
+.take-level [aria-valuenow="0"] div { background: var(--danger) }
+.take-fields { display: grid; align-items: end; grid-template-columns: minmax(0, 1.65fr) minmax(128px, 1fr); gap: 12px }
+.take-fields label, .take-recorder details label { display: grid; gap: 5px; color: var(--muted); min-width: 0 }
+.take-fields select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #373e4a;
+  background: var(--dark);
+  color: var(--text);
+  padding-inline: 7px;
+  border-radius: 6px;
+}
+.take-fields button, .take-fields select, .take-fields input { height: 38px }
+.take-secondary { grid-column: 1 / -1 }
+.take-options { gap: 9px 16px; flex-wrap: wrap }
+.take-options svg { width: 16px; height: 16px }
+.take-options input { margin: 0 }
+.take-recorder details summary { cursor: pointer; color: var(--muted) }
+.take-recorder details label { margin-block: 9px }
+.take-recorder .failure, .take-recorder footer { margin: 0 }
+.take-recorder footer { flex-wrap: wrap }
+.take-draft { border-bottom: 1px solid var(--border); padding-bottom: 10px; overflow-wrap: anywhere }
+@media (max-width: 470px) {
+  .take-recorder { gap: 12px }
+  .take-screen { padding: 10px }
+  .take-fields { grid-template-columns: minmax(0, 1fr) 106px; gap: 9px }
+  .take-fields button, .take-recorder footer button { padding-inline: 8px; font-size: .8rem }
+  .take-recorder footer { gap: 6px }
+  .take-time output { font-size: 1.2rem }
+}

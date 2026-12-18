@@ -58,11 +58,13 @@ function clock(song, bpm, from, end, loop, resume) {
   return { bpm, end, length, tickAt, passAt, windows, clipEnds }
 }
 
-export function playback(song, bpm, { from = 0, loop = song.loop, resume = false } = {}) {
-  const end = songEnd(song)
+export function playback(song, bpm, { from = 0, loop = song.loop, resume = false, recording = false } = {}) {
+  // A recording pass is linear and can continue beyond the last clip,
+  // including when the first take is the only sound in the arrangement.
+  const end = recording ? Infinity : songEnd(song)
   if (!end) throw Error('Add a clip to the arrangement first.')
   if (!validTick(from)) throw Error('Choose a position in whole ticks.')
-  if (song.mode === 'live') loop = null
+  if (song.mode === 'live' || recording) loop = null
   if (loop) {
     checkLoop(loop, bpm)
     if (from >= loop.end || (from === 0 && !resume)) from = loop.start

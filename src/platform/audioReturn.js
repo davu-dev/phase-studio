@@ -41,7 +41,7 @@ async function returnFile(blob, rate) {
 }
 
 export async function recordReturn(env, id, signal, changed, lost, notice) {
-  const context = liveContext(signal)
+  const context = liveContext(signal, { input: true })
   let stream, take, file, finishing = false, released = false
   function release() {
     for (const track of stream?.getTracks() ?? []) track.stop()

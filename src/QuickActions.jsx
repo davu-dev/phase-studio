@@ -2,13 +2,13 @@ import React, { useEffect, useId, useRef, useState } from 'react'
 import {
   Activity, ArrowDownLeft, AudioLines, BookOpen, Cable, CodeXml, Download, Drum,
   FileCode2, FolderPlus, Infinity, Keyboard, LibraryBig, ListMusic, PanelsTopLeft,
-  Piano, Plus, Search, Settings, SlidersVertical, Terminal, Upload,
+  Mic, Piano, Plus, Search, Settings, SlidersVertical, Terminal, Upload,
 } from 'lucide-react'
 import { Modal } from './ui'
 
 export default function QuickActions({
   close, files, sounds, openFile, selectSound, openTool, newFile, newVisual,
-  newProject, switchMode, toggleView, panel,
+  newProject, switchMode, toggleView, panel, openRecorder,
 }) {
   const [query, setQuery] = useState('')
   const [current, highlight] = useState(0)
@@ -24,6 +24,7 @@ export default function QuickActions({
     ['Editor', 'Workspace', CodeXml, () => toggleView('editor')],
     ['Live', 'Play unmuted patterns', Infinity, () => switchMode('live')],
     ['Arrange', 'Timeline', ListMusic, () => switchMode('arrange')],
+    ...(openRecorder ? [['Record audio', 'Mic, line or mix', Mic, openRecorder]] : []),
     ['Mixer', 'Levels & effects', SlidersVertical, () => panel('Mixer')],
     ['Visualizer', 'Playback', Activity, () => panel('Visualizer')],
     ['Console', 'Messages', Terminal, () => panel('Console')],
