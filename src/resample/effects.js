@@ -115,12 +115,17 @@ export function applyEffect(audio, edit) {
       if (!points.some(p => p.y !== 0)) return each(pcm => pcm.slice())
       return result(stretch(audio, count, [], pitch))
     }
+    case 'transform':
     case 'warp': {
-      const length = edit.duration === undefined ? count : Math.round(rate * edit.duration)
+      const shift = type === 'transform' ? bounds(edit.semitones, -12, 12, 'pitch') : 0
+      const length = type === 'transform' ? Math.round(count * bounds(edit.ratio, .25, 4, 'duration'))
+        : edit.duration === undefined ? count : Math.round(rate * edit.duration)
       bounds(length, Math.max(1, Math.round(count / 4)), 4 * count, 'stretched duration')
       if (length * channels.length * 2 + 44 > 64 * 1024 * 1024)
         throw Error('The stretched recording would exceed 64 MiB. Choose a shorter duration.')
-      return result(stretch(audio, length, points))
+      // One pass preserves attacks and avoids stretching an already
+      // resampled signal when pitch and duration both change.
+      return result(stretch(audio, length, points, shift ? () => shift : undefined))
     }
     default: throw Error('Choose a supported audio effect.')
   }

@@ -73,7 +73,7 @@ export function advancedPhrase(phrase) {
 
 // Each lane has its own weighted rhythm. This also handles chords with
 // unequal gates, arbitrary tick offsets and non-power-of-two subdivisions.
-export function printPhrase(phrase) {
+export function printPhrase(phrase, samplers) {
   checkPhrase(phrase)
   phraseKind(phrase)
   const { length, events } = phrase
@@ -89,7 +89,12 @@ export function printPhrase(phrase) {
     const tail = length - tick - duration
     const token = (tick ? '~@' + tick + ' ' : '') + (midi ?? sound) + '@' + duration + (tail ? ' ~@' + tail : '')
     const layer = midi == null ? 's("' + token + '")' : 'note("' + token + '").s("' + sound + '")'
-    return layer + controlText(sample) + '.gain(' + velocity + ')' +
+    // For mapped notes velocity selects the recording. Default to unity
+    // gain for hand-drawn notes so the visual level stays unchanged.
+    const keyed = midi != null && !sample?.bank && samplers?.get?.(sound)?.keymap?.length
+    const level = keyed || sample?.gain != null
+      ? '.gain(' + (sample?.gain ?? 1) + ').velocity(' + velocity + ')' : '.gain(' + velocity + ')'
+    return layer + controlText(sample) + level +
       (chance < 1 ? '.degradeBy(' + (1 - chance) + ')' : '') +
       (rolls > 1 ? '.ply(' + rolls + ')' : '')
   })
@@ -97,7 +102,7 @@ export function printPhrase(phrase) {
   return length === ticksPerCycle ? code : code + '.slow(' + length + '/' + ticksPerCycle + ')'
 }
 
-export const patternCode = pattern => pattern.kind === 'code' ? pattern.source : printPhrase(pattern.phrase)
+export const patternCode = (pattern, samplers) => pattern.kind === 'code' ? pattern.source : printPhrase(pattern.phrase, samplers)
 
 function unsupported(text) {
   throw Error('Unsupported syntax “' + text.slice(0, 48) + '”.')
@@ -245,10 +250,9 @@ export function readPhrase(text, patches = [], song, context) {
         } else if (controls.includes(op) && op!=='clip' && settings[op]==null) {
           const v = ['String','TemplateString'].includes(arg.name) ? literal(arg) : number(arg)
           options[op] = op==='n' ? variant(v) : v
-        } else if (['gain', 'velocity'].includes(op) && settings.velocity == null) {
-          options.velocity = number(arg)
-          options.gainControl = op
-          if (options.velocity > 1) unsupported(raw(arg) + ' ' + op)
+        } else if (['gain', 'velocity'].includes(op) && settings[op] == null) {
+          options[op] = number(arg)
+          if (options[op] > (op === 'gain' ? 4 : 1)) unsupported(raw(arg) + ' ' + op)
         } else if (['dur', 'duration', 'clip'].includes(op) && settings.gate == null) {
           if (phrase.length !== ticksPerCycle && op !== 'clip') unsupported(op + ' with slow')
           options.gate = number(arg)
@@ -266,20 +270,24 @@ export function readPhrase(text, patches = [], song, context) {
         const key = sampleKey(rawSound,settings.bank)
         const sound = registry.has(key) ? sampleKey(rawSound) : rawSound
         const remote = registry.has(key)
-        if (settings.gainControl === 'velocity' && (remote ? registry.get(key).layered : layered.has(key)))
+        const mapped = name === 'note' && !remote && local.get(key)?.keymap?.length
+        if (settings.velocity != null && (remote ? registry.get(key).layered : layered.has(key)))
           throw Error(sf2VelocityMessage)
+        if (!mapped && settings.gain > 1) unsupported(settings.gain + ' gain')
+        if (!mapped && settings.gain != null && settings.velocity != null) unsupported('combined gain and velocity')
         if (remote || local.has(key)) {
           const sample = sampleControls(settings)
           if (extra.length || (name==='n' && n!=null) || (sample.n!=null && (name==='n' || n!=null)))
             unsupported('conflicting variants')
           if (name==='n' || n!=null) sample.n = variant(n ?? token)
-          if (gain!=null && (!/^(?:0|1|0?\.\d+)$/.test(gain) || settings.gainControl==='gain')) unsupported('gain')
+          if (gain!=null && (!/^(?:0|1|0?\.\d+)$/.test(gain) || settings.gain!=null)) unsupported('gain')
           if (settings.gate!=null) {
             if (!settings.relative) unsupported('absolute sample gate')
             sample.clip = settings.gate
           }
-          const base = gain!=null ? +gain : remote ? .8 : 1
-          const velocity = settings.gainControl==='velocity' ? base*settings.velocity : settings.velocity ?? base
+          const base = settings.gain ?? (gain!=null ? +gain : remote || mapped ? .8 : 1)
+          if (mapped) sample.gain = base
+          const velocity = (mapped ? 1 : base) * (settings.velocity ?? 1)
           const event = {tick,duration,velocity,sound,sample}
           if (name==='note') event.midi = pitch(token)
           phrase.events.push(event)
@@ -292,7 +300,7 @@ export function readPhrase(text, patches = [], song, context) {
           if (voice?.drum) unsupported(name === 'n' ? 'indexed drum ' + sound : 'drum gate on ' + sound)
           if (settings.gate != null) duration = settings.gate * (settings.relative ? duration : ticksPerCycle)
         }
-        const event = { tick, duration, velocity: settings.velocity ?? 1, sound }
+        const event = { tick, duration, velocity: settings.velocity ?? settings.gain ?? 1, sound }
         if (pitched) event.midi = pitch(token)
         phrase.events.push(event)
       })

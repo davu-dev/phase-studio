@@ -166,6 +166,25 @@
   color: var(--accent);
 }
 .sampler .play-mode { margin-top: 3px }
+.sampler-tools {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 6px;
+}
+.sampler .sampler-tools button {
+  flex: 1;
+  gap: 7px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+.sampler-tools svg { width: 16px; color: var(--accent) }
+.sampler-tools span { color: var(--accent); font-family: var(--mono) }
+.sampler-velocity { text-align: center; font-variant-numeric: tabular-nums }
+.sampler-velocity input { display: block; width: 85px; margin-top: 4px; accent-color: var(--accent) }
+@container (max-width: 425px) {
+  .sampler-tools svg { display: none }
+  .sampler .sampler-tools button { padding: 0 4px; gap: 3px; font-size: .75rem; flex: 1 1 auto }
+}
 .play-mode small { align-self: center; flex: 1 1 200px }
 .sampler .tuning button { height: 28px; font-size: .75rem }
 .sampler .amp label { flex-basis: 42% }

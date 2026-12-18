@@ -1,0 +1,129 @@
+.chop {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  font-size: .8125rem;
+  user-select: none;
+}
+.chop-row, .chop-row label { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.chop strong { font-weight: 600; overflow-wrap: anywhere; }
+.chop-row label, .chop-values label { color: var(--muted); font-size: .75rem; }
+.chop button:not(.primary, .secondary, .chop-marker), .chop select {
+  color: var(--text);
+  background: var(--control);
+  min-height: 32px;
+  padding: 4px 9px;
+  gap: 5px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.chop button svg { height: 14px; width: 14px; }
+.chop button:not(:disabled, .primary):hover { background-color: #313945; }
+.chop button[aria-pressed=true]:not(.primary, .secondary) {
+  color: var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--bar));
+  border-color: color-mix(in srgb, var(--accent) 54%, var(--bar));
+}
+.chop .chop-sense input[type=range] { margin: 0; width: 92px; padding: 0; }
+.chop-sense output { width: 3ch; font-family: var(--mono); }
+.chop input[type=range]:focus-visible { outline: 2px solid var(--focus); }
+.chop-wave {
+  height: clamp(92px, 18dvh, 175px);
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px 6.25%) var(--bg);
+}
+.chop-wave canvas { width: 100%; height: 100%; position: absolute; cursor: crosshair; }
+.chop-wave span {
+  position: absolute;
+  inset-block: 0;
+  overflow: hidden;
+  padding-top: 3px;
+  color: var(--muted);
+  font: .6875rem var(--mono);
+  text-align: center;
+  pointer-events: none;
+  background: #0d10164d;
+}
+.chop-wave span.chosen { color: var(--accent); background: var(--tint); box-shadow: inset 0 -3px var(--accent); }
+.chop-wave .chop-marker {
+  position: absolute;
+  top: 0;
+  width: 16px;
+  height: 100%;
+  border-radius: 0;
+  transform: translateX(-50%);
+  touch-action: none;
+  cursor: ew-resize;
+}
+.chop-wave .chop-marker::before, .chop-wave i {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--text);
+  pointer-events: none;
+}
+.chop-wave .chop-marker::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 8px;
+  height: 21px;
+  border-radius: 0 0 4px 4px;
+  background: var(--text);
+}
+.chop .chop-wave .chop-marker:hover { background: var(--hover); }
+.chop-wave i { background: var(--warn); width: 2px; }
+.chop-pads, .chop-values, .chop-steps {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.chop .chop-pads button:not(.primary) {
+  font: .8125rem var(--mono);
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+  padding: 6px 1px;
+}
+.chop-pads button span { flex-basis: 100%; font-size: .625rem; color: var(--muted); }
+.chop-values { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.chop-values label { display: grid; gap: 3px; min-width: 0; }
+.chop .chop-values input[type=number] {
+  padding: 5px 6px;
+  min-width: 0;
+  height: 32px;
+  color: var(--text);
+  font: .8125rem var(--mono);
+}
+.chop-values input:disabled { color: var(--muted); opacity: .7; }
+.chop-sequence { padding-top: 12px; margin-top: 4px; border-top: 1px solid var(--border); }
+.chop-steps { font-family: var(--mono); gap: 4px; }
+.chop-steps button:nth-child(4n+1) { border-left: 3px solid var(--faint); }
+.chop-steps button[aria-current=step] { box-shadow: inset 0 -4px var(--warn); }
+.chop code { user-select: text; overflow-wrap: anywhere; }
+.chop-code { display: block; background: var(--bg); padding: 9px; border-radius: 6px; }
+.chop-warning { color: var(--warn); overflow-wrap: anywhere; }
+.dialog-content .chop footer { margin-top: 3px; flex-wrap: wrap; gap: 7px; }
+@media (max-height: 825px) {
+  dialog:has(.chop) .dialog-content { padding-block: 13px; }
+  dialog:has(.chop) .dialog-content header { margin-bottom: 8px; }
+  .chop-wave { height: clamp(92px, 15dvh, 124px); }
+}
+@container (min-width: 650px) {
+  .chop-steps:has(> :nth-child(16)) { grid-template-columns: repeat(16, minmax(0, 1fr)); }
+}
+@container (max-width: 610px) {
+  .chop-values { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .chop-pads { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .chop .chop-steps button:not(.primary) { padding: 3px 0; min-height: 38px; }
+  .chop .chop-values input[type=number] { height: 38px; font-size: 1rem; }
+}
+@container (max-width: 365px) {
+  .chop-row .spacer { display: none; }
+  .chop-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .chop-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

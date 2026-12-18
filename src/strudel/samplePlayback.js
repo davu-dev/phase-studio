@@ -1,5 +1,6 @@
 import { sampleKey } from './sampleRegistry.js'
 import { eventFrequency, soundKey } from '../synthVoices.js'
+import { mappedVoice } from '../sampler/mapping.js'
 
 export const sampleRateRatio = (targetHz, rootHz, fineCents = 0) =>
   targetHz / rootHz * 2 ** (fineCents / 1200)
@@ -37,7 +38,8 @@ export function editedLoop(p, frames, reverse) {
 // controls and calculated the event duration (including clip) in the score.
 export function planSample(event, registry, clock = {}) {
   const e = event.value
-  const p = event.sample ?? registry?.get(sampleKey(soundKey(e.s ?? e.sound), e.bank))
+  const base = event.sample ?? registry?.get(sampleKey(soundKey(e.s ?? e.sound), e.bank))
+  const p = mappedVoice(base, e, clock.targetHz)
   if (!p) return
   if (p.layers) {
     // Each region can reach EOF independently. Keep a single event in the
@@ -57,7 +59,7 @@ export function planSample(event, registry, clock = {}) {
   const speed = control(e.speed, 1)
   if (!speed) return
   const frames = p.trimFrames ? p.trimFrames.end - p.trimFrames.start : p.frames
-  const sampleRate = clock.sampleRate ?? p.sampleRate
+  const sampleRate = p === base ? clock.sampleRate ?? p.sampleRate : p.sampleRate
   const seconds = frames / sampleRate
   const targetHz = clock.targetHz ?? p.targetHz ?? eventFrequency({ ...e, speed:1, n:undefined }, p.rootHz)
   const rate = Math.abs(speed) * (p.wavetable ? targetHz * seconds : sampleRateRatio(targetHz, p.rootHz, p.fineCents)) * (e.unit === 'c' ? seconds : 1)

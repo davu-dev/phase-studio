@@ -285,6 +285,8 @@ function Lfo({ patch: p }) {
   return <Plot d={linePath(samples, 320, 100)} id="lfo-curve" />
 }
 function Keyboard({ patch, modal }) {
+  const [velocity, setVelocity] = useState(102)
+  const mapped = !!patch.keymap?.length
   const [octave, setOctave] = useState(3),
     [octaves, setOctaves] = useState(3),
     [down, mark] = useState([])
@@ -306,7 +308,7 @@ function Keyboard({ patch, modal }) {
   }, [])
   function press(key, i) {
     if (voices.current.has(key)) return
-    voices.current.set(key, { i, release: previewNote(patch, 12 * (1 + octave) + i) })
+    voices.current.set(key, { i, release: previewNote(patch, 12 * (1 + octave) + i, mapped ? velocity / 127 : undefined) })
     mark(Array.from(voices.current.values(), (v) => v.i))
   }
   function release(key) {
@@ -386,8 +388,10 @@ function Keyboard({ patch, modal }) {
   return (
     <div className="piano" role="group" aria-label="Preview sound">
       <div className="octave">
-        <Piano size={18} />
-        <span>Octave</span>
+        {mapped ? <label className="sampler-velocity">Velocity {velocity}
+          <input type="range" min="1" max="127" aria-label="Keyboard velocity" value={velocity}
+            onChange={e => setVelocity(+e.target.value)} />
+        </label> : <><Piano size={18} /><span>Octave</span></>}
         <div>
           <IconButton title="Octave down" disabled={octave <= 0} onClick={() => setOctave(octave - 1)}>
             <Minus />

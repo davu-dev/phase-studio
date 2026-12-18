@@ -159,12 +159,13 @@ function transpileFiles(files, ui, mark, finish) {
 }
 
 export async function compileSet(patterns, { mode, bpm, tempoSource }, logTarget, patchSlugs, samplers, host) {
-  const files = patterns.map((p) => ({ ...p, code: patternCode(p) })).filter((f) => f.code.trim())
+  const sources = patterns.map(p => patternCode(p, samplers))
+  const files = patterns.map((p, i) => ({ ...p, code: sources[i] })).filter((f) => f.code.trim())
   if (!files.length) {
     if (mode !== 'live') return null
     throw Error('Add a Strudel pattern to a playing file first.')
   }
-  checkCodeLimits(patterns.map(patternCode))
+  checkCodeLimits(sources)
   const ui = installControls(core, languageTools, files)
   const extensions = installExtensions(core,new Set(patchSlugs))
   await install(host, ui, extensions)

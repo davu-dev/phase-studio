@@ -7,6 +7,7 @@ import { voices, validateVoice } from './instruments.js'
 import { extensionSource, extensionEffect, removeDoughControls, reserveExtensions } from './extensions/audio.js'
 import { wavetableVoice } from './wavetable.js'
 import { sampleVoice, onSampleEnded } from '../sampler/voice.js'
+import { mappedVoice } from '../sampler/mapping.js'
 import { drumBuffer, drumNames } from '../synthDrums.js'
 import { soundKey, eventSpeed } from '../synthVoices.js'
 
@@ -87,7 +88,7 @@ export function createAudioHost(ctx, destination, media, options = {}) {
   function trigger(event, onset, cps) {
     if (controller.stopped || Number(event.value.speed) === 0) return false
     const s = soundKey(event.value.s ?? event.value.sound) || 'triangle'
-    const sample = event.sample ?? media?.instruments.get(s)
+    const sample = event.sample ?? mappedVoice(media?.instruments.get(s), event.value)
     const prepared = event.value._phaseExtension
       ? extensionSource(ctx,event)
       : sample

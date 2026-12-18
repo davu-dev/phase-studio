@@ -150,7 +150,8 @@ export function sampleVoice(ctx, buffer, settings, event) {
   if (plan.layers) return layeredVoice(ctx, settings, event, plan)
   const { rate:speed, offset, length, elapsed, remaining, gate, loop, adsr } = plan
   const { audio, gain:preparedGain } = preparePlayback(ctx, buffer, settings, plan, event.reserve)
-  const gain = preparedGain * (settings.soundfont?.gain ?? 1)
+  const fx = settings.padFx
+  const gain = preparedGain * (settings.soundfont?.gain ?? 1) * (fx?.gain ?? 1)
   const source = event.createSource ? event.createSource(ctx, audio, plan) : ctx.createBufferSource()
   if (!event.createSource) {
     source.buffer = audio
@@ -185,9 +186,15 @@ export function sampleVoice(ctx, buffer, settings, event) {
   schedule(gate)
   if (Number.isFinite(event.gateLimit)) source.stop(start + Math.min(remaining + .01, event.gateLimit))
   let output = groupOutput(ctx, groups, source, envelope, start, plan, event.aggregate)
-  if (settings.soundfont?.pan) {
+  if (fx?.lowpass < 20000) {
+    output = output.connect(ctx.createBiquadFilter())
+    output.type = 'lowpass'
+    output.frequency.value = Math.min(fx.lowpass, ctx.sampleRate / 2)
+  }
+  const pan = fx?.pan ?? settings.soundfont?.pan
+  if (pan) {
     output = output.connect(ctx.createStereoPanner())
-    output.pan.value = settings.soundfont.pan
+    output.pan.value = pan
   }
   let finished = Number.isFinite(length)
   return {

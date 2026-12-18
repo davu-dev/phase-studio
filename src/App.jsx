@@ -72,7 +72,11 @@ import { recordEdits } from './record/session'
 import Lab from './Lab'
 import { MakeInstrument } from './sampler/Sampler'
 import { newRegion } from './sampler/regions'
-import { sampleSounds } from './sampler/instrument'
+import { renderedInstrument, sampleSounds, uniqueSlug } from './sampler/instrument'
+import Chopper from './sampler/Chopper.jsx'
+import KeyMap from './sampler/KeyMap'
+import Stretch from './sampler/Stretch'
+import { vowelExample, vowelKit } from './sampler/vowels'
 import Bottom, { Transport } from './Console'
 import Dialogs, { ExportMenu } from './Dialogs'
 import { IconButton, MenuButton, Popover, Logo } from './ui'
@@ -325,7 +329,8 @@ function StudioView({ initial, store }) {
     window.addEventListener('hashchange',reviewLink)
     return ()=>window.removeEventListener('hashchange',reviewLink)
   },[])
-  function openPattern({title,code,name:filename,layers=[]}, prebake) {
+  async function openPattern(example, prebake) {
+    const { title, code, name:filename, layers=[] } = example
     const safe = title.replace(/[^\p{L}\p{N} _.-]/gu,' ').trim().slice(0,58)
     const name = unique(!safe || /^\.+$/.test(safe) ? 'Untitled' : safe, studio.projects)
     const part = newFile(filename || 'main.strudel', code)
@@ -341,12 +346,20 @@ function StudioView({ initial, store }) {
       if (delaySend) row.delaySend=delaySend
       if (reverbSend) row.reverbSend=reverbSend
     })
-    if (!changeProject({...next,active:part.id})) throw Error('Finish reviewing your take first.')
+    let media
+    if (example === vowelExample) {
+      const kit = await vowelKit(uid())
+      if (!state.isCurrent()) return
+      media = kit.media
+      Object.assign(next, { assets:kit.assets, instruments:kit.instruments, sound:kit.sound })
+      checkLive(next)
+    }
+    if (!changeProject({...next,active:part.id}, { media })) throw Error('Finish reviewing your take first.')
     setDialog(null)
   }
   const assets = new Map(project.assets.map(a => [a.id, a]))
   const voices = [...patches, ...sampleSounds(project.instruments).map(p =>
-    ({ ...p, asset: assets.get(p.assetId), readAsset: readMedia, notify }))]
+    ({ ...p, asset: assets.get(p.assetId), assets, readAsset: readMedia, notify }))]
   const log = (message, type = 'info', details = {}) =>
     setLogs((prev) => [
       ...prev.slice(-99),
@@ -651,6 +664,22 @@ function StudioView({ initial, store }) {
     const file = new File([bytes], name, { type:'audio/wav' })
     return load([file], signal, { derivedFrom })
   }
+  function openSampler(kind, buffer) {
+    if (recording || reviewTake || print) return notify('Finish capture before editing samples.')
+    state.commit()
+    stopPreview()
+    setDialog({ kind, buffer })
+  }
+  async function saveStretch(file, settings, signal) {
+    await load([file], signal, { derivedFrom:sound.assetId, stretch:settings })
+    setDialog(null)
+  }
+  function addSamplerPattern(source, payload) {
+    const name = unique(sound.slug.slice(0, 54) + (payload.steps ? ' chops' : ' keys') + '.strudel', files, true)
+    copyLayer(null, { kind:'code', source }, '', playing ? getTick() : position, name, false,
+      [{ type:'instrument', targetId:sound.id, payload }])
+    setDialog(null)
+  }
   function openRecorder() {
     if (!canRecord) return
     if (requestTrust(openRecorder)) return
@@ -866,13 +895,13 @@ function StudioView({ initial, store }) {
       <Plus /><span>New pattern</span>
     </MenuButton>
   )
-  function copyLayer(original, content, label, start, name, muted = true) {
+  function copyLayer(original, content, label, start, name, muted = true, soundEdits = []) {
     name ??= unique(baseName(original).slice(0, 48) + ' ' + label + '.strudel', files, true)
     const fresh = newFile(name, '', files.length)
     const edit = addFileEdit({ ...fresh, muted })
     const { id, homeTrackId } = edit.payload.pattern
     edit.payload.pattern = { id, name, homeTrackId, ...content }
-    const edits = [edit]
+    const edits = [...soundEdits, edit]
     if (arrange && start != null) edits.push(addClip(project,
       newClip(uid(), id, homeTrackId, start, content.phrase?.length)))
     const selection = { active: id, open: [...open, id] }
@@ -1095,7 +1124,7 @@ function StudioView({ initial, store }) {
       </>
     )
   }
-  async function load(list, signal, { relinkId, newSet, onStatus, derivedFrom } = {}) {
+  async function load(list, signal, { relinkId, newSet, onStatus, derivedFrom, stretch } = {}) {
     const revision = history.current.revision
     function checkTarget() {
       signal.throwIfAborted()
@@ -1150,14 +1179,25 @@ function StudioView({ initial, store }) {
         type:'sampleLocks', targetId:project.id,
         payload:{...project.sampleLocks,detached:detached.filter(id=>!incoming.has(id))},
       })
+      let selection
+      if (stretch) {
+        const { asset } = incoming.values().next().value
+        const name = unique(sound.name.slice(0, 46) + ' ' + (stretch.semitones > 0 ? '+' : '') +
+          stretch.semitones + ' st ' + Math.round(stretch.ratio * 100) + '%', voices)
+        const slug = uniqueSlug(sound.slug.slice(0, 58) + '_take', voices)
+        const instrument = renderedInstrument(sound, asset, name, slug, uid())
+        edits.push({ type:'add', targetId:project.id, payload:{ instrument } })
+        selection = { sound:instrument.id }
+      }
       if (edits.length)
-        checkBundleLimits(applyBatch(state.documentSong, { projectId: project.id, revision, edits }))
+        checkBundleLimits(applyBatch(state.documentSong, { projectId: project.id, revision, edits, selection }))
       const media = await preflight(incoming.values())
       // Relinking existing references repairs storage without a new undo step.
-      if (edits.length) update(undefined, edits, media)
+      if (edits.length) update(selection, edits, media)
       else if (media.length) update({ active }, [], media)
       if (media.length) refreshMedia(r => r + 1)
-      notify(edits.some(e=>e.type==='add') ? 'Added to Sample library' : edits.length || media.length ? 'Audio relinked' : 'Already in Sample library')
+      notify(stretch ? 'Created a new instrument · Original kept' :
+        edits.some(e=>e.type==='add') ? 'Added to Sample library' : edits.length || media.length ? 'Audio relinked' : 'Already in Sample library')
       const first = incoming.values().next().value.asset
       return project.assets.find(a => a.id === first.id) ?? first
     }
@@ -1674,7 +1714,7 @@ function StudioView({ initial, store }) {
               key={sound.id}
               patch={sound}
               patches={labSounds}
-              sampler={{ voices, asset: assets.get(sound.assetId), readAsset: readMedia, mediaRevision }}
+              sampler={{ voices, asset: assets.get(sound.assetId), readAsset: readMedia, mediaRevision, openSampler }}
               selectSound={selectSound}
               createSound={createSound}
               useSound={useSound}
@@ -1768,6 +1808,15 @@ function StudioView({ initial, store }) {
         bpm={bpm} tempoMap={dialog.tempoMap} voices={voices} readAsset={readMedia} volume={prefs.volume}
         close={() => setDialog(null)}
         save={phrase => copyLayer(dialog.asset.name, { kind: 'notes', phrase }, 'notes', dialog.start, undefined, false)} /> :
+      dialog?.kind === 'stretch' ? <Stretch instrument={sound} buffer={dialog.buffer} asset={assets.get(sound.assetId)}
+        bpm={bpm} volume={prefs.volume} save={saveStretch} close={() => setDialog(null)} /> :
+      dialog?.kind === 'chopper' ? <Chopper instrument={sound} buffer={dialog.buffer} asset={assets.get(sound.assetId)}
+        voices={voices} bpm={bpm} volume={prefs.volume} notify={notify} captureActive={!!(recording || print)} close={() => setDialog(null)}
+        edit={payload => update(undefined, [{ type:'instrument', targetId:sound.id, payload }])}
+        sendCode={addSamplerPattern} /> :
+      dialog?.kind === 'keymap' ? <KeyMap instrument={sound} buffer={dialog.buffer} assets={assets} voices={voices}
+        close={() => setDialog(null)} sendCode={addSamplerPattern}
+        edit={payload => update(undefined, [{ type:'instrument', targetId:sound.id, payload }])} /> :
       dialog?.kind === 'make-instrument' ?
         <MakeInstrument asset={dialog.asset} trimFrames={dialog.trimFrames} voices={voices} readAsset={readMedia} close={() => setDialog(null)}
           save={instrument => {

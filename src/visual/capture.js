@@ -43,6 +43,15 @@ export function playedValue(value, patches = [], identity, context) {
     if (Object.values(v).includes(null) || ['freq','penv','vib','tremolo','fmi','dry'].some(k=>v[k]!=null))
       throw Error('Cannot capture this modulation or pitch control.')
     const {version,...sample} = sampleControls(v,true)
+    // A velocity layer is chosen before SuperDough's gain stage. Folding
+    // those controls together could silently select another recording.
+    if (v.note != null && selected?.local && context.local.get(identity.selector)?.keymap?.length) {
+      const gain = eventGain({ ...v, velocity:1 }, .8)
+      const velocity = v.velocity ?? 1
+      if (gain > 4 || !Number.isFinite(velocity) || velocity < 0 || velocity > 1)
+        throw Error('Mapped gain or velocity exceeds the portable range.')
+      return {s:sound,gain,velocity,note:pitch(v.note),...sample}
+    }
     return {s:sound,gain:eventGain(v,identity.revision ? .8 : 1),note:v.note==null?undefined:pitch(v.note),...sample}
   }
   if (v.n != null) throw Error('Cannot capture an indexed drum sound “' + sound + '”.')
@@ -120,11 +129,14 @@ export function capture(events, range, patches = [], song) {
     if (e.tick < start || e.tick >= end ||
         ['pass', 'trackId', 'fileId', 'clipId'].some(k => range[k] != null && range[k] !== e[k])) continue
     if (e.sample && e.elapsed) throw Error('Resumed samples need their original onset. Capture from an earlier tick.')
-    const { gain: velocity, s: sound, note, ...controls } = playedValue(e.value, patches, e.sample, context)
+    const { gain, velocity, s: sound, note, ...controls } = playedValue(e.value, patches, e.sample, context)
     const tick = Math.round(e.tick) - start
     const duration = Math.min(end, Math.round(e.tick + e.durationTicks)) - start - tick
-    const event = { tick, duration, sound, velocity }
-    if (e.sample) event.sample = sampleControls(controls)
+    const event = { tick, duration, sound, velocity:velocity ?? gain }
+    if (e.sample) {
+      event.sample = sampleControls(controls)
+      if (velocity != null) event.sample.gain = gain
+    }
     if (note != null) event.midi = note
     phrase.events.push(event)
   }

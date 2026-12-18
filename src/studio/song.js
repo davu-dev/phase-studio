@@ -20,7 +20,8 @@ export function checkCodeLimits(sources) {
 }
 
 export function checkBackupLimits(song) {
-  checkCodeLimits([...song.patterns.map(patternCode), ...song.clips.flatMap(c =>
+  const samplers = new Map(song.instruments?.map(p => [p.slug, p]))
+  checkCodeLimits([...song.patterns.map(p => patternCode(p, samplers)), ...song.clips.flatMap(c =>
     c.performance?.revisions.flatMap(r=>r.source == null ? [] : [r.source]) ?? [])])
   const json = JSON.stringify({ type: 'phase-project', version: 2, project: song })
   const bytes = new TextEncoder().encode(json)
@@ -63,9 +64,10 @@ export function copySong(song, newId) {
 
 export function liveFiles(song) {
   const tracks = new Map(song.tracks.map(track => [track.id, track]))
+  const samplers = new Map(song.instruments?.map(p => [p.slug, p]))
   return song.patterns.map(p => {
     const { muted, solo, volume, color } = tracks.get(p.homeTrackId)
-    return { id: p.id, name: p.name, code: patternCode(p), ...(p.cursor && { cursor:p.cursor }), ...(p.kind !== 'code' && { kind: p.kind }), muted, solo, volume, color }
+    return { id: p.id, name: p.name, code: patternCode(p, samplers), ...(p.cursor && { cursor:p.cursor }), ...(p.kind !== 'code' && { kind: p.kind }), muted, solo, volume, color }
   })
 }
 
@@ -94,7 +96,9 @@ export function scoreInput({ profile, runtimePin, mode, bpm, tempoSource, patter
   const source = ({ slug, assetId, trimFrames }) => ({
     slug, assetId, ...(trimFrames && { trimFrames: { start: trimFrames.start, end: trimFrames.end } }),
   })
-  const sampled = new Set(instruments.flatMap(p => [p.assetId, ...(p.zones ?? []).map(z => z.assetId)]))
+  const sampled = new Set(instruments.flatMap(p => [
+    p.assetId, ...(p.zones ?? []).map(z => z.assetId), ...(p.keymap ?? []).map(z => z.assetId),
+  ]))
   return {
     profile: profile ?? 'strudel', runtimePin: runtimePin ?? currentPin, mode, bpm, ...(tempoSource && { tempoSource }),
     patchSlugs: patches.map(p => p.slug),
@@ -118,7 +122,13 @@ export function scoreInput({ profile, runtimePin, mode, bpm, tempoSource, patter
     })),
     instruments: instruments.map(p => ({
       ...source(p), mode: p.mode, rootHz: p.rootHz, fineCents: p.fineCents,
-      ...(p.adsr && { adsr: {release:p.adsr.release} }), zones: p.zones?.map(source),
+      ...(p.adsr && { adsr: {release:p.adsr.release} }),
+      ...(p.keymap?.length && { keymap: p.keymap.map(({ assetId, rootHz, low, high, minVelocity, maxVelocity }) =>
+        ({ assetId, rootHz, low, high, minVelocity, maxVelocity })) }),
+      zones: p.zones?.map(zone => ({
+        ...source(zone),
+        ...(zone.padFx && { fineCents: p.fineCents + (zone.padFx.semitones ?? 0) * 100 }),
+      })),
     })),
     assets: assets.filter(a => mode !== 'live' || sampled.has(a.id)).map(({ id, frames, sampleRate }) => ({ id, frames, sampleRate })),
   }

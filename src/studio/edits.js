@@ -152,7 +152,7 @@ function apply(song, { type, targetId, payload }) {
     case 'instrument':
       if (!instrument) break
       fields(payload, ['rootHz', 'fineCents', 'assetId', 'mode', 'trimFrames', 'loopFrames', 'crossfadeFrames',
-        'fadeInFrames', 'fadeOutFrames', 'normalize', 'reverse', 'adsr', 'zones'])
+        'fadeInFrames', 'fadeOutFrames', 'normalize', 'reverse', 'adsr', 'zones', 'keymap', 'steps'])
       replace('instruments', { ...instrument, ...structuredClone(payload) })
       return
     case 'tags':

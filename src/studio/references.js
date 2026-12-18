@@ -132,10 +132,12 @@ function checkSampler(p, asset, selector, recording) {
   // Early v2 backups could carry an unconfigured asset reference.
   if (Object.keys(p).length === 3 && !('version' in p)) return
   checkName(p.name)
-  const validShape = (row, keys) => row && Object.getPrototypeOf(row) === Object.prototype &&
-    Object.keys(row).length === keys.length && keys.every(k => Object.hasOwn(row, k))
+  const validShape = (row, keys, optional = []) => row && Object.getPrototypeOf(row) === Object.prototype &&
+    Object.keys(row).length === keys.length + optional.filter(k => Object.hasOwn(row, k)).length &&
+    keys.every(k => Object.hasOwn(row, k))
   if (!validShape(p, ['version', 'id', 'name', 'slug', 'assetId', 'trimFrames', 'loopFrames', 'mode', 'rootHz',
-      'fineCents', 'crossfadeFrames', 'fadeInFrames', 'fadeOutFrames', 'reverse', 'normalize', 'adsr', 'zones']) ||
+      'fineCents', 'crossfadeFrames', 'fadeInFrames', 'fadeOutFrames', 'reverse', 'normalize', 'adsr', 'zones'],
+      ['steps', 'keymap']) ||
       p.version !== 1 || !bounded(p.rootHz, 8, 22000) || !bounded(p.fineCents, -100, 100) ||
       !['one-shot', 'sustain'].includes(p.mode) || typeof p.reverse !== 'boolean' || typeof p.normalize !== 'boolean' ||
       !Array.isArray(p.zones) || p.zones.length > 16 ||
@@ -154,9 +156,32 @@ function checkSampler(p, asset, selector, recording) {
   if (p.fadeInFrames > length || p.fadeOutFrames > length || p.crossfadeFrames > loop / 2)
     throw Error('Fade exceeds the selected sample range.')
   for (const zone of p.zones) {
-    if (!validShape(zone, ['slug', 'trimFrames', 'assetId'])) throw Error('Invalid sample zone.')
+    if (!validShape(zone, ['slug', 'trimFrames', 'assetId'], ['padFx']))
+      throw Error('Invalid sample zone.')
     selector(zone.slug)
     range(zone.trimFrames, 0, recording(zone).frames)
+    if ('padFx' in zone) {
+      const fx = zone.padFx
+      if (!validShape(fx, ['semitones', 'gain', 'pan', 'lowpass', 'reverse']) ||
+          !bounded(fx.semitones, -24, 24) || !bounded(fx.gain, 0, 2) || !bounded(fx.pan, -1, 1) ||
+          !bounded(fx.lowpass, 20, 20000) || typeof fx.reverse !== 'boolean')
+        throw Error('Invalid pad effects.')
+    }
+  }
+  if ('steps' in p && (!Array.isArray(p.steps) || ![4, 8, 16, 32].includes(p.steps.length) ||
+      Array.from(p.steps).some(hit => hit !== null && !p.zones.some(z => z.slug === hit))))
+    throw Error('Invalid slice sequence.')
+  if ('keymap' in p) {
+    if (!Array.isArray(p.keymap) || p.keymap.length > 64) throw Error('Use up to 64 sample zones.')
+    for (const zone of p.keymap) {
+      if (!validShape(zone, ['assetId', 'rootHz', 'low', 'high', 'minVelocity', 'maxVelocity']) ||
+          !bounded(zone.rootHz, 8, 22000) ||
+          ![zone.low, zone.high, zone.minVelocity, zone.maxVelocity].every(Number.isInteger) ||
+          !bounded(zone.low, 0, zone.high) || zone.high > 127 ||
+          !bounded(zone.minVelocity, 1, zone.maxVelocity) || zone.maxVelocity > 127)
+        throw Error('Invalid sample key or velocity range.')
+      recording(zone)
+    }
   }
 }
 

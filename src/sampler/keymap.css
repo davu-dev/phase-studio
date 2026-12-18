@@ -1,0 +1,112 @@
+.key-map {
+  font-size: .8125rem;
+  --panel: #101319;
+  overflow-wrap: anywhere;
+}
+.map-heading, .map-audition { display: flex; align-items: center; gap: 6px }
+.map-heading strong { flex: 1; min-width: 0 }
+.map-heading small { text-align: right }
+.map-plot {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: clamp(100px, 18vh, 170px);
+  margin-top: 9px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 6px;
+  cursor: crosshair;
+}
+.map-plot span {
+  position: absolute;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  padding: 5px 7px;
+  color: var(--zone);
+  border: 1px solid color-mix(in srgb, var(--zone) 64%, transparent);
+  background: color-mix(in srgb, var(--zone) 15%, var(--panel));
+}
+.map-plot .selected { border-color: var(--zone); background: color-mix(in srgb, var(--zone) 25%, var(--panel)) }
+.map-plot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(#f1e6ff22 1px, transparent 1px), linear-gradient(90deg,#f1e6ff22 1px,transparent 1px);
+  background-size: 9.375% 25%;
+}
+.map-plot i {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, 50%);
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 0 3px #050810a8;
+}
+.map-keys { height: 25px; position: relative; font: .6875rem var(--mono); color: var(--muted) }
+.map-keys span { position: absolute; top: 4px }
+.map-audition { gap: 10px; flex-wrap: wrap }
+.map-audition small { flex: 1; min-width: 105px }
+.map-editor {
+  display: grid;
+  grid-template-columns: 32% minmax(0, 1fr);
+  gap: 14px;
+  margin: 14px 0 10px;
+}
+.map-list, .map-settings {
+  min-width: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  padding: 10px;
+}
+.map-list { display: flex; flex-direction: column; gap: 4px; overflow: auto; max-height: 235px; padding: 5px }
+.map-list button {
+  display: block;
+  flex: none;
+  border-left: 3px solid var(--zone);
+  text-align: left;
+  padding: 8px;
+}
+.map-list button[aria-pressed=true] { background: color-mix(in srgb, var(--zone) 13%, transparent) }
+.map-list strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 520 }
+.map-fields { display: grid; grid-template-columns: minmax(0, 3fr) minmax(100px, 1fr); gap: 9px; margin-top: 8px }
+.map-fields label { min-width: 0; font-size: .75rem; color: #bcc2ce }
+.key-map .map-fields :is(input[type=number], select) {
+  display: block;
+  background: var(--panel);
+  color: var(--text);
+  width: 100%;
+  min-width: 0;
+  padding: 0 7px;
+  height: 34px;
+  margin-top: 4px;
+  border: 1px solid #373e4a;
+  border-radius: 6px;
+  font-size: .8125rem;
+}
+.map-fields.limits { grid-template-columns: repeat(4,minmax(0,1fr)) }
+.map-fields button { grid-column: span 2 }
+.key-map .map-shadowed { color: #ffcb69; margin-bottom: 5px }
+.map-fields .secondary, .map-audition .secondary { padding: 7px 10px; font-size: .8125rem }
+.key-map footer { margin-top: 14px; flex-wrap: wrap }
+@media (max-width: 660px) {
+  .map-editor { grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 8px 0 }
+  .map-list { flex-direction: row }
+  .map-list button { max-width: 88% }
+  .map-keys span:nth-child(even) { display: none }
+  .map-audition small { order: 3; flex-basis: 100% }
+  .map-audition { justify-content: space-between }
+  .map-heading { flex-wrap: wrap }
+  .map-heading small { flex-basis: 100%; text-align: left }
+  .map-list, .map-settings { padding: 6px }
+  .key-map .map-fields :is(input[type=number], select) { font-size: 1rem; padding: 0 3px }
+  .key-map footer button { flex: auto; padding: 8px }
+}
+@media (max-width: 440px) {
+  .map-fields.limits { grid-template-columns: repeat(2,minmax(0, 1fr)) }
+  .map-fields button { grid-column: span 1 }
+  .map-fields .secondary { padding: 6px }
+}

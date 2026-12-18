@@ -10,6 +10,7 @@ import { preparePlayback } from './voice.js'
 import { prepareWavetable } from '../strudel/wavetable.js'
 import { planSample } from '../strudel/samplePlayback.js'
 import { sampleSounds } from './instrument.js'
+import { mappedVoice } from './mapping.js'
 
 export async function loadBuffer(ctx, asset, readAsset, signal) {
   signal?.throwIfAborted()
@@ -39,7 +40,8 @@ export async function loadBuffer(ctx, asset, readAsset, signal) {
 export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples }) {
   const assets = new Map(song.assets?.map(a => [a.id, a]))
   const locals = localSelectors(song)
-  const instruments = new Map(sampleSounds(song.instruments).map(p => [p.slug, p]))
+  const instruments = new Map(sampleSounds(song.instruments).map(p => [p.slug,
+    p.keymap?.length ? { ...p, assets } : p]))
   const buffers = new Map()
   const groups = new Map()
   let size = 0
@@ -76,7 +78,7 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
   const prepareExtension = extensionLibrary(ctx,signal,reserve)
   samples?.attach(ctx, reserve)
   function plan(event, atEntry = false) {
-    const sample = event.sample ?? instruments.get(soundKey(event.value.s ?? event.value.sound))
+    const sample = event.sample ?? mappedVoice(instruments.get(soundKey(event.value.s ?? event.value.sound)), event.value)
     const buffer = (event.sample ? samples.buffers : buffers).get(sample.assetId)
     if (!buffer) return
     const clock = { sampleRate:buffer.sampleRate }
@@ -136,7 +138,7 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
           }
         }
         if (!event.sample) {
-          const p = instruments.get(soundKey(sound))
+          const p = mappedVoice(instruments.get(soundKey(sound)), value)
           if (!p) continue
           await load(p.assetId)
           signal.throwIfAborted()

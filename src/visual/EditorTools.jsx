@@ -344,7 +344,8 @@ function Control({label,value,change}) {
 export function SampleSettings({event,audio,change}) {
   const {sound,sample,midi} = event
   const banks = audio.banks.filter(b=>audio.registry.has(sampleKey(sound,b)))
-  const hit = audio.selected({...sample,s:sound,note:midi})
+  const mapped = midi != null && !sample?.bank && audio.local.get(sound)?.keymap?.length
+  const hit = audio.selected({...sample,s:sound,note:midi,...(mapped && {velocity:event.velocity})})
   if (!banks.length && !hit) return null
   function edit(key,value) {
     let next = {...sample,version:1}
@@ -361,7 +362,9 @@ export function SampleSettings({event,audio,change}) {
       {!hit.local && <span>{hit.index} · {hit.rootHz.toFixed(1)} Hz {hit.assetId ? '' : '· unpinned'}</span>}
       <details className="control-list">
         <summary>Sample controls</summary>
-        <div className="grid-tools">{controls.slice(2).map(key=>
+        <div className="grid-tools">
+          {mapped && <Control label="Sample gain" value={sample?.gain ?? 1} change={v=>edit('gain',v)}/>}
+          {controls.slice(2).map(key=>
           <Control label={key} key={key} value={sample?.[key]} change={v=>edit(key,v)}/>)}</div>
       </details>
     </>}

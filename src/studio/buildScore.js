@@ -28,7 +28,9 @@ export async function buildScore(song, logTarget, samples) {
     for (const sound of [p, ...(p.zones ?? [])]) {
       slugs.push(sound.slug)
       if (!sound.trimFrames) continue
-      samplers.set(sound.slug, { ...sound, rootHz: p.rootHz, fineCents: p.fineCents,
+      samplers.set(sound.slug, { ...sound, rootHz: p.rootHz,
+        ...(sound.keymap?.length && { assets }),
+        fineCents: sound.fineCents ?? p.fineCents + (sound.padFx?.semitones ?? 0) * 100,
         adsr:p.adsr, sampleRate:assets.get(sound.assetId).sampleRate })
     }
   }

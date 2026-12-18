@@ -1,0 +1,77 @@
+.stretch {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.stretch small { overflow-wrap: anywhere }
+.stretch-comparison {
+  display: grid;
+  gap: 8px;
+  background: var(--dark);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+}
+.stretch-listen {
+  display: grid;
+  grid-template-columns: 138px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.stretch-listen > span {
+  min-width: 8ch;
+  font-size: .75rem;
+  font-family: var(--mono);
+  text-align: right;
+}
+.stretch-listen .secondary { background: var(--control); font-size: .8125rem }
+.stretch-track, .stretch-track div, .stretch-track span { display: block; border-radius: 4px; height: 12px }
+.stretch-track { background: var(--bar) }
+.stretch-track div { background: var(--faint) }
+.stretch-listen + .stretch-listen .stretch-track div { background: var(--accent) }
+.stretch-track span { width: 0; background: color-mix(in srgb, var(--text) 60%, transparent) }
+.stretch fieldset {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  gap: 14px;
+  border: 0;
+}
+.stretch label { display: grid; gap: 5px; min-width: 0; color: var(--muted) }
+.stretch label input { color: var(--text); min-width: 0 }
+.stretch-times, .stretch-pitch {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 10px;
+  align-items: end;
+}
+.stretch .stretch-pitch input[type=range] {
+  grid-column: span 2;
+  padding: 0;
+  height: 40px;
+  cursor: ew-resize;
+}
+.stretch-presets { display: flex; align-items: center; flex-wrap: wrap; gap: 6px }
+.stretch-presets button { min-height: 32px; padding: 4px 10px; background: var(--control) }
+.stretch-presets svg { width: 14px; height: 14px }
+.stretch-presets button:last-child { margin-left: auto }
+.stretch-presets button[aria-pressed=true] { background: var(--tint); color: var(--accent) }
+.dialog-content .stretch footer { margin-top: 0; flex-wrap: wrap }
+.stretch p.failure { margin: 0 }
+@media (max-width: 500px) {
+  .stretch { gap: 11px }
+  .stretch fieldset { gap: 10px }
+  .stretch-listen { grid-template-columns: 122px minmax(0,1fr) auto; gap: 7px }
+  .stretch-listen button.secondary { padding-inline: 5px }
+  .stretch-pitch { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .stretch .stretch-pitch input[type=range] { grid-column: auto }
+  .stretch-times { gap: 6px; font-size: .75rem }
+  .stretch-times input[type=number] { padding: 8px 5px }
+  .stretch-presets { gap: 5px; font-size: .75rem }
+  .stretch-presets button { padding-inline: 6px }
+  .stretch-presets small { width: 100% }
+}

@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { AudioLines, Expand, Piano, Play, Repeat2, ZoomIn, ZoomOut } from 'lucide-react'
+import { AudioLines, Expand, Grid2X2, Piano, Play, Repeat2, Scaling, ZoomIn, ZoomOut } from 'lucide-react'
 import { IconButton, Modal } from '../ui'
 import { baseName, clamp, cleanName, uid, unique } from '../project'
 import { patchSlug, previewNote } from '../synth'
 import { loadBuffer } from './buffers'
 import { newInstrument, sliceZones, uniqueSlug } from './instrument'
+import { keepSteps } from './chopper.js'
 import { sampleRateRatio } from './voice'
 import { ranges, waveform } from './waveform'
 import './sampler.css'
@@ -102,14 +103,14 @@ export function MakeInstrument({ asset, voices, readAsset, close, save, trimFram
   </Modal>
 }
 
-export function NumberField({ label, value, change, min = 0, max, step = 1 }) {
+export function NumberField({ label, value, change, min = 0, max, step = 1, disabled }) {
   const [draft, set] = useState(null)
   return <label>{label}
-    <input type="number" value={draft ?? value} min={min} max={max} step={step}
+    <input type="number" value={draft ?? value} min={min} max={max} step={step} disabled={disabled}
       onFocus={e => e.target.select()} onChange={e => set(e.target.value)}
       onKeyDown={e => {
-        if (e.key === 'Enter') e.currentTarget.blur()
-        if (e.key === 'Escape') set(null)
+        if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() }
+        if (e.key === 'Escape' && draft !== null) { e.preventDefault(); set(null) }
       }}
       onBlur={() => {
         if (draft) {
@@ -136,8 +137,9 @@ export function WaveEditor({ buffer, instrument: p, asset, edit, trimFrames, cha
   const stamp = frame => (frame / sampleRate).toFixed(3) + ' s'
   const x = frame => 100 * (frame - left) / width + '%'
   useEffect(() => {
-    const observer = new ResizeObserver(() => draw(canvas.current, left, left + width))
-    observer.observe(canvas.current)
+    const node = canvas.current
+    const observer = new ResizeObserver(() => draw(node, left, left + width))
+    observer.observe(node)
     return () => observer.disconnect()
   }, [draw, left, width])
   function magnify(next) {
@@ -222,17 +224,30 @@ export function WaveEditor({ buffer, instrument: p, asset, edit, trimFrames, cha
   </section>
 }
 
-export default function Sampler({ asset, instrument: p, edit, voices, readAsset, modal, Keyboard, mediaRevision }) {
+export default function Sampler({ asset, instrument: p, edit, voices, readAsset, modal, Keyboard, mediaRevision, openSampler }) {
   const { buffer, error } = useRecording(asset, readAsset, mediaRevision)
   const { start, end } = p.trimFrames
   const root = usePitch(buffer, start, end)
   const duration = hz => ((end - start) / asset.sampleRate / sampleRateRatio(hz, p.rootHz, p.fineCents)).toFixed(3)
-  const keyboard = useMemo(() => ({ ...p, buffer }), [p, buffer])
+  const keyboard = { ...voices.find(v => v.slug === p.slug), buffer }
+  function slice(count) {
+    const zones = sliceZones(p, count, voices).map((zone, i) => {
+      const fx = p.zones[i]?.padFx
+      return fx ? { ...zone, padFx:fx } : zone
+    })
+    edit({ zones, ...(p.steps && { steps:keepSteps(p.steps, zones) }) })
+  }
   if (error) return <p role="alert" className="failure">{error}</p>
   if (!buffer) return <p role="status">Loading {asset.name}…</p>
   return <>
     <div className="sampler">
       <WaveEditor {...{ buffer, instrument: p, asset, edit }} />
+      <div className="sampler-tools">
+        <button aria-label="Key map" onClick={() => openSampler('keymap', buffer)}><Piano />Key map
+          {!!p.keymap?.length && <span>{p.keymap.length}</span>}</button>
+        <button onClick={() => openSampler('stretch', buffer)}><Scaling />Pitch and time</button>
+        <button onClick={() => openSampler('chopper', buffer)}><Grid2X2 />Chopper</button>
+      </div>
       <section className="tuning">
         <header><h3>Tuning · {pitchName(p.rootHz)}</h3>
           <button disabled={!confident(root)} onClick={() => edit({ rootHz: +root.hz.toFixed(2) })}>Use estimate</button>
@@ -242,7 +257,7 @@ export default function Sampler({ asset, instrument: p, edit, voices, readAsset,
           <NumberField label="Root Hz" value={p.rootHz} min={8} max={22000} step={.01} change={rootHz => edit({ rootHz })} />
           <NumberField label="Fine cents" value={p.fineCents} min={-100} max={100} change={fineCents => edit({ fineCents })} />
         </div>
-        <small>Single pass · A3 {duration(220)} s · A4 {duration(440)} s</small>
+        <small>Primary · A3 {duration(220)} s · A4 {duration(440)} s</small>
       </section>
       <section className="amp">
         <header><h3>Volume envelope</h3><small>Times in seconds</small></header>
@@ -254,8 +269,9 @@ export default function Sampler({ asset, instrument: p, edit, voices, readAsset,
       </section>
       <section className="pads">
         <header><h3>Slice pads</h3>
-          <select aria-label="Slice pads" value={p.zones.length}
-            onChange={e => edit({ zones: sliceZones(p, +e.target.value, voices) })}>
+          <select aria-label="Slice pads" title="Divide trim into equal pads" value={p.zones.length}
+            onChange={e => slice(+e.target.value)}>
+            {![0, 2, 4, 8, 16].includes(p.zones.length) && <option disabled>{p.zones.length}</option>}
             {[0, 2, 4, 8, 16].map(n => <option key={n} value={n} disabled={n > end - start}>{n || 'Off'}</option>)}
           </select>
         </header>

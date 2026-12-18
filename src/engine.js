@@ -142,7 +142,7 @@ function checkStrudelSound(song, media, event, file) {
 // each synth's effects, so muting also silences its delay and reverb tails.
 function mixer(context, destination, song, media, levels = Object.create(null), options = {}) {
   const { patches = [] } = song
-  const files = new Map(song.patterns.map(p => [p.id, { id: p.id, name: p.name, source: patternCode(p) }]))
+  const files = new Map(song.patterns.map(p => [p.id, { id: p.id, name: p.name, source: patternCode(p, media.instruments) }]))
   // A neutral bus preserves Strudel's orbit channels and onsets.
   const bus = context.createGain()
   bus.connect(destination)

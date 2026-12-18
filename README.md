@@ -224,6 +224,42 @@ Existing mono or stereo WAVs keep their exact bytes and sample rate. Phase accep
 
 For percussion, slice a recording into pads. To use a recording as a backing track, choose **Place in Arrange** or **Place at playhead** in **Sample library**. Select its waveform to adjust the offset, length, fades and loop. Audio regions play in Arrange and appear in audio exports. Keep a project backup to move the recording with its edits.
 
+## Map, stretch and chop samples
+
+Open **Examples & patterns → Vowel bounce → Open as new project**. Press Play, then open **Sound Lab**. The example includes three locally synthesized vowel WAVs, eight named pads and a keyboard that changes vowel when you play harder. Try any of these paths, then use project undo to try another.
+
+### Play different recordings by note or velocity
+
+In **Key map**, click low and high on the same key to hear the soft and loud layers. The dot shows the last test position. Use the arrow keys and Enter for precise auditions. On the Sound Lab keyboard, move **Velocity** before playing a note.
+
+To build your own instrument, import recordings into **Sample library** and make one of them an instrument. In **Key map**, choose **Add zone**, select a recording and check its root frequency. **Split keys** divides a range into low and high notes. **Split velocity** divides it into soft and loud hits. Choose a different recording for each range and select **Save map**. **Add pattern** also creates an editable file with example notes.
+
+Each of up to 64 zones plays a full WAV. MIDI keys run from 0 to 127, with middle C at 60. Velocities run from 1 to 127. The first matching zone wins. Reorder overlapping zones with the arrows. Unmatched notes and plain `s("vox")` play the primary trim. Pads keep their own source ranges. In Strudel, `.velocity()` selects the layer and sets the playing intensity. Omitting it gives full velocity. Adjust `.gain()` to change the level independently.
+
+```js
+note("a3 a3 c4 c4").s("vox")
+  .velocity("0.4 1 0.4 1").gain(.7)
+```
+
+### Change pitch and duration independently
+
+In **Pitch and time**, transpose the primary trim by up to an octave in either direction. Set duration to 25–400% using percent, seconds or beats at the displayed tempo. Try +7 semitones at 100%, then keep that pitch and choose **8 beats**. Compare **Play original** and **Play result**.
+
+**Create instrument** saves the transformed trim as a separate WAV. The new instrument keeps the root, tuning, envelope, fades, playback direction and scaled loop. The original retains its key map, pads and sequence. Project undo removes the new take and instrument together. Normal chromatic playback still changes speed with pitch. Use the rendered take when you need a specific duration at the root.
+
+### Turn syllables into a pattern
+
+In **Chopper**, choose **Detect transients** and adjust sensitivity for quiet attacks. Click the waveform to place a cut, choose **Add slice**, then drag a marker or enter an exact frame. Select one of up to 16 pads to adjust its pitch, gain, pan, low-pass filter or playback direction. Pitch on a pad changes its playback speed.
+
+Choose a pad and tap steps to place it. Tap the same pad on a step again to leave a rest. **Play sequence** loops one cycle with 4, 8, 16 or 32 steps. **Save slices** keeps the pads and rhythm on the instrument. **Add pattern** also writes a separate Strudel file and places it at the playhead in Arrange. Edit the file freely. Later step edits leave that code intact. Keep selector names used in other patterns when removing pads.
+
+```js
+s("vox_1 vox_3 ~ vox_2 vox_1*2 vox_4 ~ vox_3")
+  .cut(1).room(.4).delay(.25)
+```
+
+Choose **Export → Resample to Sound Lab** to reuse the result as a new sound. To move the project with all its local recordings, export a **Project backup** and open the `.phase.zip` in a version of Phase that supports these sampler settings.
+
 ## Use Strudel samples
 
 Open **Sample library → Packs** to load a folder, a sample manifest or a local sampler server. Enable **Use Strudel samples** to use the Strudel libraries for matching names such as `bd` and `piano`. This choice applies to the current project. With the libraries off, the modeled Phase drum banks `tr808` and `tr909` still work. Try the following with the defaults enabled.

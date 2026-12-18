@@ -1,5 +1,6 @@
 import { wavetableVoice } from './strudel/wavetable.js'
 import { sampleVoice, onSampleEnded } from './sampler/voice.js'
+import { mappedVoice } from './sampler/mapping.js'
 import { secondsAt } from './studio/time.js'
 import { loadBuffer } from './sampler/buffers.js'
 import { factoryPatches, clamp, number, periodicWave, validatePatch } from './synthPatches.js'
@@ -301,7 +302,7 @@ export function createSynth(ctx, destination, patches = [], media) {
     const start = Math.max(0, time)
     const name = String(e.s ?? e.sound ?? '')
     const key = soundKey(name)
-    const sample = hit ?? preview?.sample ?? media?.instruments.get(key)
+    const sample = hit ?? preview?.sample ?? mappedVoice(media?.instruments.get(key), e)
     const held = !!preview && !sample
     const custom = held ? preview : bySlug.get(key)
     const voice = resolveVoice(e, key, sample ?? custom)
@@ -631,6 +632,10 @@ export function previewNote(rawPatch, note, velocity = 0.8) {
 export function previewEvent({ midi: note, velocity = 0.8, sound, sample:controls, duration }, audio) {
   const {patches,project,sampleHost,readAsset,notify} = audio
   const value = {...controls,note,s:sound,gain:velocity}
+  if (audio.local?.get(sound)?.keymap?.length && !controls?.bank) {
+    value.gain = controls?.gain ?? 1
+    value.velocity = velocity
+  }
   const choice = audio.selected(value)
   const seconds = duration ? secondsAt(duration, project.bpm) * (value.clip ?? 1) : .25
   if (choice?.entry) {
@@ -689,8 +694,13 @@ function preparePreview() {
 let lastSample
 const pendingSamples = new Map()
 function previewSample(sample, note, velocity, controls, seconds) {
-  preparePreview()
   const event = { ...controls, note, velocity, s: sample.slug }
+  try { sample = mappedVoice(sample, event) }
+  catch (error) {
+    sample.notify(error.message)
+    return () => {}
+  }
+  preparePreview()
   const cached = sample.buffer ?? (lastSample?.asset === sample.asset && lastSample?.buffer)
   if (cached) return audition(event, { sample, buffer: cached, seconds })
   if (!pendingSamples.has(sample.asset)) {

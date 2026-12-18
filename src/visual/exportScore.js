@@ -90,6 +90,10 @@ function musicalEvent({ tick, durationTicks, value, sample, elapsed, gateLimit }
       settings = {...value,clip:1,release}
     }
     const {version,...controls} = sampleControls(settings,true)
+    if (note != null && hit.local && context.local.get(s)?.keymap?.length) {
+      result.gain = value.gain ?? .8
+      controls.velocity = value.velocity ?? 1
+    }
     return {...result,controls}
   }
   return { at, until, s, note, gain, clipped: value.clip === 1 }
@@ -201,7 +205,8 @@ export async function exportScore(song, range) {
   })) : song.clips
   const { patterns, reasons, bpm } = portableSources(song, new Set(candidates.map(c => c.patternId)))
   checkRange(range, bpm)
-  const files = song.patterns.map(p => ({ name: p.name, code: patternCode(p) }))
+  const context = sampleContext(song)
+  const files = song.patterns.map(p => ({ name: p.name, code: patternCode(p, context.local) }))
   const channels = mixTracks(song)
   const tracks = new Map(channels.map(t => [t.id, t]))
   const clips = [], omissions = []
@@ -220,7 +225,7 @@ export async function exportScore(song, range) {
   const supported = [...patterns.values()].filter(p => active.has(p.id))
   const input = { mode: song.mode, bpm, clips, patterns: supported, patches: song.patches,
     instruments:song.instruments,assets:song.assets }
-  const events = supported.length ? await traversal(input, range, sampleContext(song)) : []
+  const events = supported.length ? await traversal(input, range, context) : []
   return finish({ bpm, files, omissions, computed: reasons.size > 0 }, events, range, song.patches, false, song)
 }
 

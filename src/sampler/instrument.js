@@ -12,13 +12,33 @@ export function newInstrument(asset, name, slug, rootHz, id) {
   }
 }
 
+// The rendered file contains only the primary trim, at its new duration.
+// Keep its tuning reference so the transposition is audible at the same key.
+// Alternate recordings and named slices still belong to the source instrument.
+export function renderedInstrument(p, asset, name, slug, id) {
+  const { start, end } = p.trimFrames
+  const scale = frames => Math.round(frames * asset.frames / (end - start))
+  const from = Math.min(asset.frames - 1, scale(p.loopFrames.start - start))
+  const to = Math.max(from + 1, scale(p.loopFrames.end - start))
+  return {
+    ...newInstrument(asset, name, slug, p.rootHz, id),
+    mode:p.mode, fineCents:p.fineCents, reverse:p.reverse, normalize:p.normalize, adsr:{ ...p.adsr },
+    fadeInFrames:scale(p.fadeInFrames), fadeOutFrames:scale(p.fadeOutFrames),
+    loopFrames:{ start:from, end:to },
+    crossfadeFrames:Math.min(scale(p.crossfadeFrames), Math.floor((to - from) / 2)),
+  }
+}
+
 // Pads are independent one-shot selectors. Keep their source coordinates
 // and names stable even if the main voice is trimmed or renamed later.
 export function sampleSounds(instruments = []) {
   return instruments.flatMap(p => [p, ...(p.zones ?? []).map((zone, i) => {
     const length = zone.trimFrames.end - zone.trimFrames.start
     return {
-      ...p, ...zone, zones: [], name: p.name + ' · Pad ' + (i + 1), mode: 'one-shot',
+      ...p, ...zone, zones: [], keymap: undefined, steps: undefined,
+      name: p.name + ' · Pad ' + (i + 1), mode: 'one-shot',
+      fineCents: p.fineCents + (zone.padFx?.semitones ?? 0) * 100,
+      reverse: p.reverse !== Boolean(zone.padFx?.reverse),
       fadeInFrames: Math.min(p.fadeInFrames, length), fadeOutFrames: Math.min(p.fadeOutFrames, length),
     }
   })])
