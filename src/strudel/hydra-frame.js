@@ -49,6 +49,7 @@ window.onmessage = ({ data, ports }) => {
           feed.width = bitmap.width
           feed.height = bitmap.height
         }
+        ctx.clearRect(0, 0, feed.width, feed.height)
         ctx.drawImage(bitmap, 0, 0)
         bitmap.close()
       }

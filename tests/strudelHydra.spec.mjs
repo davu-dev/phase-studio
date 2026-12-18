@@ -32,3 +32,26 @@ test('a committed Hydra scene follows pattern time and leaves with the performan
   await page.locator('.stop').click()
   await expect(page.locator('iframe[data-hydra]')).toHaveCount(0)
 })
+
+test('feedStrudel shows the transformed punchcard without a second dry canvas', async ({ page }) => {
+  await page.goto('/')
+  await page.getByTitle('Import', { exact: true }).click()
+  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.locator('dialog input[type=file]').setInputFiles({
+    name: 'feed.strudel',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('await initHydra({feedStrudel:true})\nsrc(s0).rotate(0.3).out()\nnote("c3 g3").punchcard()'),
+  })
+  await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
+  await expect(page.locator('.readiness')).toHaveText('Playing', { timeout: 12000 })
+  const source = page.locator('.viz [data-strudel-visual=punchcard]')
+  if (await page.evaluate(() => !!document.createElement('canvas').getContext('webgl') && !!window.createImageBitmap)) {
+    await expect(source).toHaveCSS('opacity', '0')
+    await expect(page.frameLocator('iframe[data-hydra]').locator('canvas')).toBeVisible()
+  } else {
+    await expect(source).toBeVisible()
+  }
+  await page.locator('.stop').click()
+  await expect(page.locator('iframe[data-hydra]')).toHaveCount(0)
+})

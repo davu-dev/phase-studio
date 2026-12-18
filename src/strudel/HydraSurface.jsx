@@ -9,7 +9,7 @@ async function graphicsFrame() {
   ])
   return (
     "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'\">" +
-    '<style>body{margin:0}canvas{width:100%;height:100%}</style><canvas></canvas><script>' +
+    '<style>body{margin:0;background:#101113}canvas{width:100%;height:100%}</style><canvas></canvas><script>' +
     (library + '\n;\n' + host).replace(/<\/script/gi, '<\\/script') +
     '</script>'
   )
@@ -50,6 +50,8 @@ function Screen({ scene }) {
       if (source && source.width && source.height && globalThis.createImageBitmap) {
         try {
           bitmap = await createImageBitmap(source)
+          // Keep the source drawing, but show only its transformed texture.
+          if (!closed) target.dataset.feed = 'active'
         } catch {
           /* Keep the previous frame. */
         }

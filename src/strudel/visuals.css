@@ -84,3 +84,7 @@
     padding: 3px 4px;
   }
 }
+
+.viz iframe[data-feed='active'] ~ [data-strudel-visual] {
+  opacity: 0;
+}
