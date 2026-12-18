@@ -5,7 +5,10 @@ export function connect(worker, signal, samples, code) {
   signal.throwIfAborted()
   const { port1: port, port2 } = new MessageChannel()
   worker.postMessage({ code, port: port2 }, [port2])
-  const close = () => {
+  let closed
+  const close = (reason) => {
+    if (closed) return
+    closed = reason instanceof Error ? reason : new Error('Pattern worker closed.')
     port.close()
     worker.terminate()
   }
@@ -21,9 +24,11 @@ export function connect(worker, signal, samples, code) {
 
   function send(data) {
     signal.throwIfAborted()
+    if (closed) throw closed
     return new Promise((resolve, reject) => {
       let approvedOrchestra
-      let remaining = 8000,
+      const visual = data.paint || data.hydraFrame
+      let remaining = visual ? 1000 : 8000,
         started,
         timeout,
         waiting = 0,
@@ -31,7 +36,15 @@ export function connect(worker, signal, samples, code) {
       function resume() {
         started = performance.now()
         timeout = setTimeout(
-          () => finish(reject, new Error('Pattern timed out. Check for infinite loops or very dense sequences.')),
+          () => {
+            // The private channel is serial. A late bitmap must never be
+            // interpreted as the response to a subsequent clock request.
+            const error = new Error(visual
+              ? 'Visual callback timed out. Check your drawing code and press Play again.'
+              : 'Pattern timed out. Check for infinite loops or very dense sequences.')
+            close(error)
+            finish(reject, error)
+          },
           remaining,
         )
       }

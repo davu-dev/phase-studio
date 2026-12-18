@@ -60,8 +60,17 @@ export async function resolveWavetable(count, index, pitch = {}, loadIndex) {
   return { ...primary, wavetable: true, cycles, position: moving ? position : point - from, scan: moving && scan }
 }
 
+const worklets = new WeakMap()
 export function prepareWavetable(ctx) {
-  if (ctx.audioWorklet) return ctx.audioWorklet.addModule(new URL('./wavetable-worklet.js?no-inline', import.meta.url).href)
+  if (!ctx.audioWorklet) return
+  if (!worklets.has(ctx)) {
+    const url = new URL('./wavetable-worklet.js?no-inline', import.meta.url)
+    worklets.set(ctx, ctx.audioWorklet.addModule(url.href).catch(error => {
+      worklets.delete(ctx)
+      throw error
+    }))
+  }
+  return worklets.get(ctx)
 }
 
 // Bound both blended buffers and AudioWorkletNode's cloned processorOptions

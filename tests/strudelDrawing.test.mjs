@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { startLanguage } from '../src/strudel/evaluate.js'
+import { connect, startLanguage } from '../src/strudel/evaluate.js'
 import { runtimePin } from '../src/strudel/profile.js'
 
 async function setup(t, source) {
@@ -23,6 +23,23 @@ test('painting closures stay out of the clock, scheduled events and offline quer
     assert.deepEqual(events.map(e => e.value.note), ['c3', 'd3'])
   }
   await assert.rejects(session.request({paint:{width:600,height:320,cycle:0,cps:0.5,seconds:0}}), /OffscreenCanvas/)
+})
+
+test('a stalled drawing worker cannot answer a queued timing request with a late frame', async t => {
+  let port, stopped = 0
+  const worker = {
+    postMessage(data) { port = data.port },
+    terminate() { stopped++ },
+  }
+  const session = connect(worker, new AbortController().signal)
+  t.after(() => { session.close(); port.close() })
+  const first = session.request({ paint: {} })
+  const next = session.request({ timing: { seconds: .1 } })
+  const rejected = assert.rejects(next, /timed out/i)
+  await assert.rejects(first, /timed out/i)
+  port.postMessage({ result: 'late bitmap' })
+  await rejected
+  assert.equal(stopped, 1)
 })
 
 test('invalid drawing callbacks and excessive drawing windows have actionable diagnostics', async t => {

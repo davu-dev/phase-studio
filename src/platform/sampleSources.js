@@ -12,8 +12,25 @@ import { cdn, dirt, manifests } from '../strudel/defaultSamples.js'
 
 const MiB = 1024 * 1024
 const encoder = new TextEncoder()
-// Distinct pitches can share today's root but select different zones on refresh.
-const choiceKey = hit => JSON.stringify([hit.selector,hit.bank,hit.variant ?? hit.index,hit.rootHz,hit.targetHz,hit.url,hit.layerVelocity])
+// Wavetable position selects a cycle independently of pitch. Other packs
+// can select different zones for the same root on a later refresh.
+const choiceKey = (hit, entry) => JSON.stringify(entry.wavetable
+  ? [hit.selector, hit.bank, hit.index, hit.url]
+  : [hit.selector, hit.bank, hit.variant ?? hit.index, hit.rootHz, hit.targetHz, hit.url, hit.layerVelocity])
+
+// SF2 layers form one selection, even when some of their URLs also belong
+// to other velocities. Carry or invalidate the complete set together.
+function selectionGroups(hits) {
+  const groups = new Map()
+  for (const [key, hit] of hits) {
+    const group = hit.layerVelocity == null ? key :
+      JSON.stringify([hit.selector, hit.bank, hit.variant ?? hit.index, hit.targetHz, hit.layerVelocity])
+    if (!groups.has(group)) groups.set(group, [])
+    groups.get(group).push([key, hit])
+  }
+  return groups.values()
+}
+
 async function bounded(signal, task, ms, reason) {
   signal.throwIfAborted()
   const control = new AbortController()
@@ -309,7 +326,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       // An older transport may finish scheduling its decoded file, but
       // cannot put that choice back into the reconnected folder's cache.
       if ((reconnectedAt.get(hit.sourceId) ?? 0) < generation) {
-        for (const choice of choices) hits.set(choiceKey(choice),choice)
+        for (const choice of choices) hits.set(choiceKey(choice,entry),choice)
       }
       if (hits.size > 4096) throw Error('Too many sample choices. Split this performance.')
       // Keep loop metadata in the pinned manifest instead of duplicating
@@ -337,7 +354,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       let size = 0
       for (const hit of [...(!refresh && active ? active.hits.values() : []), ...(pinned?.hits ?? []), ...hits.values()]) {
         if (!matchSelection(registry,hit)) continue
-        const key = choiceKey(hit)
+        const key = choiceKey(hit,registry.get(sampleKey(hit.selector,hit.bank)))
         choices.set(key,hit)
       }
       const ids = new Set([...choices.values()].map(h=>h.digest))
@@ -363,15 +380,28 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       signal.throwIfAborted()
       if (generation < lastReconnect) throw Error('Sample folder changed. Retry with the reconnected folder.')
       if (!active || active.generation <= generation) {
-        if (!refresh && active) for (const [key,hit] of active.hits) {
-          if (!hits.has(key) && !requiredURLs.has(hit.url) && matchSelection(registry,hit) && active.bytes.has(hit.digest)) {
-            if (!bytes.has(hit.digest)) {
-              if (compressed + hit.byteLength > 256*MiB) break
-              compressed += hit.byteLength
-            }
-            hits.set(key,hit)
-            bytes.set(hit.digest,active.bytes.get(hit.digest))
-          }
+        if (!refresh && active) for (const group of selectionGroups(active.hits)) {
+          const additions = group.filter(([key]) => !hits.has(key))
+          if (!additions.length || hits.size + additions.length > 4096) continue
+          const copies = new Map()
+          const available = additions.every(([,hit]) => {
+            if (!matchSelection(registry,hit)) return false
+            // The project already owns these bytes. Keep the selection
+            // record when another velocity also uses this layer.
+            if (requiredURLs.has(hit.url))
+              return hit.layerVelocity != null && saved.get(hit.url).digest === hit.digest
+            if (bytes.has(hit.digest)) return true
+            const raw = active.bytes.get(hit.digest)
+            if (!raw) return false
+            copies.set(hit.digest,raw)
+            return true
+          })
+          if (!available) continue
+          const size = [...copies.values()].reduce((sum,raw) => sum + raw.length,0)
+          if (compressed + size > 256*MiB) continue
+          compressed += size
+          for (const [key,hit] of additions) hits.set(key,hit)
+          for (const [digest,raw] of copies) bytes.set(digest,raw)
         }
         active = stage
       }
@@ -420,8 +450,10 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
     reconnectedAt.set(sourceId,lastReconnect)
     // An unpinned slot may now contain a different file. The next
     // playback must read that file instead of reusing an old hit.
-    for (const [key,hit] of active?.hits ?? [])
-      if (hit.sourceId===sourceId && !pinned.has(hit.url)) active.hits.delete(key)
+    if (active) for (const group of selectionGroups(active.hits)) {
+      if (group.some(([,hit]) => hit.sourceId === sourceId && !pinned.has(hit.url)))
+        for (const [key] of group) active.hits.delete(key)
+    }
     remember(handles)
   }
   return {

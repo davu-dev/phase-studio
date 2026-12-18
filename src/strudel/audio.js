@@ -4,7 +4,7 @@ import { SuperdoughAudioController } from './dsp/superdoughoutput.mjs'
 import { withController } from './dsp/audioContext.mjs'
 import { createOutputs } from './outputs.js'
 import { voices, validateVoice } from './instruments.js'
-import { prepareWavetable, wavetableVoice } from './wavetable.js'
+import { wavetableVoice } from './wavetable.js'
 import { sampleVoice, onSampleEnded } from '../sampler/voice.js'
 import { drumBuffer, drumNames } from '../synthDrums.js'
 import { soundKey, eventSpeed } from '../synthVoices.js'
@@ -18,7 +18,7 @@ export function prepareAudio(ctx) {
     const url = new URL('./dsp/worklets.mjs', import.meta.url)
     loaded.set(
       ctx,
-      Promise.all([ctx.audioWorklet.addModule(url.href), prepareWavetable(ctx)]).catch((error) => {
+      ctx.audioWorklet.addModule(url.href).catch((error) => {
         loaded.delete(ctx)
         throw new Error('Unable to load the bundled Strudel processors. ' + error.message)
       }),

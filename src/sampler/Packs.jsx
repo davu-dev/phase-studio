@@ -163,7 +163,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
         ? Math.round((lead.low+lead.high)/2) : '"c4 e4 g4"'
       const velocity = lead && !atDefault.length
         ? '.velocity(' + ((lead.velocityLow + lead.velocityHigh) / 254).toFixed(4) + ')' : ''
-      const sweep = kind === 'table' && handles.size > 1 && song.profile === 'strudel'
+      const sweep = kind === 'table' && handles.size > 1
       const example = kind === 'ir' ? 's("bd sd").room(0.6).ir("' + folder.name + '")'
         : 'note(' + notes + ').s("' + folder.name + '")' + (sweep ? '.wt(0).wtrate(1).wtdepth(1)' : kind === 'table' ? '.wt(0.5)' : velocity)
       setConnected((kind === 'ir' && song.profile !== 'strudel' ? 'In a Strudel set · ' : 'Ready · ') + example)
@@ -301,7 +301,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
               <small>{entry.attribution} · {entry.license}</small>
               {entry.zones.map(zone=> <div key={zone.root+'-'+zone.note}>
                 {entry.layered
-                  ? <strong>Keys {zone.soundfont.low}–{zone.soundfont.high} · Velocity {zone.soundfont.velocityLow}–{zone.soundfont.velocityHigh}</strong>
+                  ? <strong>Keys {zone.soundfont.low}–{zone.soundfont.high} · Velocity {zone.soundfont.velocityLow ?? 0}–{zone.soundfont.velocityHigh ?? 127}</strong>
                   : zone.note && <strong>{zone.note}</strong>}
                 {zone.urls.map((path,index)=><div className="sample-summary" key={index}>
                   <IconButton title={'Preview '+entry.name+' '+(zone.note??'')+':'+index} disabled={!!busy}

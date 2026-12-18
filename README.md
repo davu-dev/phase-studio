@@ -22,6 +22,7 @@ Open **Projects → Strudel workspace** or use the explorer shortcut. Select **G
 | Pocket beat | Toggle the steps next to `.beat()` and watch the inline scope. |
 | Two returns | Choose **Export → Export audio → Output settings** and a four-channel WAV. Orbits 0 and 1 go to separate stereo pairs. |
 | Prism | Open the Visualizer for a WebGL patch. `H(pattern)` samples a pattern at musical onsets. |
+| Tideglass | Follow the melody as a Canvas drawing passes through a custom Hydra shader. Edit the ripple amount and press Update. |
 | Small chapel | Listen to the bundled Csound organ, then select **Export → Record live mix**. |
 | Spectrum | Play a combined set with live controls, punchcard, Hydra and Csound. |
 
@@ -232,10 +233,12 @@ Choose **Samples → Packs → More sound sources** to load the following instru
 
 | Sound source | How to use it |
 | --- | --- |
-| SF2 bank | Choose an uncompressed PCM bank up to 128 MiB and select a melodic preset. Phase uses one layer at velocity 90, one channel, key ranges, tuning and sustain loops. Overlapping zones can require a simpler preset. This import does not emulate every SF2 generator, effect or modulator. |
+| SF2 bank | Choose an uncompressed PCM bank up to 128 MiB and select a melodic preset. Play overlapping key and velocity layers with per-zone tuning, pan, attenuation and sustain loops. Try `note("c4 c4").s("gm_piano").velocity("0.3 0.9")` with your imported selector. Default velocity is MIDI 90. A preset can contain up to 2,048 zones and 64 MiB of PCM, with up to 64 simultaneous layers per note. Stereo uses explicit left and right zones. SF3, percussion banks, separate release tails for mode 3 and full SF2 modulation remain unsupported. |
 | General MIDI | Select a program and approve the preset host to download one WebAudioFont preset. **Import WebAudioFont** also reads a local JS or JSON preset up to 16 MiB as sample data. Check the source license before sharing. Each selector can appear once. |
-| WAV wavetable | Choose samples per cycle or one cycle per file. Import up to 256 cycles, downmixed to mono. `note("c4 e4 g4").s("wt_coast").wt("0 0.5 1")` picks the closest cycle at each onset. This does not continuously morph the waveform within a note. |
+| WAV wavetable | Choose samples per cycle or one cycle per file. Import up to 256 cycles, downmixed to mono. Use `.wt(0.5)` to blend adjacent cycles or `note("a3").s("wt_coast").wt(0).wtsync(1).wtdepth(1)` to scan the table over one cycle. For a position envelope try `.wt(0).wtenv(1).wtattack(0.8).wtsustain(1)`. Scanning needs AudioWorklet. Reconnect older WAVs and play the sweep before pinning so all cycles are available offline. |
 | WAV impulse response | In Strudel, try `s("bd sd").room(0.6).ir("ir_hall")`. Use the selector shown on import. `.irbegin()` sets the start fraction. Negative `.irspeed()` reverses playback. Use up to 12 seconds of mono or stereo audio after speed changes, 16 impulse settings per orbit and 64 per performance. |
+
+Keep the original code or export audio for velocity-dependent SF2 layers and modulated tables. Visual conversion reports unsupported controls that would change the sound.
 
 **Csound** works in Live, Arrange and audio export. Try `.csound('organ')`, `.csound('triangle')`, `.csound('pad')` or `.csound('bow')`. Use `loadCsound()` for inline orchestra text or import a trusted `.orc` file as source. For `loadOrc()`, inspect the HTTPS address before fetching, then inspect the code before running it. Each evaluation can load one remote orchestra. Use a final URL without credentials, a query or a fragment. The source must allow cross-origin reads. Keep combined orchestra text within 64 KiB.
 
@@ -245,7 +248,11 @@ Live Csound has up to eight stereo track returns. `setCsoundLatency(20)` adjusts
 
 **Interactive visuals** include `._meter()` and `._spectrogram()`. Omit the leading underscore for the Visualizer. Plots use scheduled events. Literal sliders update code. Computed sliders keep the expression and apply a temporary performance value. Use up to 64 steps with `.beat("0,2",4)`, `.struct("x ~ x ~")` or `.struct("1 0 1 0")`. Nested sequences stay editable as code.
 
-**Hydra** runs in a separate WebGL frame. Use `await initHydra({detectAudio:true})` then `osc(8,0.06,1).rotate(a.fft[0]).out()` for mix analysis. The monitor volume affects these eight bands. Use `detectAudio:"mic"` with microphone permission for mic analysis. For one local source call `s0.initCam()` or `s0.initScreen()`, use `src(s0).out()` and grant access in the Visualizer. Use `feedStrudel` separately. Leaving the visualizer or stopping playback releases the video source. Video is absent from audio exports. Custom shaders, arbitrary callbacks and remote media remain disabled.
+**Hydra** runs in a separate WebGL frame. Use `await initHydra({detectAudio:true})` then `osc(8,0.06,1).rotate(a.fft[0]).out()` for mix analysis. The monitor volume affects these eight bands. Use `detectAudio:"mic"` with microphone permission for mic analysis. For one local source call `s0.initCam()` or `s0.initScreen()`, use `src(s0).out()` and grant access in the Visualizer. Use `feedStrudel` separately. Leaving the visualizer or stopping playback releases the video source. Video is absent from audio exports. Open **Tideglass** for a working example of custom shader and drawing callbacks.
+
+- **Shaders** — Define a source or transform with `setFunction({name, type, inputs, glsl})`, or use `synth.setFunction` after scoped initialization. Use up to 12 definitions totaling 16 KiB. Each body can contain up to 4,096 characters, without loops or preprocessor directives. Use a numeric callback such as `osc(({time}) => 8 + Math.sin(time)).out()` for per-frame motion.
+- **Remote media** — After `await initHydra()`, use `s0.initImage('https://example.org/photo.png')` or `s0.initVideo('https://example.org/clip.webm')`, then `src(s0).out()`. Review the address in the Visualizer and click **Load image** or **Load video** for this run. Use direct HTTPS URLs with CORS enabled. Images can be PNG, JPEG, WebP or GIF up to 8 MiB. Muted WebM or MP4 videos can be up to 32 MiB. Decoder support varies. The player accepts up to 16 megapixels and 8,192 pixels per side. Hiding the tab releases the source.
+- **Drawing** — Use `.onPaint((ctx, time, haps, drawTime) => { … })` for the full set, `.draw((haps, now, end, pattern) => { … }, {lookahead:1})` for one pattern, or `.animate({callback:(ctx, value, hap) => { … }})`. Call `getDrawContext()` for the same 2D surface. Synchronous callbacks run inside the trusted pattern worker and use OffscreenCanvas. Keep drawing windows within eight cycles and each frame under one second. Runaway callbacks stop that performance. Use single quotes for literal paint colors.
 
 ### Offline use
 

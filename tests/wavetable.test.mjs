@@ -4,7 +4,7 @@ import { waveHeader } from '../src/engine-encoding.js'
 import { createSampleHost } from '../src/platform/sampleSources.js'
 import { decodeWav } from '../src/platform/media.js'
 import { importWave } from '../src/strudel/soundfonts.js'
-import { resolveWavetable, wavetableVoice } from '../src/strudel/wavetable.js'
+import { prepareWavetable, resolveWavetable, wavetableVoice } from '../src/strudel/wavetable.js'
 
 const hit = (index) => ({ index, assetId: 'cycle-' + index, frames: 32, channels: 1, sampleRate: 44100 })
 test('static positions load only adjacent cycles and keep exact endpoints and variant selection', async () => {
@@ -38,7 +38,7 @@ test('scans pin all cycles and refuse unsupported or corrupted table data', asyn
   await assert.rejects(resolveWavetable(4, 0, { wtdepth: 1 }, i => ({ ...hit(i), frames: 32 + i })), /equal/)
 })
 
-test('an imported table restores every scanned cycle from pins with no open file handles', async () => {
+test('a 256-cycle scan shares pins across 18 pitches, commits and offline restore', async () => {
   const samples = Int16Array.from({ length: 256 * 32 }, (_, i) => i)
   const file = new File([waveHeader(samples.length, 44100, 1), samples], 'A.wav')
   const { folder, handles } = await importWave(file, 'table', 32)
@@ -52,14 +52,52 @@ test('an imported table restores every scanned cycle from pins with no open file
   const stage = host.begin(song)
   await stage.setup()
   const pitch = { note: 'a4', wt: .5, wtrate: 1, wtdepth: 1 }
-  const sample = await stage.resolveSample(folder.name, '', 0, pitch)
-  const { sampleLocks, bytes } = stage.snapshot()
+  const scan = (run, note) => run.resolveSample(folder.name, '', 0, { ...pitch, note })
+  const sample = await scan(stage, 69)
+  for (let note = 70; note <= 86; note++) {
+    const hit = await scan(stage, note)
+    assert.equal(hit.targetHz, 440 * 2 ** ((note - 69) / 12))
+    assert.deepEqual(hit.cycles, sample.cycles)
+  }
+  assert.equal(sample.targetHz, 440)
+  stage.commit()
+  assert.equal(host.stats().hits, 256)
+  const next = host.begin(song)
+  await next.setup()
+  await scan(next, 60)
+  next.commit()
+  assert.equal(host.stats().hits, 256)
+  const { sampleLocks, bytes } = host.snapshot()
   assert.equal(bytes.size, 256)
   assert.equal(sampleLocks.hits.length, 256)
   assert.equal(sample.assetId, sample.cycles[128])
-  const restored = createSampleHost({ decode }).begin({ ...song, sampleLocks }, { readAsset: id => bytes.get(id) })
+  // Restore a previous version's duplicate pitch-specific pins as well.
+  sampleLocks.hits.push(...sampleLocks.hits.map(hit => ({ ...hit, targetHz: 880 })))
+  const offline = createSampleHost({ decode })
+  const restored = offline.begin({ ...song, sampleLocks }, { readAsset: id => bytes.get(id) })
   await restored.setup()
-  const replay = await restored.resolveSample(folder.name, '', 0, pitch)
+  assert.equal(restored.snapshot().sampleLocks.hits.length, 256)
+  const replay = await scan(restored, 69)
+  restored.commit()
+  assert.equal(offline.stats().hits, 256)
+  assert.equal(offline.snapshot().sampleLocks.hits.length, 256)
+  assert.equal(replay.targetHz, 440)
   assert.deepEqual(replay.cycles, sample.cycles)
   assert.throws(() => wavetableVoice({}, restored.buffers, replay, { duration: 1 }), /AudioWorklet/)
+})
+
+test('worklet registration is shared by context and retries after failure', async () => {
+  let calls = 0
+  const audioWorklet = { async addModule() {
+    if (++calls === 1) throw Error('offline')
+  } }
+  const ctx = { audioWorklet }
+  await assert.rejects(prepareWavetable(ctx), /offline/)
+  const pending = prepareWavetable(ctx)
+  assert.equal(prepareWavetable(ctx), pending)
+  await pending
+  assert.equal(prepareWavetable(ctx), pending)
+  await prepareWavetable({ audioWorklet })
+  assert.equal(calls, 3)
+  assert.equal(prepareWavetable({}), undefined)
 })

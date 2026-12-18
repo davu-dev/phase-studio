@@ -5,6 +5,7 @@ import { modeledKit } from '../synthDrums.js'
 import { decodeWav, verifyWav } from '../platform/media.js'
 import { eventGain, soundKey, supportsSound } from '../synthVoices.js'
 import { preparePlayback } from './voice.js'
+import { prepareWavetable } from '../strudel/wavetable.js'
 import { planSample } from '../strudel/samplePlayback.js'
 import { sampleSounds } from './instrument.js'
 
@@ -103,6 +104,12 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
         if (samples && (value.bank || (samples.registry.size && !locals.has(soundKey(selector))))) {
           const hit = await samples.resolveSample(selector, value.bank, value.n ?? suffix, value)
           if (hit) {
+            // Phase and Strudel share this path for both playback and
+            // rendering. Fixed positions need no extra processor.
+            if (hit.scan) {
+              await prepareWavetable(ctx)
+              signal.throwIfAborted()
+            }
             event.sample = hit
             // A local WAV with identical bytes retains its original sample
             // rate and frame coordinates even when the pack uses host decode.

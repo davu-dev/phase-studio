@@ -45,7 +45,10 @@ export function installDrawing(core, attach) {
     const { cycle, inputs, cps } = frame
     const end = cycle + ahead
     const start = cycle - behind
-    const reset = state.until == null || end < state.until || end - state.until > 1
+    // A point query already includes the active onset. Always re-query
+    // points, and invalidate predictive windows when a live input moves.
+    const reset = !behind && !ahead || state.controls !== frame.controls ||
+      state.until == null || end < state.until || end - state.until > 1
     const begin = reset ? Math.max(0, start) : state.until
     let haps = reset ? [] : state.haps.filter(hap => hap.endClipped >= start)
     if (end > begin || reset) {
@@ -53,6 +56,7 @@ export function installDrawing(core, attach) {
       haps = haps.concat(next.filter(hap => hap.whole && (reset || hap.hasOnset())))
     }
     if (haps.length > 4096) throw Error('Reduce the drawing window or pattern density.')
+    state.controls = frame.controls
     state.until = end
     state.haps = haps
     return haps.slice()
@@ -64,7 +68,7 @@ export function installDrawing(core, attach) {
     const time = sync ? frame.cycle : frame.seconds
     ctx.fillStyle = 'rgba(32,0,16,' + (1 - Math.min(1, Math.max(0, smear))) + ')'
     ctx.fillRect(0, 0, width, height)
-    const haps = pattern.queryArc(time, time, frame.inputs)
+    const haps = pattern.queryArc(time, time, { ...frame.inputs, _cps: frame.cps, propagateExceptions: true })
     if (haps.length > 4096) throw Error('Reduce the animation density.')
     for (const hap of haps) {
       const { x = 0, y = 0, w = 0, h = 0, r, angle = 0, s, fill = 'darkseagreen' } = hap.value
@@ -88,6 +92,7 @@ export function installDrawing(core, attach) {
     const { width, height, cycle } = frame
     if (!(width > 0 && width <= 2048 && height > 0 && height <= 1200 && Number.isFinite(cycle)))
       throw Error('Invalid drawing surface.')
+    frame.controls = JSON.stringify([frame.cps, frame.inputs])
     const { canvas } = getDrawContext()
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width

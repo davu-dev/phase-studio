@@ -43,6 +43,41 @@ test('draw and onPaint share real pixels and the cycle clock, retaining lexical 
   await expect(surface).toHaveCount(0)
 })
 
+test('draw counts a boundary onset once and refreshes onPaint predictions on live input', async ({ page }) => {
+  await page.goto('/')
+  const colors = await page.evaluate(async () => {
+    const { startLanguage } = await import('/src/strudel/evaluate.js')
+    const { runtimePin } = await import('/src/strudel/profile.js')
+    const session = await startLanguage(new AbortController().signal)
+    try {
+      const source = `let count
+        note(60).gain(mousex)
+          .draw(haps => count = haps.length)
+          .onPaint((ctx, now, haps) => {
+            const next = haps.find(h => +h.whole.begin === 1)
+            ctx.fillStyle = count === 1 ? (next.value.gain > .5 ? 'blue' : 'red') : 'black'
+            ctx.fillRect(0,0,10,10)
+          })`
+      const song = { profile:'strudel', runtimePin, mode:'live', bpm:120, patterns:[{id:'f',kind:'code',source}] }
+      await session.request({run: 4, song})
+      const ctx = document.createElement('canvas').getContext('2d')
+      const result = []
+      for (const [cycle, mousex] of [[0,0],[.1,0],[.2,1]]) {
+        const bitmap = await session.request({
+          paint: {width:10,height:10,cycle,cps:.5,seconds:cycle*2,inputs:{mousex}}
+        })
+        ctx.drawImage(bitmap,0,0)
+        bitmap.close()
+        result.push([...ctx.getImageData(5,5,1,1).data])
+      }
+      return result
+    } finally {
+      session.close()
+    }
+  })
+  expect(colors).toEqual([[255,0,0,255], [255,0,0,255], [0,0,255,255]])
+})
+
 test('Tideglass feeds a handwritten painter into a live custom Hydra transform', async ({ page }) => {
   await page.goto('/')
   await page.getByTitle('Strudel workspace').click()
@@ -78,6 +113,14 @@ test('animation callbacks receive a scaled value and can paint alongside a music
   `)
   await expect.poll(() => canvas.evaluate(c =>
     [...c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data])).toEqual([0,255,255,255])
+  await page.locator('.stop').click()
+})
+
+test('a failed animation query reports the original problem and leaves the song playing', async ({ page }) => {
+  const surface = await run(page, `x(.5).fmap(() => { throw Error('bad animation') }).animate()
+    note("d4").gain(.1)`)
+  await expect(surface).toHaveAttribute('aria-label', /bad animation/)
+  await expect(page.locator('.readiness')).toHaveText('Playing')
   await page.locator('.stop').click()
 })
 

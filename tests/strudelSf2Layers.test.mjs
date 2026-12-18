@@ -21,7 +21,7 @@ async function setup() {
   host.remember(handles)
   const stage = host.begin(song)
   await stage.setup()
-  return { song, stage, folder }
+  return { song, stage, folder, host }
 }
 test('SF2 intersects key and velocity boundaries and keeps each layer’s audio, tuning, gain, pan and loop', async () => {
   const { stage, song, folder } = await setup()
@@ -103,4 +103,42 @@ test('SF2 checks every selected layer and includes velocity when reporting unpin
   sampleLocks.hits.pop()
   sampleLocks.confirmed.pop()
   await assert.rejects(verifyLocks(project), /layer/)
+})
+
+test('SF2 carries complete overlapping velocity selections across later synth-only passes', async () => {
+  const { song, stage, folder, host } = await setup()
+  const play = (run, velocity) => run.resolveSample(folder.name, '', 0, { note:69, velocity })
+  await play(stage, 0.75)
+  stage.commit()
+  const { sampleLocks, bytes } = host.snapshot()
+  assert.equal(sampleLocks.hits.length, 3)
+  song.sampleLocks = sampleLocks
+  const readAsset = id => bytes.get(id)
+  const overlap = host.begin(song, { readAsset })
+  await overlap.setup()
+  const hit = await play(overlap, 64/127)
+  assert.equal(hit.layers.length, 4)
+  overlap.commit()
+  for (let pass = 0; pass < 2; pass++) {
+    const synthOnly = host.begin(song, { readAsset })
+    await synthOnly.setup()
+    synthOnly.commit()
+  }
+  const updated = host.snapshot({ onlyNew:true })
+  await verifyLocks({ ...song, sampleLocks:updated.sampleLocks })
+  assert.equal(updated.sampleLocks.hits.length, 7)
+  assert.equal(updated.bytes.size, 1)
+  const complete = new Map([...bytes, ...updated.bytes])
+  const replay = createSampleHost({ decode }).begin({ ...song, sampleLocks:updated.sampleLocks },
+    { readAsset:id => complete.get(id) })
+  await replay.setup()
+  assert.deepEqual(await play(replay, 64/127), hit)
+
+  // A reconnected folder invalidates unpinned slots, including any group
+  // which needs one of them. Shared pinned layers are still independently valid.
+  const original = await importSoundfont(file(), folder.id, 0, folder.map._soundfont)
+  await host.reconnectFolder(song, folder.id, original, new AbortController().signal)
+  const reconnected = host.snapshot()
+  await verifyLocks({ ...song, sampleLocks:reconnected.sampleLocks })
+  assert.equal(reconnected.sampleLocks.hits.length, 3)
 })
