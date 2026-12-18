@@ -46,7 +46,7 @@ async function save(page,name) {
   const file = await result
   return {name:file.suggestedFilename(),buffer:await readFile(await file.path()),mimeType:'application/zip'}
 }
-test('offline restore plays the same variant', async ({page,browser})=>{
+test('offline restore plays the same variant', async ({page,browser,baseURL})=>{
   const marker = await play(page)
   await page.getByLabel(/I have permission/).check()
   await press(page,'Pin played samples')
@@ -78,7 +78,7 @@ test('offline restore plays the same variant', async ({page,browser})=>{
     // Keep the provisioned app and its worker modules available locally.
     await other.context().route('**/*', route=>{
       const request = route.request().url()
-      if (request.startsWith('http://127.0.0.1:5364/')) return route.continue()
+      if (request.startsWith(new URL('/',baseURL).href)) return route.continue()
       requests.push(request)
       return route.abort()
     })
