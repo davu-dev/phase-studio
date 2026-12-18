@@ -414,6 +414,7 @@ export default function Lab({
   modal,
   projectHistory,
   sampler,
+  resample,
 }) {
   useEffect(() => { if (!p.assetId) updatePreview(p) }, [p])
   const knob = (key, label, params = {}) => (
@@ -480,6 +481,9 @@ export default function Lab({
         </div>
         <code title="Pattern selector">.s("{p.slug}")</code>
         <div className="spacer" />
+        <IconButton title="Resample to Sound Lab" className="lab-resample" onClick={resample}>
+          <AudioLines />
+        </IconButton>
         <IconButton
           title="Undo project edit"
           disabled={!projectHistory.canUndo}

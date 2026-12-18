@@ -1,25 +1,7 @@
 import { Mp3Encoder } from '@breezystack/lamejs'
+import { waveHeader } from './platform/waveHeader.js'
 
-export function waveHeader(frames, rate, channels) {
-  const header = new DataView(new ArrayBuffer(44))
-  const text = (offset, value) => {
-    for (let i = 0; i < value.length; i++) header.setUint8(offset + i, value.charCodeAt(i))
-  }
-  const stride = channels * 2
-  text(0, 'RIFF')
-  header.setUint32(4, frames * stride + 36, true)
-  text(8, 'WAVEfmt ')
-  header.setUint32(16, 16, true)
-  header.setUint16(20, 1, true)
-  header.setUint16(22, channels, true)
-  header.setUint32(24, rate, true)
-  header.setUint32(28, rate * stride, true)
-  header.setUint16(32, stride, true)
-  header.setUint16(34, 16, true)
-  text(36, 'data')
-  header.setUint32(40, frames * stride, true)
-  return header
-}
+export { waveHeader }
 
 // The two-buffer form is also used by sample and recording clients.
 export function encodeStereo({ left, right, data = [left, right], rate, format, normalize = true }, onProgress) {

@@ -1,0 +1,164 @@
+.wc-editor {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 7px;
+  font-size: .8125rem;
+}
+.wc-tools, .wc-zoom, .wc-axis {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.wc-tools { flex-wrap: wrap; align-items: flex-end; }
+.wc-tools label {
+  display: grid;
+  gap: 3px;
+  flex: 1 1 86px;
+  max-width: 145px;
+  min-width: 0;
+  font-size: .75rem;
+  color: var(--muted);
+}
+.wc-editor .wc-tools input[type=number] {
+  min-width: 0;
+  width: 100%;
+  height: 32px;
+  padding: 4px 7px;
+  color: var(--text);
+  font: .8125rem var(--mono);
+}
+.wc-tools button:not(.icon) {
+  height: 32px;
+  padding-inline: 9px;
+  background: var(--control);
+}
+.wc-zoom { margin-left: auto; gap: 1px; }
+.wc-zoom code { text-align: center; min-width: 46px; font-size: .75rem; }
+.wc-plot {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 6px;
+  height: clamp(144px, 23dvh, 254px);
+  background-color: var(--bg);
+  background-image: linear-gradient(#a6adcf14 1px, transparent 1px), linear-gradient(90deg, #a6adcf14 1px, transparent 1px);
+  background-size: 6.25% 25%;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.wc-plot canvas, .wc-plot > svg, .wc-pending {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.wc-plot > svg, .wc-pending { pointer-events: none; }
+.wc-pending { display: grid; place-items: center; color: var(--muted); }
+.wc-plot:is([data-mode=gain],[data-mode=pitch],[data-mode=warp]) canvas { opacity: .45; }
+.wc-plot :is(line,polyline) {
+  stroke: var(--warn);
+  fill: none;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.wc-plot .wc-neutral { stroke: var(--muted); stroke-dasharray: 5 4; stroke-width: 1; }
+.wc-plot .wc-knot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  touch-action: none;
+  cursor: grab;
+}
+.wc-plot .wc-knot::after {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--dark);
+}
+.wc-plot .wc-knot[aria-pressed=true]::after { background: var(--text); box-shadow: 0 0 0 2px var(--warn); }
+.wc-plot .wc-knot[data-handle=source]::after { border-radius: 2px; }
+.wc-plot .wc-knot:active { cursor: grabbing; }
+.wc-selection {
+  position: absolute;
+  background: #64e4c10c;
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 9999px #080a1099;
+  pointer-events: none;
+}
+.wc-selection i {
+  position: absolute;
+  width: 16px;
+  height: 100%;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+.wc-selection i::before {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+  height: min(36px,100%);
+  width: 4px;
+  left: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 4px;
+}
+.wc-selection [data-edge=start] { left: -7px; }
+.wc-selection [data-edge=end] { right: -7px; }
+.wc-selection :is([data-edge=low],[data-edge=high]) {
+  width: 100%;
+  left: 0;
+  height: 16px;
+  cursor: ns-resize;
+}
+.wc-selection [data-edge=low] { bottom: -7px; }
+.wc-selection [data-edge=high] { top: -7px; }
+.wc-selection :is([data-edge=low],[data-edge=high])::before {
+  width: min(36px, 100%);
+  height: 4px;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.wc-cursor, .wc-split {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--text);
+  pointer-events: none;
+}
+.wc-split { border-left: 1px dashed var(--warn); }
+.wc-cursor::before, .wc-split::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  border: 5px solid transparent;
+  border-top-color: var(--text);
+}
+.wc-split::before { top: auto; bottom: 0; border-color: transparent transparent var(--warn); }
+.wc-axis {
+  justify-content: space-between;
+  font: .6875rem var(--mono);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.wc-editor .wc-axis input[type=range] {
+  min-width: 0;
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+}
+.wc-axis input:focus-visible { outline: 2px solid var(--focus); }
+@container (max-width: 460px) {
+  .wc-tools label { flex-basis: 40%; max-width: none; }
+  .wc-zoom { flex: 1 0 100%; justify-content: center; }
+  .wc-axis span:nth-child(2) { display: none; }
+  .wc-editor .wc-tools input[type=number] { font-size: 1rem; height: 38px; }
+  .wc-tools .icon { height: 38px; width: 38px; }
+}

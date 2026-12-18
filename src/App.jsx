@@ -66,6 +66,8 @@ import { duplicateCode } from './strudel/duplicate.js'
 import Timeline from './arrange/Timeline'
 import Recorder, { RecordButton } from './record/Recorder'
 import NoteReview from './record/NoteReview'
+import Resample from './resample/Resample'
+import RecordingEditor from './resample/RecordingEditor'
 import { recordEdits } from './record/session'
 import Lab from './Lab'
 import { MakeInstrument } from './sampler/Sampler'
@@ -533,11 +535,11 @@ function StudioView({ initial, store }) {
     else run(undefined, true)
   }))
 
-  function requestTrust(callback, external = false) {
+  function requestTrust(callback, external = false, standalone = false) {
     const names = conflicts(project)
     // Keep one-click playback for the bundled music and generated phrases.
     // Check the actual source, never a project name or a persisted trust flag.
-    const customCode = runsPatterns(project) && project.patterns.some(p =>
+    const customCode = (standalone || runsPatterns(project)) && project.patterns.some(p =>
       p.kind === 'code' && p.source.trim() && !starterParts.some(([, code]) => code === p.source))
     if (!names.length && !customCode) return false
     const key = JSON.stringify([project.id, names, extensionReviewKey(project)])
@@ -626,6 +628,28 @@ function StudioView({ initial, store }) {
     if (next === 'editor') setExpanded(false)
     setView(next)
     if (innerWidth <= 820) showExplorer(false)
+  }
+  function openResample(patternId) {
+    if (recording || reviewTake || print) return notify('Finish capture before resampling.')
+    state.commit()
+    const open = () => {
+      if (playing || pending) halt()
+      stopPreview()
+      setDialog({ kind:'resample', patternId })
+    }
+    // A standalone render compiles shared helpers even on an empty timeline.
+    if (!requestTrust(open, false, true)) open()
+  }
+  function editRecording(asset, range, warnings) {
+    if (recording || reviewTake || print) return notify('Finish capture before editing a recording.')
+    state.commit()
+    if (playing || pending) halt()
+    stopPreview()
+    setDialog({ kind:'recording-editor', asset, range, warnings })
+  }
+  async function saveSample(bytes, name, signal, derivedFrom) {
+    const file = new File([bytes], name, { type:'audio/wav' })
+    return load([file], signal, { derivedFrom })
   }
   function openRecorder() {
     if (!canRecord) return
@@ -976,6 +1000,9 @@ function StudioView({ initial, store }) {
         <button onClick={() => createFile(f)}>
           <Copy /> Duplicate
         </button>
+        <button onClick={() => openResample(f.id)}>
+          <AudioLines /> Render pattern to Sound Lab
+        </button>
         <button onClick={() => download(f.name, f.code, 'text/plain')}>
           <Download /> Export file
         </button>
@@ -1003,6 +1030,12 @@ function StudioView({ initial, store }) {
         <button onClick={() => selectSound(s.id)}>
           <SlidersHorizontal />
           Edit in Sound Lab
+        </button>
+        {s.assetId && <button onClick={() => editRecording(assets.get(s.assetId), s.trimFrames)}>
+          <Pencil /> Edit recording
+        </button>}
+        <button onClick={() => openResample()}>
+          <AudioLines /> Resample to Sound Lab
         </button>
         <button onClick={() => useSound(s)}>
           <FilePlus2 />
@@ -1062,7 +1095,7 @@ function StudioView({ initial, store }) {
       </>
     )
   }
-  async function load(list, signal, { relinkId, newSet, onStatus } = {}) {
+  async function load(list, signal, { relinkId, newSet, onStatus, derivedFrom } = {}) {
     const revision = history.current.revision
     function checkTarget() {
       signal.throwIfAborted()
@@ -1101,6 +1134,7 @@ function StudioView({ initial, store }) {
         onStatus?.(isWav(file) ? 'Checking ' + file.name + '…' : 'Converting ' + file.name + ' to WAV…')
         const item = await ingestRecording(file, signal)
         checkTarget()
+        if (derivedFrom && item.asset.id !== derivedFrom) item.asset.derivedFrom = derivedFrom
         if (relinkId && item.asset.id !== relinkId)
           throw Error('The audio does not match. Choose the original file or the exact WAV from a project backup.')
         if (incoming.has(item.asset.id)) continue
@@ -1124,7 +1158,8 @@ function StudioView({ initial, store }) {
       else if (media.length) update({ active }, [], media)
       if (media.length) refreshMedia(r => r + 1)
       notify(edits.some(e=>e.type==='add') ? 'Added to Sample library' : edits.length || media.length ? 'Audio relinked' : 'Already in Sample library')
-      return
+      const first = incoming.values().next().value.asset
+      return project.assets.find(a => a.id === first.id) ?? first
     }
     if (relinkId) throw Error('Choose the original recording to relink.')
     if (list.some(f => /\.phase(?:\s*\(\d+\)|[ -]\d+)?\.zip$/i.test(f.name))) {
@@ -1365,7 +1400,7 @@ function StudioView({ initial, store }) {
             align="right"
             className="secondary export"
             title="Export" aria-label="Export"
-            menu={<ExportMenu playing={playing} print={print} togglePrint={togglePrint} readAsset={readMedia} notify={notify} song={state.documentSong} project={project} active={file} sound={sound} setDialog={setDialog} />}
+            menu={<ExportMenu resample={() => openResample()} playing={playing} print={print} togglePrint={togglePrint} readAsset={readMedia} notify={notify} song={state.documentSong} project={project} active={file} sound={sound} setDialog={setDialog} />}
           >
             <Download />
             <span>Export</span>
@@ -1467,6 +1502,7 @@ function StudioView({ initial, store }) {
             {arrange && (
               <Timeline key={project.id} song={state.documentSong} visible={view === 'timeline' && !expanded}
                 onTranscribe={transcribe}
+                onEditRecording={editRecording}
                 recorder={<RecordButton song={state.documentSong} open={openRecorder} saved={state.status.saved}
                   busy={dialog?.kind === 'recorder'} disabled={!canRecord} />}
                 playing={playing} bpm={bpm} position={position} locate={locate}
@@ -1643,6 +1679,7 @@ function StudioView({ initial, store }) {
               createSound={createSound}
               useSound={useSound}
               soundMenu={soundMenu}
+              resample={() => openResample()}
               modal={!!dialog}
               projectHistory={{ canUndo: history.canUndo, canRedo: history.canRedo, travel }}
               change={fields => update(undefined, [{ type: sound.assetId ? 'instrument' : 'patch', targetId: sound.id, payload: fields }])}
@@ -1700,6 +1737,8 @@ function StudioView({ initial, store }) {
       </footer>
       {permission}
       {dialog?.kind === 'actions' ? <QuickActions close={() => setDialog(null)}
+        resample={() => openResample()}
+        editRecording={project.assets.length ? () => editRecording(assets.get(sound?.assetId) ?? project.assets.at(-1)) : undefined}
         openRecorder={canRecord ? openRecorder : undefined}
         files={files} sounds={labSounds} openFile={openFile} selectSound={selectSound}
         openTool={openTool} newFile={() => createFile()} newVisual={newVisual}
@@ -1712,6 +1751,16 @@ function StudioView({ initial, store }) {
       /> : dialog?.kind === 'connections' ? <Connections liveBusy={playing || pending} onImportReturn={(file, signal) => load([file], signal)} onClose={()=>setDialog(null)}/> :
       dialog?.kind === 'workspace' ? <Workspace file={file} shared={dialog.shared} close={()=>setDialog(null)}
         open={openPattern} insert={code=>{trusted.current=null; setDialog(null); insert(code)}}/> :
+      dialog?.kind === 'resample' ? <Resample key={project.id} song={state.documentSong}
+        patternId={dialog.patternId} trackId={project.clips.find(c => c.id === selectedItem)?.trackId}
+        selection={arrange ? selection : null} readAsset={readMedia} sampleHost={sampleHost}
+        save={saveSample} open={editRecording} close={() => setDialog(null)} /> :
+      dialog?.kind === 'recording-editor' ? <RecordingEditor key={project.id + dialog.asset.id}
+        asset={dialog.asset} range={dialog.range} warnings={dialog.warnings} assets={project.assets}
+        readAsset={readMedia} volume={prefs.volume} open={editRecording} save={saveSample}
+        saveSections={(files,signal) => load(files, signal, { derivedFrom:dialog.asset.id })}
+        make={(asset, trimFrames) => setDialog({ kind:'make-instrument', asset, trimFrames })}
+        close={() => setDialog(null)} /> :
       dialog?.kind === 'recorder' ? <Recorder key={project.id} song={state.documentSong} tick={dialog.tick}
         initialTrack={dialog.track} readAsset={readMedia} sampleHost={sampleHost} volume={prefs.volume}
         close={() => setDialog(null)} save={saveRecording} /> :
@@ -1758,6 +1807,9 @@ function StudioView({ initial, store }) {
         insert={insert}
         patches={voices}
         actions={asset => <div className="sample-actions">
+          <button className="secondary" disabled={recording || !!reviewTake || !!print} onClick={() => editRecording(asset)}>
+            <Pencil />Edit recording
+          </button>
           <button className="secondary" onClick={() => setDialog({ kind: 'make-instrument', asset })}>
             <Piano />Make instrument
           </button>

@@ -62,7 +62,10 @@ function wavData(bytes, decode) {
   if (frames * channels * 4 > maxDecodedBytes) throw Error('Decoded WAV exceeds 128 MiB. Trim the recording.')
   const info = { sampleRate, frames, channels }
   if (!decode && format !== 3) return info
-  if (decode) info.channelData = Array.from({ length: channels }, () => new Float32Array(frames))
+  if (decode) {
+    info.bits = bits
+    info.channelData = Array.from({ length: channels }, () => new Float32Array(frames))
+  }
   for (let i = data, f = 0; f < frames; f++) {
     for (let c = 0; c < channels; c++, i += bits / 8) {
       const sample = bits === 32 ? view.getFloat32(i, true) : bits === 16 ? view.getInt16(i, true) / 32768

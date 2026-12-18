@@ -8,7 +8,7 @@ import { Modal } from './ui'
 
 export default function QuickActions({
   close, files, sounds, openFile, selectSound, openTool, newFile, newVisual,
-  newProject, switchMode, toggleView, panel, openRecorder,
+  newProject, switchMode, toggleView, panel, openRecorder, resample, editRecording,
 }) {
   const [query, setQuery] = useState('')
   const [current, highlight] = useState(0)
@@ -21,6 +21,8 @@ export default function QuickActions({
     ['Examples & patterns', 'Strudel', PanelsTopLeft, () => openTool('workspace')],
     ['Sound Lab', 'Instruments', AudioLines, () => toggleView('lab')],
     ['Sample library', 'Recordings & packs', LibraryBig, () => openTool('library')],
+    ['Resample to Sound Lab', 'Render pattern, track or mix', AudioLines, resample],
+    ...(editRecording ? [['Edit recording', 'Waveform & spectrum', Activity, editRecording]] : []),
     ['Editor', 'Workspace', CodeXml, () => toggleView('editor')],
     ['Live', 'Play unmuted patterns', Infinity, () => switchMode('live')],
     ['Arrange', 'Timeline', ListMusic, () => switchMode('arrange')],

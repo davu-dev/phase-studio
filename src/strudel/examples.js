@@ -56,6 +56,29 @@ snare: s("sd").beat("4,12",16)
 hats: s("hh*8").gain(slider(0.25, 0, 1))._scope()`,
   },
   {
+    title: 'Paper bells',
+    group: 'Sound Lab · Resampling lesson',
+    by: 'Phase Studio',
+    tags: 'recording editor, waveform, sampler, pitch, warp',
+    detail: 'Turn one bar into a new instrument. Choose a reversed bell or stretch the last two notes into a slower answer.',
+    code: `// Paper bells · Play once, then stop.
+// Choose Export → Resample to Sound Lab.
+// Keep Pattern and 1 bar, then choose Render and edit.
+setcpm(30)
+note("a3 ~ e4 [c4 e4]").s("triangle")
+  .attack(.004).decay(.2).sustain(.11).release(.12)
+  .gain(.52)
+
+// Choose a path in the recording editor.
+// A · Swell. Select the first 0.5 s and choose Reverse.
+// B · Echo. Select the final 0.5 s. In Warp, set
+//     Duration to 200% and choose Apply to selection.
+// Play the selection. Undo to try the other path.
+// Choose Save and make instrument. Use A3 (220 Hz)
+// for the first bell. Create instrument → Add pattern.
+// Change the generated notes and listen again.`,
+  },
+  {
     title: 'Two returns',
     group: 'FM · Delay · Orbit pairs',
     code: `// Export a four-channel WAV to separate the two orbits.

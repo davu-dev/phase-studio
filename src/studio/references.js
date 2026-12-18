@@ -111,8 +111,12 @@ export function checkPattern(pattern) {
 }
 
 export function checkWavAsset(asset) {
-  const keys = ['id', 'name', 'format', 'frames', 'sampleRate', 'channels', 'tags', 'byteLength']
+  const keys = ['id', 'name', 'format', 'frames', 'sampleRate', 'channels', 'tags', 'byteLength', 'derivedFrom']
   checkName(asset.name)
+  // A copy is self-contained even if its earlier generation is removed.
+  if ('derivedFrom' in asset && (typeof asset.derivedFrom !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(asset.derivedFrom) || asset.derivedFrom === asset.id))
+    throw Error('Invalid source recording.')
   if (Object.keys(asset).some(k => !keys.includes(k)) || asset.format !== 'wav' ||
       ![1, 2].includes(asset.channels) || !bounded(asset.sampleRate, 8000, 192000) || !asset.frames)
     throw Error('Invalid WAV asset.')

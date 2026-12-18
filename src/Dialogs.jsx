@@ -779,12 +779,13 @@ function Composition({ song, project, selection, close, readAsset, setDialog }) 
   )
 }
 
-export function ExportMenu({ playing, print, togglePrint, project, song, active, sound, setDialog, readAsset, notify }) {
+export function ExportMenu({ playing, print, togglePrint, project, song, active, sound, setDialog, readAsset, notify, resample }) {
   return (
     <>
       <button onClick={() => setDialog({ kind: 'audio' })}>
         <Music2 /> Export audio <small>WAV / MP3</small>
       </button>
+      <button onClick={resample}><AudioLines /> Resample to Sound Lab</button>
       <button disabled={!playing || (print && !print.finish)} onClick={togglePrint}
         title="Record stereo audio before monitor volume for up to three minutes. Stop saves the WAV.">
         <AudioLines/> {print ? 'Save live WAV' : 'Record live mix'} <small>{playing ? 'WAV · 3 min' : 'Play first'}</small>

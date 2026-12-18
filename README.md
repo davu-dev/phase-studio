@@ -189,6 +189,24 @@ Phase remembers the latest 8,192 audible track onsets in memory from the most re
 4. **Add pattern** sends the patch into a playable Strudel phrase. You can also use **… → Insert .s() at cursor** or type the selector shown beside the name. Renaming the display name keeps the code name stable.
 5. Edits save directly into this project. Use **Update** to hear them in the running mix. **Export → Current sound** saves a portable Phase patch. Open another project, choose **Import**, and select the patch file. Colliding sound names get a suffix.
 
+## Resample into Sound Lab
+
+1. Choose **Export → Resample to Sound Lab**, or open a file's menu and choose **Render pattern to Sound Lab**. Review unfamiliar code before running it. For a guided example, open **Examples & patterns → Paper bells**.
+2. Pick a pattern, track, the studio mix, or the wet signal from the shared delay or reverb. **Pattern** plays a file on its own even if it has no clips. **Track** follows the current mode and isolates the selected channel at its mixer level. **Studio mix** follows solos and mutes. To edit an external hardware return, record it in **Connections**, import its WAV and open it in **Sample library**.
+3. Choose the first beat and number of beats. Beat 1 is the beginning. In Arrange, **Use selection** takes the range from the ruler. Up to 30 seconds of extra tail lets effects ring out without starting another cycle.
+4. **Render and edit** saves the result in Sample library and opens the recording editor. Each render is a stereo 44.1 kHz WAV with no peak normalization, up to 64 MiB. Lower loud tracks before rendering to avoid clipping. Live gestures and external devices may sound different in an offline render.
+5. Choose **Make instrument**, check the root note and click **Create instrument → Add pattern**. This creates editable Strudel code using the new instrument. The source pattern stays in the project.
+
+## Edit a recording
+
+Choose **Edit recording** in Sample library, on an Arrange audio clip or in a sampler instrument's sound options. Drag across the waveform or enter the first frame and the frame immediately after the selection. **Play selection** auditions that range.
+
+- **Edit** lets you cut, copy, replace, reverse or keep a selection. Paste inserts at its start. Split marks off the selection, or divides a whole recording in half. Select a numbered section to move it earlier or later. To blend a join, select the second section, enter the overlap and choose **Crossfade with previous**. **Save sections** adds the pieces to Sample library.
+- **Gain** and **Pitch** let you draw a curve over the selection or set numerical points. Pitch changes keep the selection's duration. **Warp** maps the top source markers to the bottom destination markers. Duration ranges from 25% to 400%. Short or complex sounds can develop artifacts at extreme settings.
+- **Spectrum** lets you drag a time and frequency rectangle and adjust its gain. **Effects** includes fades, filters, saturation, reversal, click repair and silence removal. Choose **Apply to selection** to hear the result on the next preview.
+
+Use the editor's undo and redo controls to compare changes before saving. **Save copy** adds a separate WAV at the source rate, bit depth and channel count. **Source** reopens the previous generation while it remains in the library. Matching WAVs share one library entry. The clipboard, split markers and uncommitted edits last only for the editing session. **Export → Project backup** keeps the saved audio together with the patterns and instruments.
+
 ## Play a recording
 
 1. Open **Sample library → Add sample** or drop audio or video into **Sample library**. You can also use **Import**. Try an MP3 or an MP4 with one steady note.

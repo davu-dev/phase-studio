@@ -181,7 +181,8 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
   }
   for (const track of channels) {
     const channel = context.createGain()
-    channel.gain.value = levels[track.id] ?? mixLevel(track, channels) ?? 1
+    channel.gain.value = levels[track.id] ??
+      (options.outputTrack === track.id ? track.volume : mixLevel(track, channels)) ?? 1
     tracks.set(track.id, { channel, synth: rack(channel) })
   }
   const routing = createMixGraph(context, bus, tracks, options)
@@ -1166,6 +1167,7 @@ async function bounce(context, program, graph, media, plan, signal, progress, cs
 export async function renderSong(song, {
   range,
   format = 'wav', rate = sampleRate, channels = 2, polyphony = 128, normalize = true,
+  tailSeconds = 0, outputTrack, outputReturn, sourceTracks,
   readAsset,
   sampleHost = createSampleHost(),
   onProgress,
@@ -1183,15 +1185,26 @@ export async function renderSong(song, {
     const metadata = await program.compile(song, range)
     const plan = song.mode === 'live'
       ? await planRange(program,song,metadata.bpm,range) : renderPlan(song, metadata.bpm, range)
-    const { seconds } = plan
+    // Keep the event window fixed. Extra frames let the already scheduled
+    // voices and effects decay without querying another cycle or clip.
+    const seconds = plan.seconds + tailSeconds
     const options = renderOptions({rate, channels, polyphony, format}, seconds)
     const { frames } = options
     onPlan?.({ ...metadata, frames, seconds, rate, channels, ...(plan.dynamic && {tempoHistory:plan.tempoHistory}) })
     signal.throwIfAborted()
+    if (sourceTracks && plan.dynamic) {
+      // Keep the whole Strudel namespace and its tempo changes. Resolve
+      // sounds only for the selected part and its sidechain / bus sources.
+      plan.batches = plan.batches.map(events => events.filter(event => {
+        if (sourceTracks.has(event.trackId)) return true
+        discardDough(event)
+        return false
+      }))
+    }
     const offline = new OfflineAudioContext(channels, frames, rate)
     await prepareAudio(offline)
     signal.throwIfAborted()
-    // Fade the last few samples to avoid clicks without adding a tail.
+    // Fade the very end, including any explicitly requested tail.
     const output = offline.createGain()
     output.gain.setValueAtTime(1, Math.max(0, seconds - 0.005))
     output.gain.linearRampToValueAtTime(0, seconds)
@@ -1200,7 +1213,7 @@ export async function renderSong(song, {
       readAsset, signal: AbortSignal.any([signal, mediaLifetime.signal]), onWarning, samples,
     })
     const graph = mixer(offline, output, song, media, undefined, {
-      ...options, bpm: plan.dynamic ? plan.rateAt(0) * 240 : plan.bpm,
+      ...options, outputTrack, outputReturn, bpm: plan.dynamic ? plan.rateAt(0) * 240 : plan.bpm,
     })
     buffer = await bounce(offline, program, graph, media, plan, signal, p => onProgress?.(0.05 + 0.6 * p), metadata.csound)
   } finally {

@@ -63,13 +63,14 @@ function detector(ctx, key, count) {
   return limit
 }
 
-export function createMixGraph(ctx, destination, tracks, { channels = 2, bpm = 120 }) {
+export function createMixGraph(ctx, destination, tracks, { channels = 2, bpm = 120, outputTrack, outputReturn }) {
   const count = Math.max(2, channels)
   const fx = sharedReturns(ctx, destination, count, bpm)
   const strips = new Map()
   for (const [id, { channel, synth }] of tracks) {
     const output = ctx.createGain()
-    channel.connect(output).connect(destination)
+    channel.connect(output)
+    if (!outputReturn && (!outputTrack || outputTrack === id)) output.connect(destination)
     strips.set(id, { channel, output, level: channel.gain.value, buses: synth.buses, links: new Map() })
   }
   function set(param, value, initial) {
@@ -135,8 +136,12 @@ export function createMixGraph(ctx, destination, tracks, { channels = 2, bpm = 1
       for (const row of rows ?? []) {
         const strip = strips.get(row.id)
         if (!strip) continue
-        send(strip, 'delaySend', row.delaySend ?? 0, initial)
-        send(strip, 'reverbSend', row.reverbSend ?? 0, initial)
+        // Isolate at the output, after the fader. Keep other strips alive
+        // as keys and bus sources without leaking them into shared effects.
+        if (!outputTrack || outputTrack === row.id) {
+          if (!outputReturn || outputReturn === 'delay') send(strip, 'delaySend', row.delaySend ?? 0, initial)
+          if (!outputReturn || outputReturn === 'reverb') send(strip, 'reverbSend', row.reverbSend ?? 0, initial)
+        }
         duck(strip, strips.get(row.duckFrom), row.duckDepth ?? .7, initial)
         const source = strips.get(row.busFrom)
         if (strip.source !== source) {
