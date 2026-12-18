@@ -1,7 +1,9 @@
 import { addWindowEvent } from './query-program.js'
-import { buildScore } from './studio/buildScore.js'
+import { compileScore } from './studio/score.js'
+import { createClock } from './strudel/clock.js'
+import { exportScore, exportPlayed } from './visual/exportScore.js'
 
-export function serve(port, { createClock, compileSources, compilePatterns, exportScore, exportPlayed }) {
+export function serve(port) {
   // Strudel publishes diagnostics by dispatching events on "document".
   // Supply just an event sink, with no browser DOM or main thread references.
   const logTarget = (globalThis.document = new EventTarget())
@@ -65,7 +67,7 @@ export function serve(port, { createClock, compileSources, compilePatterns, expo
         port.postMessage({ result })
       } else if (data.song) {
         samples = samplePort(data.run)
-        program = await buildScore(data.song, logTarget, samples, compileSources)
+        program = await compileScore(data.song, logTarget, samples)
         await samples.finish()
         if (program.language && data.song.mode === 'live')
           clock = createClock(program.language, data.song, samples, data.run)
@@ -99,11 +101,8 @@ export function serve(port, { createClock, compileSources, compilePatterns, expo
         port.postMessage({ result: batches })
       } else if (data.range) {
         port.postMessage({ result: program.events(data.range, data.resume) })
-      } else if (data.files) {
-        program = await compilePatterns(data.files, data.bpm, logTarget)
-        port.postMessage({ result: program.bpm })
       } else {
-        port.postMessage({ result: program.query(data.from, data.to, data.resume) })
+        throw Error('Unknown Strudel worker request.')
       }
     } catch (error) {
       port.postMessage({ error: error?.message || String(error), fileId: error?.fileId, line: error?.line, ...(error?.diagnostic && {diagnostic:error.diagnostic}) })

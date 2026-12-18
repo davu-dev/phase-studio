@@ -28,12 +28,13 @@ test('samples waits for consent on Play, loads just the selected hit and exposes
       : route.fulfill({ headers, body: wav, contentType: 'application/octet-stream' })
   })
   await open(page)
-  await edit(page, "samples('https://samples.test/strudel.json')\ns('bd:3').bank('MyKit')")
+  await edit(page, "samples('https://samples.test/strudel.json')\ns(\"bd:3\").bank('MyKit')")
   await expect(page.getByText("Draft saved")).toBeAttached()
   await page.reload()
   await expect(page.locator('.cm-content')).toContainText('samples.test')
   expect(requests).toEqual([])
   await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
   await expect(button(page, 'Allow origin')).toBeVisible({ timeout: 3500 })
   expect(requests).toEqual([])
   await button(page, 'Allow origin').click()
@@ -58,6 +59,7 @@ test('denied origin never fetches, Stop cancels slow preload, failed update leav
   await open(page)
   await edit(page, "samples({drone:'https://slow.test/slow.wav'})\ns('drone')")
   await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
   await button(page,'Deny').click()
   await expect(page.locator('.workspace')).toContainText(/denied/i)
   expect(requests).toEqual([])
@@ -123,6 +125,7 @@ test('reopened pack never contacts an approved origin until a fresh approval', a
   await expect(page.locator('.cm-content')).toContainText('MyKit')
   expect(requests).toHaveLength(1)
   await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
   await button(page,'Deny').click()
   await expect(page.locator('.workspace')).toContainText('denied')
   expect(requests).toHaveLength(1)
@@ -147,7 +150,7 @@ test('a later Arrange sample failure rejects the candidate before the old tempo 
     try {
       await engine.playSong(song,{sampleHost})
       const candidate = structuredClone(song)
-      candidate.patterns[0].source = "samples({late:'https://bad.test/missing.wav'})\nsetcpm(24)\ns('<bd late>')"
+      candidate.patterns[0].source = "samples({late:'https://bad.test/missing.wav'})\nsetcpm(24)\ns(\"<bd late>\")"
       let error
       try { await engine.playSong(candidate,{sampleHost}) } catch(e) { error=e.message }
       const playing = engine.isPlaying()
@@ -170,6 +173,7 @@ test('unawaited samples aliases finish before evaluation and a project switch ca
   })
   await edit(page,"const load = samples; load('https://slow.test/strudel.json'); s('bd')")
   await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
   await button(page,'Allow origin').click()
   await expect.poll(()=>requests.length).toBe(1)
   await expect(page.locator('.readiness')).toHaveText('Loading')
@@ -196,6 +200,7 @@ test('aliased samples registration waits for the selected audio and discloses es
   })
   await edit(page,"const load = samples; load('https://shabda.ndre.gr/demo.json'); s('bd')")
   await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
   await button(page,'Allow origin').click()
   await expect(page.locator('.workspace')).toContainText(/bd.*404/)
   expect(requests).toEqual(['https://shabda.ndre.gr/demo.json','https://shabda.ndre.gr/unavailable.wav'])
@@ -231,7 +236,7 @@ test('handoff after a wrap cannot enter an unprepared part of an unlooped candid
       await engine.playSong(song,{sampleHost,from:12960})
       const candidate = structuredClone(song)
       candidate.loop = null
-      candidate.patterns[0].source = "samples({slow:'https://slow.test/tone.wav',broken:'https://slow.test/broken.wav'})\nstack(s('slow*16'),s('<bd bd broken bd>'))"
+      candidate.patterns[0].source = "samples({slow:'https://slow.test/tone.wav',broken:'https://slow.test/broken.wav'})\nstack(s(\"slow*16\"),s(\"<bd bd broken bd>\"))"
       let error
       try { await engine.playSong(candidate,{sampleHost}) } catch(e) { error=e.message }
       return { error, playing:engine.isPlaying(), committed:sampleHost.list().length }
@@ -253,10 +258,11 @@ test('stateful onsets stay consecutive across scheduler windows, with packs and 
     try {
       await engine.playSong(song("s('bd')"))
       for (const setup of ['', "samples({unused:'https://unused.test/one.wav'})\n"]) {
-        await engine.playSong(song(setup+"let counter=0; s('hh*16').withValue(v=>({...v,n:++counter}))"))
+        await engine.playSong(song(setup+"let counter=0; s(\"hh*16\").onsetsOnly().withValue(v=>({...v,n:++counter}))"))
         async function hit(after) {
           for (let i=0; i<150; i++) {
-            const event = engine.getActiveEvents().find(e=>e.start>=after)
+            // The old graph can still be audible until the scheduled handoff.
+            const event = engine.getActiveEvents().find(e=>e.value.s==='hh' && e.start>=after && !e.carried)
             if (event) return event
             await new Promise(resolve=>setTimeout(resolve,20))
           }
@@ -287,7 +293,7 @@ test('a slow pack handoff inside the prepared range resumes at the original coun
       const candidate = structuredClone(song)
       candidate.patterns[0].source = `samples({unused:'https://unused.test/one.wav'})
         let count = 0
-        s('hh*16').withValue(v=>{
+        s(\"hh*16\").withValue(v=>{
           if (!count) {
             const until = performance.now() + 300
             while (performance.now() < until) {}
@@ -323,7 +329,7 @@ test('removing the final pack with a later banked clip keeps the previous regist
     const song = {
       id:'song', mode:'arrange', bpm:120, tracks:[{id:'bus',volume:1}],
       patterns:[
-        {id:'intro',kind:'code',name:'intro',source:"samples({MyKit_bd:'https://kit.test/hit.wav'})\ns('hh*4')"},
+        {id:'intro',kind:'code',name:'intro',source:"samples({MyKit_bd:'https://kit.test/hit.wav'})\ns(\"hh*4\")"},
         {id:'later',kind:'code',name:'later',source:"s('bd').bank('MyKit')"},
       ],
       clips:[
@@ -335,7 +341,7 @@ test('removing the final pack with a later banked clip keeps the previous regist
       await engine.playSong(song,{sampleHost})
       const candidate = structuredClone(song)
       candidate.bpm = 96
-      candidate.patterns[0].source = "s('hh*4')"
+      candidate.patterns[0].source = "s(\"hh*4\")"
       let error
       try { await engine.playSong(candidate,{sampleHost}) } catch(e) { error=e.message }
       const registry = sampleHost.list().map(entry=>entry.name)
@@ -347,7 +353,7 @@ test('removing the final pack with a later banked clip keeps the previous regist
   expect(result).toEqual({error:expect.stringMatching(/MyKit_bd.*missing/),playing:true,bpm:120,registry:['mykit_bd']})
 })
 
-test('a delayed pack retry resumes a custom patch without an explicit pitch', async ({page}) => {
+test('a delayed Live seek with packs resumes a custom patch without an explicit pitch', async ({page}) => {
   await open(page)
   await page.locator('.cm-content').click()
   const result = await page.evaluate(async () => {
@@ -371,7 +377,7 @@ test('a delayed pack retry resumes a custom patch without an explicit pitch', as
           }
           return v
         })`
-      await engine.playSong(candidate)
+      await engine.playSong(candidate, {from: 960})
       await new Promise(resolve=>setTimeout(resolve,850))
       const analyser = engine.getAnalyser()
       const data = new Float32Array(analyser.fftSize)

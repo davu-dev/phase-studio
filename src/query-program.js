@@ -15,14 +15,14 @@ function canResume(value, slugs) {
   return voice && !voice.drum
 }
 
-export function fileError(file, cause) {
+function fileError(file, cause) {
   const message = cause?.message ?? String(cause)
   const line = cause?.loc?.line ?? Number(message.match(/at line (\d+)/)?.[1])
   return Object.assign(new Error(`${file.name}: ${message}`), { fileId: file.id, line: line || undefined })
 }
 
 
-export function queryProgram({ core,layers,cps,tempoFileId,logTarget,host,samplers,slugs,setCursor,read }) {
+export function queryProgram({ core, files, cps, tempoFileId, logTarget, host, samplers, slugs, read }) {
   // Some Strudel modules report errors through the REPL log and drop the
   // affected notes. Surface those failures in the correct source file.
   let queryError
@@ -36,15 +36,12 @@ export function queryProgram({ core,layers,cps,tempoFileId,logTarget,host,sample
   // prior held gates are reusable. Query new onsets afresh on every wrap.
   const histories = new WeakMap()
   function queryPattern(fileId, from, to, resume = false, placement) {
-    const layer = layers.get(fileId)
-    if (!layer || from >= to) return []
-    const { file, pattern } = layer
-    setCursor(from)
+    const file = files.get(fileId)
+    if (!file || from >= to) return []
     const events = []
     function collect(begin, end) {
       queryError = null
-      const haps = read ? read(begin,end,fileId) :
-        pattern.queryArc(begin, end, { _cps: cps, cyclist: 'phase', propagateExceptions: true })
+      const haps = read(begin, end, fileId)
       if (queryError) throw queryError
       for (const hap of haps) {
         if (!hap.hasOnset() && !(resume && hap.whole && Number(hap.part.begin) === 0)) continue
@@ -107,17 +104,5 @@ export function queryProgram({ core,layers,cps,tempoFileId,logTarget,host,sample
     }
   }
 
-  // The original engine consumes seconds. Keep the worker score in cycles
-  // until its final conversion to absolute song ticks.
-  function query(from, to, resume = false) {
-    const events = []
-    for (const id of layers.keys()) {
-      for (const event of queryPattern(id, from, to, resume)) {
-        addWindowEvent(events, { ...event, start: event.start / cps, duration: event.duration / cps })
-      }
-    }
-    return events.sort((a, b) => a.start - b.start)
-  }
-
-  return { bpm: cps * 240, tempoFileId, queryPattern, query }
+  return { bpm: cps * 240, tempoFileId, queryPattern }
 }

@@ -1,6 +1,7 @@
 import { splitRegion } from '../sampler/regions.js'
 import { ticksPerCycle } from '../studio/time.js'
 import { baseName, unique, colors } from '../project.js'
+import { duplicateCode } from '../strudel/duplicate.js'
 
 export function newClip(id, patternId, trackId, start, length = 4 * ticksPerCycle) {
   return { id, patternId, trackId, start, length, offset: 0, clock: 'local', muted: false }
@@ -46,7 +47,7 @@ export function makeIndependent(song, clip, patternId, homeTrackId) {
   const source = song.patterns.find(p => p.id === clip.patternId)
   const home = song.tracks.find(t => t.id === source.homeTrackId)
   const name = unique(baseName(source.name).slice(0, 59) + ' copy.strudel', song.patterns, true)
-  const content = source.kind === 'code' ? { source: source.source } : { phrase: structuredClone(source.phrase) }
+  const content = source.kind === 'code' ? { source: duplicateCode(source.source) } : { phrase: structuredClone(source.phrase) }
   const pattern = { id: patternId, name, kind: source.kind, ...content, homeTrackId }
   const { outputId, volume, pan } = home
   const color = colors[song.tracks.length % colors.length]

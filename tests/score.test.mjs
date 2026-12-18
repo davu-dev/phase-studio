@@ -3,9 +3,8 @@ import { test } from 'node:test'
 import { compileScore } from '../src/studio/score.js'
 import { secondsAt, ticksAt } from '../src/studio/time.js'
 import { scoreInput } from '../src/studio/song.js'
-import { compilePatterns } from '../src/engine-patterns.js'
+import { startLanguage } from '../src/strudel/evaluate.js'
 import { starterParts } from '../src/language.js'
-import { trace } from './helpers/trace.mjs'
 
 const pattern = (id, source) => ({ id, name: id + '.strudel', homeTrackId: id + '-home', kind: 'code', source })
 const placement = (id, patternId, options) => ({
@@ -15,9 +14,9 @@ const arrange = (patterns, clips) => ({ mode: 'arrange', bpm: 120, patterns, cli
 
 test('one continuous query equals adjacent windows', async () => {
   const song = arrange([
-    pattern('lead', 'note("<c3 g3>")'),
+    pattern('helper', 'const phrase = note("<c3 g3>")'),
+    pattern('lead', 'phrase'),
     pattern('kick', 's("bd")'),
-    pattern('invalid', 'note('),
   ], [
     placement('local', 'lead'), placement('global', 'lead', { clock: 'song' }),
     placement('beat', 'kick', { start: 0, length: 7680 }),
@@ -43,7 +42,7 @@ test('linked and muted placements compile once in pattern order and add their of
   t.after(() => { delete globalThis.phaseEvaluations })
   const song = arrange([
     pattern('lead', 'globalThis.phaseEvaluations++\nsetcps(1)\nconst part = note("<c3 g3>")\n$: part'),
-    pattern('muted', 'const part = 15\nsetcpm(2 * part)\ns("sd")'),
+    pattern('muted', 'const speed = 15\nsetcpm(2 * speed)\ns("sd")'),
   ], [
     placement('mute', 'muted', { muted: true }),
     placement('a', 'lead', { offset: 3840 }),
@@ -119,22 +118,27 @@ test('combined placements share the 2048 event limit', async () => {
   assert.throws(() => events(range), /Too many simultaneous events/)
 })
 
-test('Live trace agrees with the legacy deterministic fixtures in seconds, including calculated tempo', async () => {
+test('Live score preserves Strudel timing, ownership and source locations through tick conversion', async () => {
   for (const parts of [
     starterParts,
     [['drums', 'setcpm(120 / 4)\nconst layer = s("bd*4")\n$: layer\n$: s("~ sd ~ sd")'],
-      ['lead', 'const layer = n("0 2 4 6").scale("F3:minor")\n$: layer.s("glass_pluck").clip(.5)']],
+      ['lead', 'const keys = n("0 2 4 6").scale("F3:minor")\n$: keys.s("glass_pluck").clip(.5)']],
     [['main', 'setcps(1)\nstack(s("bd ~ [sd bd] hh*2").bank("tr909"), note("<c3 g3>").s("saw").lpf(900).delay(.2))']],
     [['main', 'stack(note("c3").slow(2), s("bd"))']],
     [['main', 'note("c3").early(0.25)']],
   ]) {
     const patterns = parts.map(([id, source]) => pattern(id, source))
-    const legacy = await compilePatterns(parts.map(([id, code]) => ({ id, name: id, code })), 90)
-    const expected = legacy.query(0, 4)
     const score = await compileScore({ mode: 'live', bpm: 90, patterns })
-    assert.equal(score.bpm, legacy.bpm)
     const events = score.events({ start: 0, end: 15360 })
-    assert.deepEqual(trace(events, score.bpm), trace(expected, legacy.bpm))
+    const expected = score.language.raw(0, 4).filter(h => h.hasOnset()).map(h => ({
+      fileId: h.context.fileId ?? patterns.at(-1).id,
+      value: h.value,
+      locations: h.context.locations ?? [],
+      tick: +h.whole.begin.mul(3840),
+      durationTicks: +h.duration.mul(3840),
+    })).sort((a, b) => a.tick - b.tick)
+    assert.deepEqual(events.map(({ fileId, value, locations, tick, durationTicks }) =>
+      ({ fileId, value, locations, tick, durationTicks })), expected)
     assert.ok(events.every(e => e.trackId === e.fileId + '-home' && !('clipId' in e)))
     assert.ok(score.events({ start: 384000, end: 387840 }).length)
   }
@@ -149,27 +153,43 @@ test('the exact boundary 123/3840 stays on tick 123 even when converted in a lar
 })
 
 test('the score worker reports executed tempo overrides and propagates source diagnostics', async t => {
-  const { port1, port2 } = new MessageChannel()
-  globalThis.self = globalThis
-  t.after(() => {
-    port1.close()
-    port2.close()
-    delete globalThis.onmessage
-    delete globalThis.self
-    delete globalThis.document
-  })
-  await import('../src/engine-worker.js')
-  self.onmessage({ ports: [port1] })
-  const send = data => new Promise(resolve => {
-    port2.onmessage = response => resolve(response.data)
-    port2.postMessage(data)
-  })
+  const session = await startLanguage(new AbortController().signal)
+  t.after(() => session.close())
   const patterns = [pattern('lead', 'setcps(.5)\nn("0").scale("BadScale")'), pattern('unused', 'setcps(1)')]
   const song = scoreInput(arrange(patterns, [placement('a', 'lead')]))
-  assert.deepEqual(await send({ song }), { result: { bpm: 120, tempoFileId: 'lead' } })
-  const diagnostic = await send({ range: { start: 3840, end: 7680 } })
-  assert.equal(diagnostic.fileId, 'lead')
-  assert.match(diagnostic.error, /BadScale/)
+  const { bpm, tempoFileId } = await session.request({ song })
+  assert.equal(bpm, 240)
+  assert.equal(tempoFileId, 'unused')
+  await assert.rejects(session.request({ range: { start: 3840, end: 7680 } }),
+    error => error.fileId === 'lead' && /BadScale/.test(error.message))
+})
+
+test('the Strudel worker checks generated composition code without running project JavaScript', async t => {
+  const session = await startLanguage(new AbortController().signal)
+  t.after(() => session.close())
+  const song = {
+    mode: 'live', bpm: 120, tracks: [], patches: [],
+    patterns: [pattern('lead', 'note("c4 d4")'), pattern('draft', "throw Error('must not run')")],
+  }
+  const range = { start: 0, end: 3840 }
+  const report = await session.request({ composition: { song, range } })
+  assert.equal(report.count, 2)
+  assert.deepEqual(report.omissions.map(o => o.fileId), ['draft'])
+  const generated = { ...song, patterns: [pattern('copy', report.code)] }
+  await assert.rejects(session.request({ song: { ...scoreInput(generated), runtimePin: 'other' } }), /pin/i)
+  await session.request({ song: scoreInput(generated) })
+  const events = await session.request({ range })
+  assert.deepEqual(events.map(e => e.value.note), [60, 62])
+})
+
+test('an unplaced file is evaluated with a Strudel set but skipped for a recording-only arrangement', async () => {
+  const draft = pattern('draft', 'note(')
+  const song = arrange([pattern('lead', 'note("c4")'), draft], [placement('a', 'lead')])
+  await assert.rejects(compileScore(song), { fileId: draft.id })
+  const recording = arrange([draft], [{ id: 'take', assetId: 'voice', start: 0, length: 3840, offset: 0 }])
+  recording.assets.push({ id: 'voice', sampleRate: 44100, frames: 44100 })
+  const score = await compileScore(recording)
+  assert.equal(score.events({ start: 0, end: 3840 })[0].value.assetId, 'voice')
 })
 
 test('seeks and split offsets keep synth gates without retriggering indexed drums or fallback clicks', async () => {

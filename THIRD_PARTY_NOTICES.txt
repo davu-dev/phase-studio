@@ -47,13 +47,16 @@ for speech, Dirt-Samples, Tidal drum machines, wavetables or custom packs.
   https://github.com/tidalcycles/uzu-wavetables
 
 
-@strudel/core@1.3.0 and 4 related packages    AGPL-3.0-or-later
-===============================================================
+Strudel runtime and development packages    AGPL-3.0-or-later
+=============================================================
+
+Phase uses Strudel source pinned at commit
+507c85a9a1220dbd11574ce44e5c33785e6cb224 in src/strudel/upstream.
+The following npm packages are development dependencies for reference tests.
 
   @strudel/core@1.3.0
   @strudel/mini@1.3.0
   @strudel/pattern@1.3.0
-  @strudel/tonal@1.3.0
   @strudel/transpiler@1.3.0
 
 Strudel    https://strudel.cc/

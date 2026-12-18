@@ -4,7 +4,7 @@ import { mixLevel } from '../project.js'
 import { Range } from '../ui.jsx'
 import './mixer.css'
 
-function Routing({ track, files, strudel, onMix }) {
+function Routing({ track, files, onMix }) {
   const panel = useRef(null)
   useEffect(() => {
     panel.current.scrollIntoView({ block:'nearest' })
@@ -46,12 +46,12 @@ function Routing({ track, files, strudel, onMix }) {
       {level('delaySend', 'Delay send')}
       {source('duckFrom', 'Duck from')}
       {level('duckDepth', 'Duck depth', .7, !buses.has(track.duckFrom))}
-      {strudel && source('busFrom', 'Receive buses from')}
+      {source('busFrom', 'Receive buses from')}
     </div>
   )
 }
 
-export default function Mixer({ files, onMix, playing, strudel }) {
+export default function Mixer({ files, onMix, playing }) {
   const [expanded, setExpanded] = useState(null)
   const container = useRef(null)
   useEffect(() => {
@@ -93,7 +93,7 @@ export default function Mixer({ files, onMix, playing, strudel }) {
             <button
               title={'Sends and routing for ' + f.name}
               aria-label={'Sends and routing for ' + f.name}
-              className={f.reverbSend || f.delaySend || f.duckFrom || (strudel && f.busFrom) ? 'routed' : ''}
+              className={f.reverbSend || f.delaySend || f.duckFrom || f.busFrom ? 'routed' : ''}
               aria-expanded={expanded === f.id}
               onClick={() => setExpanded(expanded === f.id ? null : f.id)}
             >
@@ -102,7 +102,7 @@ export default function Mixer({ files, onMix, playing, strudel }) {
             <Range title={f.name + ' level'} value={f.volume} onChange={(volume) => onMix(f, { volume })} />
             <small>{Math.round(f.volume * 100)}%</small>
           </div>
-          {expanded === f.id && <Routing track={f} files={files} strudel={strudel} onMix={onMix} />}
+          {expanded === f.id && <Routing track={f} files={files} onMix={onMix} />}
         </div>
       ))}
     </div>

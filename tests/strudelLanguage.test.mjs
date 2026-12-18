@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createProject, newFile, upgradeStudio, uid, restoreLive, exportProject } from '../src/project.js'
 import { scoreInput } from '../src/studio/song.js'
+import { createRuntime, startLanguage } from '../src/strudel/evaluate.js'
 import { applyBatch } from '../src/studio/edits.js'
 
 const pin = JSON.parse(readFileSync(new URL('./compat/reference.lock.json', import.meta.url))).commit
@@ -23,13 +24,13 @@ test('raw sets preserve shared definitions and source', async (t) => {
   old.files = set.map((f) => ({ ...newFile(f.name), id: f.id, code: f.source }))
   old.active = 'main'
   old.open = ['pre', 'main']
-  const migrated = upgradeStudio({ projects: [old], current: old.id }, uid).projects[0]
-  assert.equal(migrated.profile, 'phase')
-  const song = applyBatch(migrated, {
+  const song = upgradeStudio({ projects: [old], current: old.id }, uid).projects[0]
+  assert.equal(song.profile, 'strudel')
+  assert.throws(() => applyBatch(song, {
     projectId: old.id,
     revision: 0,
-    edits: [{ type: 'profile', targetId: old.id, payload: { profile: 'strudel' } }],
-  })
+    edits: [{ type: 'profile', targetId: old.id, payload: { profile: 'phase' } }],
+  }))
   assert.equal(song.mode, 'live')
   assert.equal(song.runtimePin, pin)
   song.patterns[0].cursor = { version: 1, anchor: 2, head: 5 }
@@ -44,8 +45,7 @@ test('raw sets preserve shared definitions and source', async (t) => {
   assert.equal(scoreInput(copy).runtimePin, pin)
   assert.throws(() => restoreLive(exportProject({ ...song, runtimePin: 'other' })), /pin/i)
   assert.throws(() => restoreLive(exportProject({ ...song, profile: 'typo' })), /profile/i)
-  const { createRuntime } = await import('../src/strudel/evaluate.js')
-  const runtime = createRuntime('strudel', pin)
+  const runtime = createRuntime(pin)
   t.after(() => runtime.dispose())
   const actual = await runtime.evaluate(set)
   const reference = { layers: ['melody', 'keys'] }
@@ -62,8 +62,7 @@ test('raw sets preserve shared definitions and source', async (t) => {
 })
 
 test('new candidates discard registrations and async work without losing the last set', async (t) => {
-  const { createRuntime } = await import('../src/strudel/evaluate.js')
-  const runtime = createRuntime('strudel', pin)
+  const runtime = createRuntime(pin)
   t.after(() => runtime.dispose())
   await runtime.evaluate("register('customNote', (n,p)=>p.gain(n)); note(60).customNote(2)")
   await assert.rejects(runtime.evaluate('note(60).customNote(2)'), /customNote/)
@@ -83,8 +82,7 @@ test('new candidates discard registrations and async work without losing the las
 })
 
 test('pinned aliases, alternate notation, prelude and reproducible signals', async (t) => {
-  const { createRuntime } = await import('../src/strudel/evaluate.js')
-  const runtime = createRuntime('strudel', pin)
+  const runtime = createRuntime(pin)
   t.after(() => runtime.dispose())
   const events = async (code) => {
     await runtime.evaluate(code)
@@ -100,19 +98,32 @@ test('pinned aliases, alternate notation, prelude and reproducible signals', asy
   assert.deepEqual(await events(code), await events(code))
 })
 
-test('Phase has separate file scopes and its original single-quoted mini behavior', async (t) => {
-  const { createRuntime } = await import('../src/strudel/evaluate.js')
-  const runtime = createRuntime('phase')
+test('the default runtime uses literal single quotes and shared helpers', async (t) => {
+  assert.throws(() => createRuntime('other'), /pin/i)
+  const runtime = createRuntime()
   t.after(() => runtime.dispose())
-  await runtime.evaluate("s('hh*2')")
+  await runtime.evaluate([{ source: "const hit = s('hh*2')" }, { source: 'drums: hit' }])
   const { events } = await runtime.query({ start: 0, end: 1 })
-  assert.equal(events.length, 2)
-  await assert.rejects(runtime.evaluate(set), /lead is not defined/)
+  assert.deepEqual(events.map(event => event[2].s), ['hh*2'])
+})
+
+test('a blank tab never takes the mixer channel of an unlabeled pattern', async (t) => {
+  const session = await startLanguage(new AbortController().signal)
+  t.after(() => session.close())
+  const patterns = [
+    { id: 'lead', homeTrackId: 'lead-track', kind: 'code', source: 'note(60)' },
+    { id: 'blank', homeTrackId: 'blank-track', kind: 'code', source: '  ' },
+  ]
+  await session.request({ song: scoreInput({ mode: 'live', bpm: 120, patterns }) })
+  const reset = { cycle: 0, seconds: 0, cps: .5 }
+  for (const live of [true, false]) {
+    const { events } = await session.request({ timing: { reset, seconds: .2, live } })
+    assert.deepEqual(events.map(e => [e.fileId, e.trackId]), [['lead', 'lead-track']])
+  }
 })
 
 test('diagnostics identify a mini syntax error in the second file', async (t) => {
-  const { createRuntime } = await import('../src/strudel/evaluate.js')
-  const runtime = createRuntime('strudel', pin)
+  const runtime = createRuntime(pin)
   t.after(() => runtime.dispose())
   await assert.rejects(runtime.evaluate([set[0], { ...set[1], source: '// a\n// b\n$: s("[bd")' }]), {
     fileId: 'main',
@@ -121,8 +132,7 @@ test('diagnostics identify a mini syntax error in the second file', async (t) =>
 })
 
 test('concurrent arcs never steal replies and missing ports fail promptly', async (t) => {
-  const { createRuntime } = await import('../src/strudel/evaluate.js')
-  const runtime = createRuntime('strudel', pin)
+  const runtime = createRuntime(pin)
   t.after(() => runtime.dispose())
   await runtime.evaluate('note("<a3 g4>")')
   const results = await Promise.all([0, 1].map((start) => runtime.query({ start, end: start + 1 })))
@@ -134,8 +144,7 @@ test('concurrent arcs never steal replies and missing ports fail promptly', asyn
 })
 
 test('file markers, diagnostic lines and library pins belong to each source', async (t) => {
-  const { createRuntime } = await import('../src/strudel/evaluate.js')
-  const runtime = createRuntime('strudel', pin)
+  const runtime = createRuntime(pin)
   t.after(() => runtime.dispose())
   await runtime.evaluate([
     { id: 'notes', name: 'notes.js', source: 'const melody = note("a3 e4")' },
@@ -156,7 +165,7 @@ test('file markers, diagnostic lines and library pins belong to each source', as
   await assert.rejects(runtime.evaluate("await import('unapproved-library')"), /unapproved-library.*pinned/)
 })
 
-test('local names that collide with pinned sounds are previewed before switching', async () => {
+test('local names that collide with pinned sounds are previewed before playback', async () => {
   const { conflicts } = await import('../src/strudel/profile.js')
   assert.deepEqual(
     conflicts({ patches: [{ slug: 'gm_trumpet' }], instruments: [{ slug: 'custom_layer', zones: [{ slug: 'bd' }] }] }),
@@ -165,8 +174,7 @@ test('local names that collide with pinned sounds are previewed before switching
 })
 
 test('a failed first query leaves the prior set active', async (t) => {
-  const { createRuntime } = await import('../src/strudel/evaluate.js')
-  const runtime = createRuntime('strudel', pin)
+  const runtime = createRuntime(pin)
   t.after(() => runtime.dispose())
   const arc = { start: 0, end: 1 }
   await runtime.evaluate('note("a3")')
@@ -188,6 +196,6 @@ test('captured shared revisions cannot overwrite an earlier take layer', async (
   const base = { ...copySong(first, uid), mode: 'arrange' }
   const changes = [first, second].map((song, i) => ({ tick: i * 3840, song, tracks: song.tracks }))
   const take = { start: 0, end: 7680, base, bpm: 120, newId: uid }
-  assert.throws(() => recordPerformance(take, changes), /Strudel.*revisions.*Convert played events/)
+  assert.throws(() => recordPerformance(take, changes), /Strudel.*revisions.*Create captured phrase/)
   assert.ok(recordPerformance(take, changes.slice(0, 1)).some((e) => e.payload.clip))
 })

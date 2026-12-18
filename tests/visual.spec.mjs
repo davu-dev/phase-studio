@@ -156,8 +156,7 @@ test('real worker renders a swung rolled hit with frame-accurate silent lead-in 
       patterns: [{ id: 'p', name: 'beat', kind: 'drums', homeTrackId: 't', phrase }],
     }, { range: { start: 0, end: 3840 } })
     const data = new Int16Array(await (await render(phrase)).arrayBuffer(), 44)
-    // Identical PCM to the two explicit strikes, including the browser's
-    // compressor look-ahead and the kick's own attack.
+    // Compare both timing and the kick's attack with two explicit strikes.
     const expected = new Int16Array(await (await render({ length: 3840, events: [360, 420].map(tick => ({
       tick, duration: 60, sound: 'bd', velocity: 0.8,
     })) })).arrayBuffer(), 44)

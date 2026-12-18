@@ -1,5 +1,5 @@
 import { checkPlayed } from '../arrange/played.js'
-import { checkProfile } from '../strudel/profile.js'
+import { checkProfile, runtimePin } from '../strudel/profile.js'
 import { sampleContext } from '../visual/sample.js'
 import { checkLocks, checkPacks } from '../strudel/sampleRegistry.js'
 import { checkRegion } from '../sampler/regions.js'
@@ -173,7 +173,13 @@ export function validateSong(song) {
 
 function inspectSong(song, newId) {
   if (song?.version !== 2) throw Error('Unsupported song version.')
-  if (!('profile' in song)) song.profile = 'phase'
+  // Older documents and their saved checkpoints have no Strudel pin.
+  // Upgrade only their metadata, leaving the source and mix intact.
+  if (!('profile' in song) || song.profile === 'phase') {
+    if (song.runtimePin !== undefined) throw Error('Unsupported runtime pin.')
+    song.profile = 'strudel'
+    song.runtimePin = runtimePin
+  }
   checkProfile(song.profile, song.runtimePin)
   checkName(song.name)
   if ('samplePacks' in song) checkPacks(song.samplePacks)

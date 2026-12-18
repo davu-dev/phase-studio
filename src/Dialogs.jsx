@@ -2,7 +2,7 @@ import { OfflineStatus } from './platform/OfflineStatus.jsx'
 import { recordingAccept } from './platform/recordingImport'
 import { liveRequirements } from './strudel/workspace.js'
 import { conflicts } from './strudel/profile.js'
-import { RuntimePicker, SetWarning } from './strudel/RuntimePicker'
+import { SetWarning } from './strudel/TrustDialog'
 import { BundleDownloads, DependencyReport } from './sampler/Dependencies.jsx'
 import { sampleDependencies, usesPacks } from './sampler/dependencies'
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
@@ -20,7 +20,7 @@ import {
 import { Modal } from './ui'
 import { regionAt } from './sampler/regions'
 import { download, exportProject, mixLevel, mixTracks, calculatedTempo, clamp, uid } from './project'
-import { checkBackupLimits } from './studio/song'
+import { checkBackupLimits, runsPatterns } from './studio/song'
 import { packSong, recoverSong } from './studio/bundle'
 import Library from './sampler/Library'
 import { renderSong, compositionReport, getPerformanceTrace } from './engine'
@@ -167,9 +167,9 @@ function Reference({ close, insert, patches }) {
         <div className="help">
           <h3>Playing a project</h3>
           <p>
-            Play evaluates all pattern files as separate layers in order. Closing a tab only hides it. Use the
-            Mixer to mute, solo or balance files. Even muted code runs, so fix syntax errors or comment out a
-            sketch before playing.
+            Strudel runs files in order. Define helpers before the files that use them. Give each named layer
+            a unique name or use <code>$:</code> for independent layers. The Mixer controls each track’s sound.
+            Muted and unplaced files can still run code, so comment out unfinished sketches.
           </p>
           <p>
             One cycle is four beats. The last <code>setcpm</code> or <code>setcps</code> in the files
@@ -220,7 +220,6 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
   const [polyphony, setPolyphony] = useState(128)
   const [startCycle, setStartCycle] = useState(0)
   const [normalize, setNormalize] = useState(true)
-  const strudel = song.profile === 'strudel'
   const [format, setFormat] = useState('wav'),
     [cycles, setCycles] = useState(song.loopCycles ?? 8),
     [selected, setSelected] = useState(!!selection),
@@ -231,12 +230,12 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
   const busy = progress !== null
   const live = song.mode === 'live'
   const range = selected ? selection : renderRange(song, +cycles)
-  if (live && strudel) {
+  if (live) {
     range.start = Number(startCycle) * ticksPerCycle
     range.end += range.start
   }
   const tempo = resolved?.bpm ?? bpm
-  const seconds = live && song.profile === 'strudel' && resolved ? resolved.seconds : secondsAt(range.end - range.start, tempo)
+  const seconds = live && resolved ? resolved.seconds : secondsAt(range.end - range.start, tempo)
   const audible = audibleLayers(song, range, tempo)
   const size = seconds * (format === 'wav' ? rate * channels * 2 : 24000) / 1e6
   useEffect(() => () => controller.current?.abort(), [])
@@ -246,7 +245,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
     close()
   }
   const [mapped, setMapped] = useState(false)
-  const needsMapping = song.profile === 'strudel' && conflicts(song).length>0
+  const needsMapping = conflicts(song).length > 0
   async function start(e) {
     e.preventDefault()
     const c = (controller.current = new AbortController())
@@ -311,7 +310,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
           ))}
         </div>
         <p>{channels===2 ? 'Stereo' : channels===1 ? 'Mono' : channels+' channels'} · {rate/1000} kHz · {format === 'wav' ? '16-bit PCM' : '192 kbps'} · {normalize ? 'Peak normalized' : 'Original levels'}</p>
-        {live && strudel && <label className="dialog-line">Start cycle
+        {live && <label className="dialog-line">Start cycle
           <input type="number" min="0" step="0.25" required disabled={busy} value={startCycle}
             onChange={e=>{setResolved(null);setStartCycle(e.target.value)}}/>
         </label>}
@@ -337,15 +336,16 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
             </select>
           </label>
         )}
-        {live && song.profile === 'strudel' ? <small>
-          {resolved ? seconds.toFixed(2)+' s · '+size.toFixed(2)+' MB' : 'Duration follows the tempo changes in your code and is calculated during export.'} Up to 10 minutes.
+        {live ? <small>
+          {resolved ? '' : 'About '}{seconds.toFixed(2)} s · {size.toFixed(2)} MB
+          {!resolved && ' at ' + +tempo.toFixed(2) + ' BPM. Duration follows tempo changes in your code.'} Up to 10 minutes.
         </small> : <small>
           About {seconds.toFixed(2)} s · {size.toFixed(2)} MB at {+tempo.toFixed(2)} BPM.
           {song.tempoSource === 'transport' ? ' Take tempo follows the transport.' :
             calculatedTempo(song, resolved?.tempoFileId) ? ' Calculated in code.' : ' Code can override tempo.'}
           {' '}Up to 10 minutes. Audio buffer alone uses {(seconds * rate * channels * 4 / 1e6).toFixed(1)} MB.
         </small>}
-        {liveRequirements(song).map(note=><p key={note}>{note}</p>)}
+        {runsPatterns(song) && liveRequirements(song).map(note=><p key={note}>{note}</p>)}
         <details className="render-settings">
           <summary>Output settings</summary>
           <label className="dialog-line">Sample rate
@@ -356,20 +356,20 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
           {format==='wav' && <label className="dialog-line">Channels
             <select value={channels} disabled={busy} onChange={e=>setChannels(Number(e.target.value))}>
               <option value="1">Mono</option><option value="2">Stereo</option>
-              {strudel && [4,6,8].map(n=><option key={n} value={n}>{n} · {n/2} stereo pairs</option>)}
+              {[4,6,8].map(n=><option key={n} value={n}>{n} · {n/2} stereo pairs</option>)}
             </select>
           </label>}
           {channels>2 && <small>Strudel orbit 0 uses channels 1–2, orbit 1 uses 3–4 and further orbits wrap. Local Phase patches use the first pair.</small>}
-          {strudel && <label className="dialog-line">Voices per track
+          <label className="dialog-line">Voices per track
             <input type="number" disabled={busy} required min="1" max="512" value={polyphony} onChange={e=>setPolyphony(e.target.value)}/>
-          </label>}
+          </label>
           <label className="dialog-line">Normalize peak to −1 dB
             <input type="checkbox" disabled={busy} checked={normalize} onChange={e=>setNormalize(e.target.checked)}/>
           </label>
           {!normalize && <small>Levels above full scale will clip. Lower the track levels if needed.</small>}
         </details>
         {usesPacks(song) && <DependencyReport song={song}/>}
-        {song.profile === 'strudel' ? <SetWarning song={song}/> : !!song.patterns.length && <p>Runs {live ? 'all project' : 'placed pattern'} code with current mix levels. Only export code you trust.</p>}
+        {(runsPatterns(song) || needsMapping) && <SetWarning song={song}/>}
         {error && <p className="failure">{error}</p>}
         {needsMapping && <label className="dialog-line">
           Use local sounds for these names
@@ -468,7 +468,7 @@ function ImportDialog({ close, load }) {
         <input type="checkbox" checked={newSet} onChange={e=>setNewSet(e.target.checked)}/>
       </label>
       <p className="info-row">
-        <FileCode2 /> {newSet ? 'Files share definitions in order. Import helpers first.' : 'Add code files or a ZIP of patterns to this project.'}
+        <FileCode2 /> {newSet ? 'Start a project with these files.' : 'Append code files or a ZIP to this project.'} Files share definitions in order. Import helpers first.
       </p>
       <p className="info-row">
         <FileCode2 /> Import a local .orc file before its Strudel patterns to review the Csound instruments.
@@ -608,44 +608,31 @@ function Recovery({ song, conflictSong, pendingSongs, store, recovery, retry, re
   )
 }
 
-function PerformanceReview({ dialog, close, createTake, discardTake, ...props }) {
+function PerformanceReview({ dialog, close, createTake, discardTake }) {
   const { take } = dialog
   const versions = take.changes.filter(c => c.song).length
-  const available = (take.played ?? take.trace).events.length > 0
-  const fixed = take.played?.tempoHistory[0]?.cps * 240
+  const available = take.played.events.length > 0
+  const fixed = take.played.tempoHistory[0]?.cps * 240
   const linkable = versions===1 && fixed>=30 && fixed<=320 && !take.played.requiresCapture &&
     take.played.tempoHistory.length===1 && take.played.inputs.length===1
-  const [converting, setConverting] = useState(false)
   const [error, fail] = useState('')
-  if (converting) return <Composition {...props} dialog={{ trace: take.trace }} close={() => setConverting(false)} />
   return (
     <Modal title="Review performance" width={510} onClose={close}>
-      {take.played ? <>
-        <strong>{take.played.seconds.toFixed(2)} s · {versions} played {versions===1?'version':'versions'}</strong>
-        <p>Create a separate arrangement from the played events. It keeps performed timing, mix changes and resolved values. The original scripts stay available. Editing code won’t change these clips.</p>
-        <p>Replay uses Phase sounds and the initial patches. Pin samples before capture. External callbacks are excluded.</p>
-      </> : <>
-      <strong>{((take.end - take.start) / 3840).toFixed(2)} bars · {+take.bpm.toFixed(2)} BPM ·
-        {' '}{versions} played {versions === 1 ? 'version' : 'versions'}</strong>
-      <p>Create a separate take project with editable clips. Mutes and solos snap to sixteenths.
-        The original song and arrangement stay in place. Undo once in the take to clear the capture.</p>
-      <p>Fader moves and applied numeric Sound Lab knobs are saved as points for future automation.
-        Playback uses the captured tempo, static levels and initial patches. Procedural patterns may play differently.</p></>}
+      <strong>{take.played.seconds.toFixed(2)} s · {versions} played {versions===1?'version':'versions'}</strong>
+      <p>Create a separate arrangement from the played events. It keeps performed timing, mix changes and resolved values. The original scripts stay available. Editing code won’t change these clips.</p>
+      <p>Replay uses the initial patches. Pin samples before capture. External callbacks are excluded.</p>
       {!available && <p className="failure">No played onsets. Unmute a track and play a longer section.</p>}
       <small>This review stays in this tab until reload. Choose Review take to reopen it.</small>
       {linkable && <button className="secondary" title="Rerun the original code. Random values may change."
         onClick={()=>{try { createTake({...take,played:undefined,bpm:fixed}) } catch (e) { fail(e.message) }}}>
         Link original patterns
       </button>}
-      {!take.played && available && <button className="secondary" onClick={() => setConverting(true)}>
-        Convert played events
-      </button>}
       {error && <p className="failure" role="alert">{error}</p>}
       <footer className="score-actions">
         <button className="secondary" onClick={discardTake}>Discard</button>
         <button disabled={!available} className="primary" onClick={() => {
           try { createTake(take) } catch (e) { fail(e.message) }
-        }}>{take.played ? 'Create captured phrase' : 'Create take project'}</button>
+        }}>Create captured phrase</button>
       </footer>
     </Modal>
   )
@@ -656,11 +643,11 @@ function exportFiles(project) {
     zipSync(Object.fromEntries(project.files.map(f => [f.name, strToU8(f.code)]))), 'application/zip')
 }
 
-function Composition({ song, project, selection, close, dialog, readAsset, setDialog }) {
-  const [trace] = useState(() => dialog.trace ?? getPerformanceTrace(song.id))
+function Composition({ song, project, selection, close, readAsset, setDialog }) {
+  const [trace] = useState(() => getPerformanceTrace(song.id))
   const passes = [...new Set(trace?.events.map(e => e.pass))].reverse()
   const [pass, setPass] = useState(passes[0])
-  const [played, convert] = useState(!!dialog.trace)
+  const [played, convert] = useState(false)
   const [scope, select] = useState(selection ? 'selection' : 'all')
   const [cycles, setCycles] = useState(song.loopCycles ?? 8)
   const [report, setReport] = useState(null)
@@ -721,13 +708,13 @@ function Composition({ song, project, selection, close, dialog, readAsset, setDi
         },null,2))}>Sample manifest</button>
       </>}
       {available ? <>
-        <p>{dialog.trace ? 'Whole Live take' : 'Last playback · revision ' + trace.revision} ·
+        <p>Last playback · revision {trace.revision} ·
           Convert audible onsets only, rounded to ticks. This freezes procedural music without rerunning it.</p>
         {trace.converted && <p>Played seconds are mapped to {trace.bpm} BPM. Use Capture performance to keep the tempo history.</p>}
         {trace.truncated && <p className="failure">Only the last 8,192 onsets remain.</p>}
-        {!dialog.trace && <button className="secondary" disabled={!report && !error} onClick={() => convert(!played)}>
+        <button className="secondary" disabled={!report && !error} onClick={() => convert(!played)}>
           {played ? 'Use current score' : 'Convert played events'}
-        </button>}
+        </button>
       </> : <p>Play a procedural part first to convert the events you heard.</p>}
       <footer className="score-actions">
         <button className="secondary" disabled={!project.files.length} onClick={() => exportFiles(project)}>Original files</button>
@@ -805,7 +792,6 @@ export default function Dialogs(props) {
     </Modal>
   )
   if (d.kind === 'library') return <Library {...props} />
-  if (d.kind === 'profile') return <RuntimePicker song={props.song} change={d.change} close={close}/>
   if (d.kind === 'import') return <ImportDialog {...props} />
   if (d.kind === 'performance') return <PerformanceReview {...props} />
   if (d.kind === 'composition') return <Composition {...props} />

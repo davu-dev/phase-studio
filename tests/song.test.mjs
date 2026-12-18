@@ -2,8 +2,42 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as project from '../src/project.js'
 import { validateSong } from '../src/studio/references.js'
+import { runtimePin } from '../src/strudel/profile.js'
+import { scoreInput } from '../src/studio/song.js'
 
 const newId = () => crypto.randomUUID()
+
+test('new, starter, audio and imported projects target one pinned Strudel language', () => {
+  const fresh = project.createProject('New')
+  const studio = project.upgradeStudio(project.withStarter({ projects: [fresh], current: fresh.id }), newId)
+  for (const song of [...studio.projects, project.createAudioProject('Audio'),
+    project.createStrudelSet('Code', [project.newFile('main', 's("bd")')])]) {
+    assert.equal(song.profile, 'strudel')
+    assert.equal(song.runtimePin, runtimePin)
+    assert.equal(scoreInput(song).runtimePin, runtimePin)
+  }
+})
+
+test('older saves keep their source and arrangement and never select a different engine', () => {
+  const song = project.upgradeStudio(fixture().raw, newId).projects[0]
+  song.mode = 'arrange'
+  song.clips.push({ id: 'clip', trackId: song.tracks[1].id, patternId: song.patterns[0].id,
+    start: 128, length: 3840, offset: 0, clock: 'local', muted: false })
+  const { profile, runtimePin: pin, ...untagged } = song
+  for (const old of [untagged, { ...untagged, profile: 'phase' }]) {
+    const loaded = project.upgradeStudio({ version: 2, projects: [old], current: old.id }, newId)
+    assert.deepEqual(loaded.projects[0], song)
+    const restored = project.restoreLive({ type: 'phase-project', version: 2, project: old })
+    assert.equal(restored.profile, 'strudel')
+    assert.equal(restored.runtimePin, runtimePin)
+    assert.equal(restored.clips[0].patternId, restored.patterns[0].id)
+    assert.equal(restored.clips[0].trackId, restored.tracks[1].id)
+    assert.equal(restored.patterns[0].source, song.patterns[0].source)
+    assert.equal(restored.tracks[1].volume, song.tracks[1].volume)
+  }
+  assert.throws(() => validateSong({ ...untagged, profile }), /pin/i)
+  assert.throws(() => validateSong({ ...untagged, profile: 'phase', runtimePin: pin }), /pin/i)
+})
 
 function fixture() {
   const userSong = project.createProject('Language')

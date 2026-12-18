@@ -60,12 +60,28 @@ test('exported arrangement preserves silence and phase', async () => {
   for (const range of [{ start: 0, end: bar * 5 }, { start: 317, end: bar * 4 + 1599 }]) {
     const report = await exportScore(song, range)
     const compiledExportTrace = await exported(report.code, range.end - range.start)
-    const intendedTrace = await normalized({ ...song, clips: song.clips.filter(c => c !== vocal) }, range)
+    // The static exporter never executes arbitrary code. Compare with
+    // playback of just the musical files, excluding the throwing fixture.
+    const intendedTrace = await normalized({ ...song, patterns: song.patterns.filter(p => p.id !== 'unused'),
+      clips: song.clips.filter(c => c !== vocal) }, range)
     assert.deepEqual(compiledExportTrace, intendedTrace)
     assert.ok(report.dependencies.includes('my_hum'))
     assert.ok(report.omissions.some(item => item.clipId === vocal.id))
     assert.equal(report.files.at(-1).code, 'throw Error("never")')
     assert.equal(report.code, (await exportScore(song, range)).code)
+  }
+})
+
+test('an unplaced Strudel helper sets the composition tempo without contributing notes', async () => {
+  const input = { ...song, patterns: [source('lead', 'note("a3").s("triangle")'), source('helper', 'setcpm(108/4)\ns("hh*8")')],
+    clips: [placement('part', 'lead', 0)] }
+  const range = { start: 0, end: bar }
+  for (const tempoSource of [undefined, 'transport']) {
+    const project = { ...input, tempoSource }
+    const report = await exportScore(project, range)
+    assert.equal(report.count, 1)
+    assert.equal(report.bpm, tempoSource ? input.bpm : 108)
+    assert.deepEqual(await exported(report.code, bar), await normalized(project, range))
   }
 })
 
@@ -122,19 +138,15 @@ test('explicit played export respects pass and stop, including non-grid timing',
   assert.deepEqual(await exported(report.code, 509), [119, [[20, 489, 50, 'sine', 0.7]]])
 })
 
-test('off-grid capture retains scheduled revisions and snaps mutes on the Live grid', async () => {
+test('off-grid linked patterns retain offsets and snap mutes on the Live grid', async () => {
   const project = createProject('Phase')
   project.files[0].code = 's("bd*16")'
   const first = upgradeStudio({ projects: [project], current: project.id }, uid).projects[0]
   first.patterns[0].cursor = { version: 1, anchor: 0, head: 3 }
-  const second = structuredClone(first)
-  second.patterns[0].source = 's("hh*16")'
-  second.revision++
   const base = { ...copySong(first, uid), mode: 'arrange' }
   const { tracks } = first
   const edits = recordPerformance({ start: 50, end: 1930, base, newId: uid }, [
     { tick: 50, song: first, tracks },
-    { tick: 960, song: second, tracks },
     { tick: 1210, tracks: [{ ...tracks[0], muted: true }] },
     { tick: 1660, tracks },
   ])
@@ -142,20 +154,19 @@ test('off-grid capture retains scheduled revisions and snaps mutes on the Live g
   assert.deepEqual(take.patterns.at(-1).cursor, first.patterns[0].cursor)
   const score = await compileScore(take)
   assert.deepEqual(score.events({ start: 0, end: 1880 }, true).map(e => [e.tick, e.value.s]), [
-    [190, 'bd'], [430, 'bd'], [670, 'bd'], [910, 'hh'], [1630, 'hh'], [1870, 'hh'],
+    [190, 'bd'], [430, 'bd'], [670, 'bd'], [910, 'bd'], [1630, 'bd'], [1870, 'bd'],
   ])
-  assert.deepEqual(take.clips.map(c => [c.start, c.length, c.offset]), [[0, 910, 50], [910, 240, 960], [1630, 250, 1680]])
+  assert.deepEqual(take.clips.map(c => [c.start, c.length, c.offset]), [[0, 1150, 50], [1630, 250, 1680]])
 })
 
-test('quantized placements preserve revisions, phase, mute gaps and last-write gestures in a single undo', () => {
+test('linked placements preserve phase, mute gaps and last-write gestures in a single undo', () => {
   const project = createProject('Test')
   project.files[0].code = 's("bd")'
   const first = upgradeStudio({ projects: [project], current: project.id }, uid).projects[0]
   const base = { ...copySong(first, uid), mode: 'arrange' }
   const tracks = (volume, muted = false) => [{ ...first.tracks[0], volume, muted }]
-  const second = { ...first, revision: 3, tracks: tracks(0.5), patterns: [source(first.patterns[0].id, 's("sn")')],
+  const second = { ...first, revision: 3, tracks: tracks(0.5),
     patches: [{ ...first.patches[0], cutoff: 1125 }, ...first.patches.slice(1)] }
-  second.patterns[0].homeTrackId = first.tracks[0].id
   const edits = recordPerformance({ start: 0, end: 1730, base, newId: uid }, [
     { tick: 0, song: first, tracks: first.tracks },
     { tick: 475, tracks: tracks(0.6, true) },
@@ -166,10 +177,10 @@ test('quantized placements preserve revisions, phase, mute gaps and last-write g
   ])
   const history = historyFor(base)
   const take = history.dispatch({ projectId: base.id, revision: 0, edits })
-  assert.deepEqual(take.clips.map(c => [c.start, c.length, c.offset]), [[0, 480, 0], [720, 480, 720], [1200, 530, 1200]])
+  assert.deepEqual(take.clips.map(c => [c.start, c.length, c.offset]), [[0, 480, 0], [720, 1010, 720]])
   assert.ok(take.clips.every(c => c.trackId === base.tracks[0].id))
-  assert.deepEqual(take.patterns.map(p => p.source), ['s("bd")', 's("sn")'])
-  assert.equal(take.tracks[1].muted, true)
+  assert.deepEqual(take.patterns.map(p => p.source), ['s("bd")'])
+  assert.equal(take.tracks.length, 1)
   const restored = restoreLive(exportProjectV2(take))
   const lane = key => restored.lanes.find(l => l.parameter === key)
   assert.equal(lane('volume').targetId, restored.tracks[0].id)
@@ -199,7 +210,7 @@ test('composition report rejects octal tempo, injection and durations over ten m
   assert.equal(played.code, '')
 })
 
-test('competing declarations in take revisions and muted originals keep the resolved Live tempo', async () => {
+test('linked patterns with competing declarations and muted originals keep the resolved Live tempo', async () => {
   const project = createProject('Tempo')
   project.bpm = 100
   project.files[0].code = 'setcpm(90/4)\nnote("c4")'
@@ -207,20 +218,15 @@ test('competing declarations in take revisions and muted originals keep the reso
   for (const muted of [false, true]) {
     project.files[1].muted = muted
     const first = upgradeStudio({ projects: [project], current: project.id }, uid).projects[0]
-    const second = structuredClone(first)
-    second.patterns[0].source = 'setcpm(90/4)\nnote("d4")'
-    second.revision++
     const base = { ...copySong(first, uid), mode: 'arrange' }
     assert.equal((await compileScore(first)).bpm, 120)
-    assert.equal((await compileScore(second)).bpm, 120)
     const range = { start: 0, end: 7680 }
     const edits = recordPerformance({ ...range, bpm: 120, base, newId: uid }, [
       { tick: 0, song: first, tracks: first.tracks },
-      { tick: bar, song: second, tracks: second.tracks },
     ])
     const take = historyFor(base).dispatch({ projectId: base.id, revision: 0, edits })
     const restored = restoreLive(exportProjectV2(take))
-    const original = [...project.files.map(f => f.code), second.patterns[0].source]
+    const original = project.files.map(f => f.code)
     assert.deepEqual(restored.patterns.map(p => p.source), original)
     assert.equal((await compileScore(scoreInput(restored))).bpm, 120)
     assert.equal((await compileScore({ ...restored, mode: 'live' })).bpm, 120)
@@ -262,13 +268,12 @@ test('played export discloses explicit drum gates and retains plain drums and ga
 
 import { addClip, clipEdit, splitClip } from '../src/arrange/placements.js'
 import { mixLevel, mixTracks } from '../src/project.js'
-import { runtimePin } from '../src/strudel/profile.js'
 
 function recordedTake() {
   const project = createProject('Performance')
   project.files[0].code = 'throw Error("must not execute captured source")'
   const live = upgradeStudio({ projects: [project], current: project.id }, uid).projects[0]
-  Object.assign(live, { profile: 'strudel', runtimePin, bpm: 120 })
+  live.bpm = 120
   const [home] = live.tracks
   home.volume = 0.6
   live.tracks.push({ ...home, id: uid(), name: 'Arrange only', solo: true })
@@ -283,6 +288,8 @@ function recordedTake() {
   const edits = recordPerformance({ start: 0, end: bar, base, newId: uid, played }, [
     { seconds: 0, song: live, tracks: live.tracks },
     { seconds: 0.5, tracks: [{ ...home, volume: 0.3 }, live.tracks[1]] },
+    { seconds: 1, song: { ...live, revision: 2, patterns: [{ ...live.patterns[0], source: 's("sd")' }] },
+      tracks: [{ ...home, volume: 0.3 }, live.tracks[1]] },
   ])
   return historyFor(base).dispatch({ projectId: base.id, revision: 0, edits })
 }
@@ -304,6 +311,9 @@ test('repeat, duplicate and split keep played notes and mixer state through rest
   ]
   const edited = historyFor(take).dispatch({ projectId: take.id, revision: take.revision, edits })
   const restored = restoreLive(exportProjectV2(edited))
+  assert.deepEqual(restored.clips[0].performance.revisions, [
+    { seconds: 0, revision: 0 }, { seconds: 1, revision: 2, source: 's("sd")' },
+  ])
   assert.deepEqual(restored.clips.map(c => c.offset), [0, 1920, 0, 1920])
   const score = await compileScore(scoreInput(restored))
   const events = score.events({ start: 0, end: 11000 }, true)

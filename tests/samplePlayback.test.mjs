@@ -118,13 +118,16 @@ test('seek inspects only completed placements overlapping a held sample cut grou
   const score = await compileScore({
     mode:'arrange',bpm:120,patterns:[
       {id:'p',kind:'code',name:'x',source:'s("x").cut(0)'},
-      {id:'unrelated',kind:'code',name:'before',source:'s("x").withValue(()=>{throw Error("prior unrelated clip")})'},
+      // All layers share the same query. Only this earlier placement's
+      // offset reaches the throwing second cycle.
+      {id:'unrelated',kind:'code',name:'before',source:'s("<~ x>").withValue(()=>{throw Error("prior unrelated clip")})'},
     ], clips:[
       {id:'a',patternId:'p',trackId:'t',start:3840,length:3840,offset:0},
       {id:'b',patternId:'p',trackId:'u',start:4800,length:240,offset:0},
-      {id:'c',patternId:'unrelated',trackId:'u',start:0,length:3840,offset:0},
+      {id:'c',patternId:'unrelated',trackId:'u',start:0,length:3840,offset:3840},
     ],
   },undefined,{registry:new Set(['x'])})
   const resumed = score.events({start:5280,end:5300},true)
   assert.deepEqual(resumed.map(e=>[e.clipId,e.elapsed,!!e.chokeOnly]),[['a',.75,false],['b',.25,true]])
+  assert.throws(()=>score.events({start:0,end:10},true))
 })

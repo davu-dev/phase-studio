@@ -13,18 +13,18 @@ import {
   newFile,
 } from '../src/project.js'
 import { newPatch } from '../src/synth.js'
-import { compilePatterns } from '../src/engine-patterns.js'
+import { liveTrace } from './helpers/trace.mjs'
 
 test('Language plays its four-bar hook and all five parts at 128 BPM', async () => {
   const project = withStarter().projects[0]
-  const score = await compilePatterns(mixFiles(project), project.bpm)
+  const score = await liveTrace(mixFiles(project), project.bpm)
   assert.equal(project.name, 'Language')
   assert.equal(project.files.length, 5)
   assert.equal(project.loopCycles, 4)
   assert.equal(score.bpm, 128)
   const events = score.query(0, 4)
   const migrated = upgradeStudio({ current: project.id, projects: [project] }, uid)
-  const after = await compilePatterns(mixFiles(migrated.projects[0]), migrated.projects[0].bpm)
+  const after = await liveTrace(mixFiles(migrated.projects[0]), migrated.projects[0].bpm)
   assert.deepEqual(after.query(0, 4), events)
   assert.equal(new Set(events.filter(e => e.locations.length).map(e => e.fileId)).size, 5)
   const lead = events.filter((e) => e.value.s === 'sky_lead')

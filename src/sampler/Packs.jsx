@@ -166,7 +166,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       const sweep = kind === 'table' && handles.size > 1
       const example = kind === 'ir' ? 's("bd sd").room(0.6).ir("' + folder.name + '")'
         : 'note(' + notes + ').s("' + folder.name + '")' + (sweep ? '.wt(0).wtrate(1).wtdepth(1)' : kind === 'table' ? '.wt(0.5)' : velocity)
-      setConnected((kind === 'ir' && song.profile !== 'strudel' ? 'In a Strudel set · ' : 'Ready · ') + example)
+      setConnected('Ready · ' + example)
     })
   }
   function choose(files) {

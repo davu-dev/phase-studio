@@ -14,6 +14,31 @@ async function field(page, label, value) {
   await input.press('Enter')
 }
 
+async function expectSoundingTracks(page, count) {
+  await page.getByText('Mixer', { exact: true }).click()
+  await expect(page.locator('.channel')).toHaveCount(count)
+  await expect.poll(() => page.evaluate(() => {
+    window.sounding ??= new Set()
+    for (const light of document.querySelectorAll('.channel [data-track].lit'))
+      window.sounding.add(light.dataset.track)
+    return window.sounding.size
+  }), { intervals: [50, 60, 70, 80] }).toBe(count)
+}
+
+test('duplicating a code file keeps both chord layers audible in the shared set', async ({ page }) => {
+  await page.goto('/')
+  await button(page, 'Options for chords.strudel').click()
+  await button(page, 'Duplicate').click()
+  await page.locator('dialog button[type=submit]').click()
+  await expect(page.locator('.file-tab.active')).toContainText('chords copy')
+  await expect(page.locator('.cm-content')).toContainText('const D')
+  await page.locator('.run').click()
+  await button(page, 'Run trusted code').click()
+  // A cold Vite server builds the isolated Strudel worker on first use.
+  await expect(page.locator('.readiness')).toHaveText('Playing', { timeout: 15_000 })
+  await expectSoundingTracks(page, 6)
+})
+
 test('16 bars at 128 BPM, real WAV, save and resume both layouts', async ({ page }) => {
   await arrange(page)
   await page.locator('.clip').first().click()
@@ -35,14 +60,7 @@ test('16 bars at 128 BPM, real WAV, save and resume both layouts', async ({ page
   await button(page, 'Live').click()
   await page.locator('.run').click()
   await expect(page.locator('.readiness')).toHaveText('Playing')
-  await page.getByText('Mixer', { exact: true }).click()
-  await expect(page.locator('.channel')).toHaveCount(5)
-  await expect.poll(() => page.evaluate(() => {
-    window.sounding ??= new Set()
-    for (const light of document.querySelectorAll('.channel [data-track].lit'))
-      window.sounding.add(light.dataset.track)
-    return window.sounding.size
-  }), { intervals: [50, 60, 70, 80] }).toBe(5)
+  await expectSoundingTracks(page, 5)
   await button(page, 'Arrange').click()
   await expect(page.locator('.readiness')).toHaveText('Ready')
   await expect(page.locator('.clip')).toHaveCount(8)
@@ -241,6 +259,7 @@ test('Pause during a delayed seek retains the requested bar and calculated tempo
   await button(page, 'Arrange').click()
   await button(page, 'Arrange current parts').click()
   await page.locator('.run').click()
+  await button(page, 'Run trusted code').click()
   await expect(page.locator('.readiness')).toHaveText('Playing')
   const tempo = page.getByLabel('Tempo', { exact: true })
   await expect(tempo).toHaveValue('240')

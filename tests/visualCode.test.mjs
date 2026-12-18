@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { printPhrase, readPhrase } from '../src/visual/code.js'
 import { capture, performanceTrace } from '../src/visual/capture.js'
-import { compilePatterns } from '../src/engine-patterns.js'
 import { compileScore } from '../src/studio/score.js'
 import { historyFor } from '../src/studio/history.js'
 import { scoreInput } from '../src/studio/song.js'
@@ -16,10 +15,9 @@ const phrase = { length: 1920, events: [
 ] }
 const raw = '// verse\nnote("[c4,e4] ~ [d4 g4] c5").sound("keys").gain(.45).clip(.5);'
 async function heard(code) {
-  const compiled = await compilePatterns([{ id: 'p', name: 'p', code }], 120)
-  const events = compiled.queryPattern('p', 0, 1)
-  return capture(events.map(e => ({ tick: +e.start.mul(3840), durationTicks: +e.duration.mul(3840), value: e.value })),
-    { start: 0, end: 3840 }).events
+  const compiled = await compileScore({ mode: 'live', bpm: 120, patterns: [{ id: 'p', name: 'p', kind: 'code', source: code }] })
+  const range = { start: 0, end: 3840 }
+  return capture(compiled.events(range), range).events
 }
 
 test('unsupported code stays byte-for-byte intact', () => {
@@ -35,7 +33,7 @@ test('unsupported code stays byte-for-byte intact', () => {
   assert.equal(globalThis.run, undefined)
 })
 
-test('literal timing and generated notes agree with Strudel 1.3.0', async () => {
+test('literal timing and generated notes agree with the pinned Strudel runtime', async () => {
   for (const code of [raw, 'stack(s("bd ~ sd [hh hh]").gain(0.6),s("hh*4"))',
     'note("c#3 db3").dur(.25)', 'note(48).s("saw")', 's("~")']) {
     const parsed = readPhrase(code)
@@ -95,13 +93,14 @@ test('visual backups, linked clips, independent copies and edits have one author
 test('bounded parser rejects ambiguous, indexed and unsupported constructs without evaluating source', async () => {
   for (const literal of [
     '$: note(`c4 g4`).velocity(0.5)', 'n("60 62").s("bass")', 'note("c3") /* keep */ .s("saw")',
-    's("bd [hh hh]")', 's(\'bd sd\')', 'note("c3").clip(.5).slow(2)',
+    's("bd [hh hh]")', 's(\'bd\')', 'note("c3").clip(.5).slow(2)',
   ]) {
     const parsed = readPhrase(literal)
     assert.equal(parsed.ok, true, parsed.reason)
     assert.deepEqual(await heard(literal), await heard(printPhrase(parsed.phrase)))
   }
-  for (const literal of ['note("c3~")', 's("_")', 'n("0").s("bd")', 's("bd").clip(.1)',
+  for (const literal of ["s('bd sd')", "s('bd*2')", "s('~')", "note('c3 d3')", "note('c3').s('keys:2')",
+    'note("c3~")', 's("_")', 'n("0").s("bd")', 's("bd").clip(.1)',
     's("bd:1")', 'stack(note(60),s("hh"))', 'note("128")', 's("bd").slow(65)', 's(`bd ${run()}`)',
     's("bd").gain(1e500)', 'note("a3").gain(1).gain(.8)', 's("[" + Math.random())']) {
     assert.equal(readPhrase(literal).ok, false, literal)

@@ -198,6 +198,13 @@ export function readPhrase(text, patches = [], song, context) {
       if (['String', 'TemplateString'].includes(node.name) && !node.firstChild && !raw(node).includes('\\')) return raw(node).slice(1, -1)
       unsupported(raw(node))
     }
+    function patternLiteral(node) {
+      const value = literal(node)
+      // Single quotes name one pitch or selector. Only mini-notation
+      // in double quotes or backticks can expand to multiple events.
+      if (raw(node).startsWith("'") && !/^[\w#-]+(?::[\w.-]+){0,2}$/.test(value)) unsupported(raw(node))
+      return value
+    }
     function number(node) {
       if (node.name === 'UnaryExpression' && /^-(?:\d*\.)?\d+(?:e[+-]?\d+)?$/i.test(raw(node))) return +raw(node)
       if (node.name === 'Number' && /^(?:0|[1-9]\d*)?(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(raw(node))) return +raw(node)
@@ -233,7 +240,7 @@ export function readPhrase(text, patches = [], song, context) {
             phrase.length = number(top)
           } else phrase.length *= number(arg)
         } else if (['s', 'sound'].includes(op) && !settings.sound) {
-          options.sound = literal(arg)
+          options.sound = patternLiteral(arg)
           if (!selector.test(options.sound.split(':')[0].toLowerCase())) unsupported(raw(arg))
         } else if (controls.includes(op) && op!=='clip' && settings[op]==null) {
           const v = ['String','TemplateString'].includes(arg.name) ? literal(arg) : number(arg)
@@ -252,7 +259,7 @@ export function readPhrase(text, patches = [], song, context) {
       }
       const pitched = name === 'note' || name === 'n'
       if (!pitched && (!['s', 'sound'].includes(name) || settings.sound)) unsupported(name)
-      const mini = pitched && ['Number','UnaryExpression'].includes(arg.name) ? String(number(arg)) : literal(arg)
+      const mini = pitched && ['Number','UnaryExpression'].includes(arg.name) ? String(number(arg)) : patternLiteral(arg)
       sequence(mini, phrase.length, (token, tick, duration) => {
         if (phrase.events.length >= maxPhraseEvents) unsupported('more than 1024 events')
         const [rawSound,n,gain,...extra] = (settings.sound ?? (pitched ? 'triangle' : token)).split(':')

@@ -72,8 +72,9 @@ function sameValue(a, b) {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]))
 }
 
-function content({ active, open, sound, ...song }) {
-  return song
+function content({ active, open, sound, patterns, ...song }) {
+  // Caret movement, like tab selection, does not create a musical revision.
+  return { ...song, patterns: patterns.map(({ cursor, ...pattern }) => pattern) }
 }
 
 async function verifyCheckpoint(tx, song) {
@@ -119,7 +120,10 @@ async function applyChange(tx, meta, change) {
     if (!before) meta.ids.push(id)
   } else if (selection) {
     const { active, open, sound } = selection
-    await tx.put('projects', id, validateSong({ ...before, active, open, sound }))
+    // Only copy editor positions from the selection, never a draft source.
+    const cursors = new Map(selection.patterns?.filter(p => p.cursor).map(p => [p.id, p.cursor]))
+    const patterns = before.patterns.map(p => cursors.has(p.id) ? { ...p, cursor: cursors.get(p.id) } : p)
+    await tx.put('projects', id, validateSong({ ...before, active, open, sound, patterns }))
   }
   if (draft) {
     checkDraft(song || before, draft)

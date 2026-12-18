@@ -1,4 +1,3 @@
-import { runtimePin } from './strudel/profile.js'
 import { checkPerformanceLane, checkWavAsset, cleanName } from './studio/references.js'
 import { checkBackupLimits, checkCodeLimits, liveFiles, upgradeStudio, restoreProjectV2, exportProjectV2 } from './studio/song.js'
 import { starterBpm, starterParts, starterPatches, starterTitle, starterVersion } from './language.js'
@@ -63,8 +62,6 @@ export function createStrudelSet(name, files) {
   const project = { ...createProject(name), files, patches:[], sound:null,
     active:files[0].id, open:files.slice(0,3).map(f=>f.id) }
   const song = upgradeStudio({projects:[project],current:project.id},uid).projects[0]
-  song.profile='strudel'
-  song.runtimePin=runtimePin
   checkBackupLimits(song)
   return checkLive(song)
 }

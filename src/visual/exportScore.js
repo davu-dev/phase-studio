@@ -4,7 +4,7 @@ import { minimumSampleRelease, planSample } from '../strudel/samplePlayback.js'
 import { mixLevel, mixTracks } from '../project.js'
 import { playedValue } from './capture.js'
 import { compileScore } from '../studio/score.js'
-import { checkCodeLimits } from '../studio/song.js'
+import { checkCodeLimits, runsPatterns } from '../studio/song.js'
 import { secondsAt, ticksAt, ticksPerCycle } from '../studio/time.js'
 import { renderPlan, scheduleWindow } from '../studio/transport.js'
 import { resolveVoice, supportsSound } from '../synthVoices.js'
@@ -12,19 +12,21 @@ import { drumLengths } from '../synthDrums.js'
 import { patternCode, phraseKind, pitch, readPhrase } from './code.js'
 
 // Read data only. Neither original JS nor a substring of it is evaluated.
-// Preserve the last literal tempo even if its placement is outside the range.
+// The last literal tempo wins across the whole Strudel set. Unplaced
+// helpers can change the clock without adding notes to the arrangement.
 function portableSources(song, referenced) {
   let bpm = song.bpm
   const context = sampleContext(song)
   const patterns = new Map(), reasons = new Map()
+  if (!runsPatterns(song)) return { patterns, reasons, bpm }
   for (const p of song.patterns) {
-    if (!referenced.has(p.id)) continue
     if (p.kind !== 'code') {
-      patterns.set(p.id, p)
+      if (referenced.has(p.id)) patterns.set(p.id, p)
       continue
     }
     const tempo = p.source.match(/^\s*setcp([ms])\(\s*((?:0|[1-9]\d*)(?:\.\d+)?)\s*(\/\s*4)?\s*\)\s*(?:;|\n)/)
     if (tempo && song.tempoSource !== 'transport') bpm = +tempo[2] * (tempo[1] === 's' ? 240 : 4) / (tempo[3] ? 4 : 1)
+    if (!referenced.has(p.id)) continue
     const parsed = readPhrase(p.source.slice(tempo?.[0].length ?? 0), song.patches, song, context)
     if (!parsed.ok) reasons.set(p.id, parsed.reason)
     else patterns.set(p.id, { id: p.id, name: p.name, homeTrackId: p.homeTrackId,

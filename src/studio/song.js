@@ -1,4 +1,5 @@
 import { patternCode } from '../visual/code.js'
+import { runtimePin as currentPin } from '../strudel/profile.js'
 import { resolveSong } from './references.js'
 
 export const maxCodeBytes = 4_000_000
@@ -38,7 +39,7 @@ function migrateProject(project, newId) {
   }))
   const { files, ...metadata } = project
   return resolveSong({
-    ...metadata, profile:'phase', version: 2, revision: 0, mode: 'live', tracks, patterns, buses: [],
+    ...metadata, version: 2, revision: 0, mode: 'live', tracks, patterns, buses: [],
     master: { id: 'master' }, clips: [], assets: [], instruments: [], markers: [],
     lanes: [], takes: [], loop: null,
   })
@@ -68,6 +69,12 @@ export function liveFiles(song) {
   })
 }
 
+// An ordinary placement can depend on any earlier helper in the set.
+// Recorded audio and captured performances already contain their own data.
+export function runsPatterns(song) {
+  return song.mode === 'live' || song.clips.some(c => c.patternId && !c.performance)
+}
+
 export function exportProjectV2(song) {
   return { type: 'phase-project', version: 2, project: resolveSong(song) }
 }
@@ -89,7 +96,7 @@ export function scoreInput({ profile, runtimePin, mode, bpm, tempoSource, patter
   })
   const sampled = new Set(instruments.flatMap(p => [p.assetId, ...(p.zones ?? []).map(z => z.assetId)]))
   return {
-    ...(profile === 'strudel' && { profile, runtimePin }), mode, bpm, ...(tempoSource && { tempoSource }),
+    profile: profile ?? 'strudel', runtimePin: runtimePin ?? currentPin, mode, bpm, ...(tempoSource && { tempoSource }),
     patchSlugs: patches.map(p => p.slug),
     patterns: patterns.map(({ id, name, kind, source, phrase, homeTrackId }) => ({
       id, name, kind, homeTrackId, ...(kind === 'code' ? { source } : { phrase }),

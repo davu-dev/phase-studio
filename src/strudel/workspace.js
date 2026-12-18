@@ -129,7 +129,6 @@ export function renderOptions({ rate = 44100, format = 'wav', channels = 2, poly
 // A conservative source review, never an evaluation or a claim that computed
 // code has no additional dependencies.
 export function liveRequirements(song) {
-  if (song.profile !== 'strudel') return []
   const text = song.patterns.map((p) => p.source ?? '').join('\n')
   const notes = []
   if (/\b(?:csoundm?|loadcsound|loadorc)\s*\(/i.test(text))

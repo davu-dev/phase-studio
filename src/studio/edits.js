@@ -1,4 +1,3 @@
-import { runtimePin } from '../strudel/profile.js'
 import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkTempo, checkTrack, validateSong } from './references.js'
 
 const mixFields = ['muted', 'solo', 'volume', 'pan', 'reverbSend', 'delaySend', 'duckFrom', 'duckDepth', 'busFrom']
@@ -158,13 +157,6 @@ function apply(song, { type, targetId, payload }) {
       if (clip) return void (song.clips = song.clips.filter(c => c !== clip))
       if (marker) return void (song.markers = song.markers.filter(m => m !== marker))
       return remove(song, pattern, patch)
-    case 'profile':
-      if (!project) break
-      fields(payload, ['profile'], ['profile'])
-      song.profile = payload.profile
-      if (song.profile === 'strudel') song.runtimePin = runtimePin
-      else delete song.runtimePin
-      return
     case 'mode':
       if (!project) break
       fields(payload, ['mode'])

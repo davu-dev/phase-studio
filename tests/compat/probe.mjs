@@ -34,10 +34,11 @@ export async function runProbe(browser,baseURL) {
     return {events:await trace(code)}
   },code),{upstream:true})
   const actual = await observe(browser,baseURL,page=>page.evaluate(async code=>{
-    const {compilePatterns} = await import('/src/engine-patterns.js')
-    const set = await compilePatterns([{id:'test',name:'test',code}],120)
-    return {events:set.queryPattern('test',0,2).map(e=>[
-      e.start.toFraction(),e.duration.toFraction(),e.value,e.locations,
+    const {compileScore} = await import('/src/studio/score.js')
+    const patterns = [{id:'test',name:'test',kind:'code',source:code}]
+    const {language} = await compileScore({patterns,mode:'live',bpm:120})
+    return {events:language.raw(0,2).map(h=>[
+      h.whole.begin.toFraction(),h.duration.toFraction(),h.value,h.context.locations,
     ])}
   },code))
   // Pattern.queryArc groups by source across cycles. Compare in transport order,
@@ -48,6 +49,7 @@ export async function runProbe(browser,baseURL) {
   }
   const order = (a,b)=>onset(a)-onset(b)
   expected.events.sort(order)
+  actual.events.sort(order)
   return {locked:oracles.get(reference.manifest.probe.id),expected,actual}
 }
 

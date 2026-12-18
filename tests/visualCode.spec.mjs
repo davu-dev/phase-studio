@@ -41,6 +41,7 @@ test('capture uses only played onsets after a failed update and stops at the sel
   await expect(page.getByRole('dialog')).toContainText('sometimes')
   await button(page, 'Cancel').click()
   await page.locator('.run').click()
+  await button(page, 'Run trusted code').click()
   await expect(page.locator('.readiness')).toHaveText('Playing')
   await expect(page.locator('.readout')).toContainText(/00:0[1-9]/)
   await page.locator('.cm-content').click()

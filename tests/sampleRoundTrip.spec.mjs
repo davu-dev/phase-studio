@@ -12,7 +12,7 @@ const tone = async hz => {
   const left = Float32Array.from({length:16000},(_,i)=>.5*Math.sin(2*Math.PI*hz*i/16000))
   return Buffer.from(await encodeStereo({left,right:left,rate:16000,format:'wav'},()=>{}).arrayBuffer())
 }
-const source = "samples('https://sounds.test/strudel.json')\ns('bd:-1').bank('Kit').speed(-1)"
+const source = "samples('https://sounds.test/strudel.json')\ns(\"bd:-1\").bank('Kit').speed(-1)"
 async function play(page, code=source, map={Kit_bd:['one.wav','two.wav']}) {
   const marker = await tone(330)
   await page.route('https://sounds.test/**',async route => {
@@ -31,6 +31,7 @@ async function play(page, code=source, map={Kit_bd:['one.wav','two.wav']}) {
   await page.keyboard.press('Backspace')
   await page.keyboard.insertText(code)
   await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
   await press(page,'Allow origin')
   await expect(page.locator('.readiness')).toHaveText('Playing')
   await page.waitForTimeout(360)
@@ -87,6 +88,7 @@ test('offline restore plays the same variant', async ({page,browser})=>{
     await other.reload()
     await expect(other.locator('.project-selector')).toContainText('Samples')
     await other.locator('.run').click()
+    await other.getByRole('button', { name: 'Run trusted code' }).click()
     await expect(other.locator('.readiness')).toHaveText('Playing')
     await other.locator('.stop').click()
     for (const format of ['WAV','MP3']) {
@@ -158,7 +160,7 @@ test('review a changed host response and keep the saved revision until accepted'
 })
 
 test('Piano Roll preserves bank, pitch root, named n and slice edits on a new note',async ({page})=>{
-  const code = "samples('https://sounds.test/strudel.json')\nnote('a4').s('keys:rim').bank('Stage').begin(.25).end(.75)"
+  const code = "samples('https://sounds.test/strudel.json')\nnote('a4').s(\"keys:rim\").bank('Stage').begin(.25).end(.75)"
   await play(page,code,{Stage_keys:{a3:'one.wav',a4:'two.wav'}})
   await press(page,'Pin played samples')
   await press(page,'Close')
@@ -179,7 +181,7 @@ test('Piano Roll preserves bank, pitch root, named n and slice edits on a new no
     expect(phrase.split(fragment)).toHaveLength(3)
   await press(page,'Cancel')
   await page.locator('.file-tab button').first().click()
-  await expect(page.locator('.cm-content')).toContainText("note('a4').s('keys:rim')")
+  await expect(page.locator('.cm-content')).toContainText("note('a4').s(\"keys:rim\")")
 })
 
 test('pin-only quota failure retains a downloadable original and retries through reload',async ({page})=>{
@@ -294,6 +296,7 @@ test('repair after physical loss stays undoable after reload with a full disk',a
   await page.keyboard.press('ControlOrMeta+Shift+z')
   await page.evaluate(()=>Object.defineProperty(navigator,'storage',{value:{estimate:async()=>({quota:100,usage:70})}}))
   await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
   await expect(page.locator('.readiness')).toHaveText('Playing')
 })
 
@@ -310,7 +313,7 @@ test('an older complete v2 backup opens with a new warning for an unpinned varia
   const project = JSON.parse(new TextDecoder().decode(entries['project.json']))
   const manifest = JSON.parse(new TextDecoder().decode(entries['manifest.json']))
   expect(manifest.incomplete).toBe(false)
-  project.project.patterns[0].source = "samples('https://sounds.test/strudel.json')\nn(1).s('bd:0').bank('Kit').chop(2)"
+  project.project.patterns[0].source = "samples('https://sounds.test/strudel.json')\nn(1).s(\"bd:0\").bank('Kit').chop(2)"
   entries['project.json'] = strToU8(JSON.stringify(project))
   manifest.project = createHash('sha256').update(entries['project.json']).digest('hex')
   entries['manifest.json'] = strToU8(JSON.stringify(manifest))
@@ -381,7 +384,7 @@ test('folder reconnect keeps a visual pattern and checks pinned audio before loa
   await page.locator('[data-initial]').fill('Folder')
   await page.locator('dialog button[type=submit]').click()
   await page.locator('.cm-content').click()
-  await page.keyboard.insertText("s('kit:0')")
+  await page.keyboard.insertText("s(\"kit:0\")")
   const choose = async (name,hz)=>{
     await page.locator('.packs').evaluate((packs,{name,data})=>{
       const input = packs.querySelector('input[webkitdirectory]')

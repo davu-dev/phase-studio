@@ -15,14 +15,10 @@ test('an exported held A4 sweeps three cycles and resumes at the same position a
       Math.round(14000 * Math.sin((1 + Math.floor(i / size)) * i * 2 * Math.PI / size)))
     const file = new File([waveHeader(pcm.length, rate, 1), pcm], 'scan.wav')
     const { folder, handles } = await importWave(file, 'table', size)
-    async function render(controls, start = 0, phase = false) {
+    async function render(controls, start = 0) {
       const host = createSampleHost()
       host.remember(handles)
       const song = createStrudelSet('Scan', [newFile('test.strudel', 'setcpm(60)\nnote("a4").s("wt_scan")' + controls)])
-      if (phase) {
-        song.profile = 'phase'
-        delete song.runtimePin
-      }
       song.samplePacks = { version: 1, defaults: false, sources: [], folders: [folder] }
       const wav = await renderSong(song, {
         sampleHost: host, rate, channels: 2, normalize: false, range: { start, end: 3840 },
@@ -50,7 +46,7 @@ test('an exported held A4 sweeps three cycles and resumes at the same position a
     const partial = await render(sweep, seek)
     const attack = await render('.wt(0).wtenv(1).wtatt(.8).wtsus(1)')
     return {
-      phase: spectrum(await render('.wt(0).wtrate(1).wtdepth(1)', 0, true), .225),
+      freeRate: spectrum(await render('.wt(0).wtrate(1).wtdepth(1)'), .225),
       fixed: spectrum(await render('.wt(.25)'), .2),
       sweep: [.01, .225, .475, .725].map(s => spectrum(held, s)),
       attack: [.375, .875].map(s => spectrum(attack, s)),
@@ -67,7 +63,7 @@ test('an exported held A4 sweeps three cycles and resumes at the same position a
   expect(audio.fixed[0]).toBeGreaterThan(100)
   expect(audio.fixed[1] / audio.fixed[0]).toBeCloseTo(1, 1)
   for (const [i, harmonic] of [0, 1, 2, 1].entries()) dominant(audio.sweep[i], harmonic)
-  dominant(audio.phase, 1)
+  dominant(audio.freeRate, 1)
   dominant(audio.attack[0], 1)
   dominant(audio.attack[1], 2)
   dominant(audio.resumed, 2)

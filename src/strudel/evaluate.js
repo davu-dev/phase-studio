@@ -1,4 +1,4 @@
-import { checkProfile } from './profile.js'
+import { checkProfile, runtimePin } from './profile.js'
 import { checkCodeLimits } from '../studio/song.js'
 
 export function connect(worker, signal, samples, code) {
@@ -126,16 +126,16 @@ const boot = `onmessage=async ({data:{code,port}})=>{
     module.start(port)
   } catch(error) { port.postMessage({error:error.message}) }
 }`
-async function startNode(signal, samples, profile) {
+async function startNode(signal, samples) {
   const threads = 'node:worker_threads'
   const { Worker } = await import(/* @vite-ignore */ threads)
   signal.throwIfAborted()
   const url = new URL('./node-worker.js', import.meta.url)
-  return connect(new Worker(url, { workerData: profile }), signal, samples)
+  return connect(new Worker(url), signal, samples)
 }
 
 export async function startLanguage(signal, samples) {
-  if (!import.meta.env) return startNode(signal, samples, 'strudel')
+  if (!import.meta.env) return startNode(signal, samples)
   const { default: code } = await import('virtual:strudel-language')
   signal.throwIfAborted()
   return connect(
@@ -146,8 +146,8 @@ export async function startLanguage(signal, samples) {
   )
 }
 
-export function createRuntime(profile, pin, ports = {}) {
-  checkProfile(profile, pin)
+export function createRuntime(pin = runtimePin, ports = {}) {
+  checkProfile('strudel', pin)
   let current,
     previous,
     pending,
@@ -168,16 +168,8 @@ export function createRuntime(profile, pin, ports = {}) {
       try {
         checkCodeLimits(patterns.map((f) => f.source))
         signal.throwIfAborted()
-        const session = !import.meta.env
-          ? await startNode(signal, ports.samples, profile)
-          : profile === 'strudel'
-            ? await startLanguage(signal, ports.samples)
-            : connect(
-                new Worker(new URL('../engine-worker.js', import.meta.url), { type: 'module' }),
-                signal,
-                ports.samples,
-              )
-        const song = { profile, runtimePin: pin, patterns, mode: 'live', bpm: run.bpm ?? 120 }
+        const session = await startLanguage(signal, ports.samples)
+        const song = { profile: 'strudel', runtimePin: pin, patterns, mode: 'live', bpm: run.bpm ?? 120 }
         const result = await session.request({ song, run: run.generation ?? ports.samples?.generation })
         signal.throwIfAborted()
         if (current?.validated) previous = current
@@ -195,10 +187,7 @@ export function createRuntime(profile, pin, ports = {}) {
       if (!current) throw Error('No evaluated set.')
       const active = current
       try {
-        const result =
-          profile === 'strudel'
-            ? await active.session.request({ arc })
-            : { events: await active.session.request({ range: { start: arc.start * 3840, end: arc.end * 3840 } }) }
+        const result = await active.session.request({ arc })
         if (current === active) {
           active.validated = true
           previous?.controller.abort()

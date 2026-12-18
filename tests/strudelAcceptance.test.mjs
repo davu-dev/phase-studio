@@ -17,14 +17,13 @@ test('missing physical evidence and a fallback voice keep release certification 
 
 test('review identifies interactive, external, audio and visual requirements without evaluation', () => {
   const song = {
-    profile: 'strudel',
     patterns: [
       { source: 'throw Error(); note("a4").csound("organ"); s("bd").midi(); slider(1); await initHydra()' },
     ],
   }
   const notes = liveRequirements(song).join(' ')
   for (const name of ['Csound', 'MIDI', 'controls', 'Hydra']) assert.ok(notes.includes(name))
-  assert.deepEqual(liveRequirements({ ...song, profile: 'phase' }), [])
+  assert.deepEqual(liveRequirements({ patterns: [{ source: 'note(60)' }] }), [])
 })
 
 import { enterPerformance, collectPerformance } from '../src/strudel/performance.js'

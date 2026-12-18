@@ -1,8 +1,8 @@
-# Phase · Strudel Studio
+# Phase · A DAW for Strudel
 
 [Open Phase on GitHub Pages](https://davu-dev.github.io/phase-studio/)
 
-The hosted studio runs in the browser. Click **Play** to hear a four-bar instrumental arrangement of the drop from Porter Robinson’s “Language”. The five files separate the lead, piano, chords, bass and drums. At 128 BPM, four cycles export one 7.5-second phrase. Edit the melody, then press **⌘ Enter** to update. **⌘ .** stops the music.
+Phase is a browser-based DAW built around Strudel. Every project uses Strudel for patterns, with Phase providing the timeline, mixer, Sound Lab, recording and export. Click **Play** to hear a four-bar instrumental arrangement of the drop from Porter Robinson’s “Language”. The five files separate the lead, piano, chords, bass and drums. At 128 BPM, four cycles export one 7.5-second phrase. Edit the melody, then press **⌘ Enter** to update. **⌘ .** stops the music.
 
 Projects stay in your browser. To move work to another copy of Phase, choose **Export → Project backup** in the original, then **Import** the `.phase.json` or `.phase.zip` in the destination. Phase does not upload projects to GitHub. Use a build with sampler support to open an audio project.
 
@@ -32,15 +32,19 @@ Use **Current file → Review link** to inspect the source and copy a Phase link
 
 **From link** reads a standard Strudel source link locally. Review its code before opening or running it. **Current file → Strudel link** prepares a link for strudel.cc. It only transfers the current source, so check for private text, project-specific sounds and helper files.
 
-In **Settings**, choose Studio, Compact or Performance. Adjust indentation, line numbers, active line highlighting, font size, wrap and minimap. In Strudel, Alt+Enter plays or updates, Alt+. stops and Alt+Q or Alt+W jumps to the previous or next `$` marker. Turn these shortcuts off if you use Alt for typing.
+In **Settings**, choose Studio, Compact or Performance. Adjust indentation, line numbers, active line highlighting, font size, wrap and minimap. Alt+Enter plays or updates, Alt+. stops and Alt+Q or Alt+W jumps to the previous or next `$` marker. Turn these shortcuts off if you use Alt for typing.
 
-### Choose a runtime
+### Write a Strudel project
 
-Existing projects use **Phase**. To start a shared set, open **Import**, select **Open code as a new Strudel set**, then choose code files or a ZIP. Put helper files first. To switch a project in place, choose **Projects → Runtime**. Switching stops playback and keeps the source and arrangement. Review any local sound names that overlap the Strudel registry. In this profile, a plain selector uses a local patch or instrument before a pack. Specify a bank to select a banked sample.
+Every file in a project joins one shared set. Define helpers in an earlier file and use them in later files. For example, put `const riff = note("a3 c4 e4 c4")` in the first file and `lead: riff.s("sine").gain(slider(0.4, 0, 1))` in the second. Each file still has its own mixer channel.
+
+Use **Import** to append code files or a ZIP to your project. Select **Open code as a new Strudel set** to start a separate project. Put helpers first. If a local patch or instrument shares a name with a sample pack, a plain selector uses the local sound. Specify a bank to select a banked sample.
+
+Older Phase projects open with their original source, tracks and arrangement under Strudel. Check for repeated top-level declarations, reused layer names and single-quoted patterns. For example, use `s("hh*2")` for two hi-hats. Expect some differences in sounds, effects and mix levels. **Duplicate** in the file menu and **Make independent** in Arrange give copied declarations a local scope and make named layers distinct. Explicit global registrations still affect the whole set.
 
 **Strudel** uses the [pinned language](https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224), including Mondo, xen, EDO, stepwise and Tidal with `await initTidal()`. Double quotes and backticks enter mini-notation. Single quotes are literal. Files share definitions, labels and transforms in order. Use `$:` for an anonymous layer or `lead:` for a named layer. An underscore at either end mutes a label. A name such as `Slead` solos it. Each update starts with a clean scope.
 
-Opening a set runs no code. **Play** and audio export run JavaScript in all files, including muted and unplaced files. The Strudel worker has a separate browser origin and can still use the network. Run only trusted code. Dynamic module imports support the bundled Strudel language libraries. Strudel uses an adaptation of SuperDough for stock synths, drums, sample processing and effects. Sound Lab patches keep their Phase signal path. Use **Project backup** to keep the source and runtime pin.
+Opening a set runs no code. **Play** and audio export evaluate the whole set when playing patterns, including muted and unplaced files. Audio-only arrangements and captured events can play without running the original scripts. The Strudel worker has a separate browser origin and can still use the network. Run only trusted code. Dynamic module imports support the bundled Strudel language libraries. Strudel uses an adaptation of SuperDough for stock synths, drums, sample processing and effects. Sound Lab patches keep their Phase signal path. Use **Project backup** to keep the source and runtime pin.
 
 ### Mix files
 
@@ -48,7 +52,7 @@ In **Mixer → FX**, send several tracks to one reverb or tempo delay. The delay
 
 For Strudel code buses, route a sound into `.bus(1)`. In another track use `s("bus:1")`, open its FX settings and select the sending track under **Receive buses from**. Each receiver can use one source track. Circular routes are unavailable. Code-level orbits and `.duckorbit()` remain local to a track. Captured events do not automate FX controls or reproduce cross-track code buses.
 
-In **Strudel Live**, try this two-cycle phrase.
+In **Live**, try this two-cycle phrase.
 
 ```js
 setcpm(30)
@@ -61,7 +65,7 @@ The first cycle takes two seconds and the second takes one. The held note keeps 
 
 Enable **Sync tabs** in the status bar before playing in each tab on the same site. Synced tabs use a shared tempo and phase, ignore event-level tempo changes and process onsets only. The browser must support SharedWorker. Stop all synced tabs to reset phase. A stopped clock or lost connection requires restarting playback.
 
-In **Phase Live**, each nonempty file runs as an independent part. All parts play together. Closing a tab leaves its part in the mix. **Mixer** controls level, mute and solo in playback and exports. The top volume control affects monitoring only. Muting a file still evaluates its code, so comment out unfinished expressions.
+In **Live**, all active layers play together. Closing a tab leaves its part in the mix. **Mixer** controls level, mute and solo in playback and exports. The top volume control affects monitoring only. Muting a file still evaluates its code, so comment out unfinished expressions.
 
 Here is a two-layer idea for a new project.
 
@@ -94,7 +98,7 @@ On Windows and Linux use Ctrl in place of ⌘.
 
 ## Arrange a song locally
 
-Choose **Arrange** to open the timeline. Switching between Live and Arrange stops playback and keeps both layouts. **Arrange current parts** gives every nonempty file a four-bar clip on its home track. To place one pattern instead, click the ruler and use **+** on any track. Only placed patterns run in Arrange. Overlaps sound together through their destination channels.
+Choose **Arrange** to open the timeline. Switching between Live and Arrange stops playback and keeps both layouts. **Arrange current parts** gives every nonempty file a four-bar clip on its home track. To place one pattern instead, click the ruler and use **+** on any track. Only placed patterns sound in Arrange. Their code can use definitions from unplaced files. Overlaps sound together through their destination channels.
 
 - Click a bar number to locate its start or click between numbers for a snapped position. Drag on the ruler to select a range. Use **Range** for numeric editing. **Loop** repeats the selection or the whole arrangement. Drag the blue selection or gold loop handles independently. Add a **Section** at the playhead and click its flag to jump there, rename it or edit its position.
 - Drag a clip to move it, or drag its right edge to resize. Extending a clip plays more cycles. Choose quarter, eighth, sixteenth or free snap. On touch screens, select the clip and use the fields below the grid. Bars and beats start at 1. Length uses beats, offset uses ticks, and one beat is 960 ticks.
@@ -106,13 +110,11 @@ For a 16-bar variation, arrange the starter, select the lead and press R three t
 
 ## Capture a Live performance
 
-Choose **Capture** in Live to start playback and capture together, or press it during playback to start at the current position. If an update is already scheduled, capture starts when the new version sounds. This records changes without using a microphone. Use **Update** to apply pattern or synth knob edits. Only revisions that reach the audio clock enter the take. Mixer changes apply immediately. Keep the same tracks and sound list during a take. Phase also requires a fixed tempo of 30–320 BPM. Finish capture before changing WAV instruments, pad settings, pins or sample maps.
+Choose **Capture** in Live to start playback and capture together, or press it during playback to start at the current position. If an update is already scheduled, capture starts when the new version sounds. This records changes without using a microphone. Use **Update** to apply pattern or synth knob edits. Only revisions that reach the audio clock enter the take. Mixer changes apply immediately. Keep the same tracks and sound list during a take. Finish capture before changing WAV instruments, pad settings, pins or sample maps.
 
-**Finish** or **Stop** opens a review. Closing it leaves **Review take** available until reload. Create or discard the take before changing projects. In **Strudel**, choose **Create captured phrase** for a separate arrangement. It preserves resolved notes, random outcomes, tempo and control history, revision boundaries and mixer changes in seconds. The clip boundary rounds up to a whole Arrange tick. The copied original files stay editable. Captured clips play from stored data even after reopening. For a fixed, single-version set, **Link original patterns** instead runs the source on the Arrange clock, so generated values may change. Use a project backup to keep the timing data. Pin external samples before capture. Replay uses initial patches and excludes callbacks, external device audio and later synth knob edits. Capture supports up to 65,536 played events within the normal project limits.
+**Finish** or **Stop** opens a review. Closing it leaves **Review take** available until reload. Create or discard the take before changing projects. Choose **Create captured phrase** for a separate arrangement. It preserves resolved notes, random outcomes, tempo and control history, revision boundaries and mixer changes in seconds. The clip boundary rounds up to a whole Arrange tick. The copied original files stay editable. Captured clips play from stored data even after reopening. For a fixed, single-version set, **Link original patterns** instead runs the source on the Arrange clock, so generated values may change. Use a project backup to keep the timing data. Pin external samples before capture. Replay uses initial patches and excludes callbacks, external device audio and later synth knob edits. Capture supports up to 65,536 played events within the normal project limits.
 
-In **Phase**, **Create take project** opens a separate arrangement with copies of the played sources. Undo once to clear its placements and gestures. The take uses the tempo heard during capture. Its BPM field controls playback and export without rewriting copied code. The original project keeps its edits and existing arrangement. Pattern updates keep their scheduled ticks. Mutes, solos and silent levels snap to the Live sixteenth-note grid, even when you start capture between beats. Revised patterns use muted home channels and play through their original destinations. Offsets keep the Live phase. The take stores fader and applied numeric Sound Lab knob changes as points. Playback currently uses static track levels and initial patch settings.
-
-Procedural source can vary on replay. In the review, **Convert played events** makes code from the audible onsets across all accepted versions of the take. The ordinary export dialog offers the most recent playback generation, one pass at a time. These explicit conversions keep the latest 8,192 onsets, round timing to ticks and skip unsupported pitches or selectors. They carry musical events, without effects or waveforms.
+For editable code from the latest playback, choose **Export → Export composition code → Convert played events**. This uses the last 8,192 audible onsets, one pass at a time. It rounds timing to ticks and skips unsupported pitches or selectors. Effects and waveforms stay in the project.
 
 ## Export composition code
 
@@ -220,14 +222,14 @@ Code and patch imports are limited to 4,000,000 bytes per batch. ZIP archives al
 | Export composition code | Verified Strudel for one traversal, or an explicit conversion of played events. |
 | Current file / All code | A single code file or a ZIP of source files. Visual patterns export their generated Strudel and count toward the code import limits. Import accepts .strudel, .js, .mjs, .txt and code ZIPs. Code alone does not carry custom sounds. |
 | Current sound | One .patch.json synthesizer preset. |
-| Export audio | The default is a stereo 44.1 kHz WAV normalized to −1 dBFS. Choose mono or stereo WAV at 44.1, 48 or 96 kHz, or stereo MP3 at 44.1 or 48 kHz. Strudel adds a starting cycle, a voice limit and 4, 6 or 8 channels for WAV. Disable normalization for matching levels across renders. |
+| Export audio | The default is a stereo 44.1 kHz WAV normalized to −1 dBFS. Choose mono or stereo WAV at 44.1, 48 or 96 kHz, or stereo MP3 at 44.1 or 48 kHz. Choose a starting cycle in Live, set the voice limit or use 4, 6 or 8 channels for WAV. Disable normalization for matching levels across renders. |
 | Record live mix | While playing, save up to three minutes of stereo WAV before monitor volume. Stop or **Save live WAV** finishes the file. Includes Csound, effects and live changes. External device returns need separate audio recording. |
 
-A cycle is four beats. At 120 BPM, eight cycles make 16 seconds. In Live choose the number of cycles. In Arrange export the full song through the last clip or the selected range once, even while looping. Renders end at that boundary, so include extra time in your pattern for tails. The limit is ten minutes per render, subject to device memory. Outside take projects, the last code-level `setcpm` or `setcps` overrides the transport tempo. Phase uses one tempo per project. The tempo input also updates simple `setcpm(120 / 4)` declarations.
+A cycle is four beats. At 120 BPM, eight cycles make 16 seconds. In Live choose the number of cycles. In Arrange export the full song through the last clip or the selected range once, even while looping. Renders end at that boundary, so include extra time in your pattern for tails. The limit is ten minutes per render, subject to device memory. Outside take projects, the last code-level `setcpm` or `setcps` overrides the transport tempo. Live follows tempo changes in the pattern. Arrange uses one tempo for the timeline. The tempo input also updates simple `setcpm(120 / 4)` declarations.
 
 ## Compatibility
 
-Phase uses Strudel's core, mini-notation, tonal and transpiler packages with a local Web Audio engine. The local synth, modeled percussion, built-in voices and Phase patches work without external samples. Some sounds and effects differ from the online REPL. Sample formats available to external packs depend on the browser decoder. Plug-in hosting and Vital preset files are outside this build. An unavailable sample bank gives an error. Unknown Phase instruments can use a fallback voice with a warning.
+Playback and export use the same bundled Strudel language and SuperDough adaptation. The local synth, modeled percussion, built-in voices and Phase patches work without external samples. Some sounds and effects differ from the online REPL. Sample formats available to external packs depend on the browser decoder. Plug-in hosting and Vital preset files are outside this build. Load the matching sample pack or choose another sound if a bank or instrument is unavailable.
 
 Only play or render code you trust. Strudel programs execute JavaScript inside a worker. The sample permission dialog controls the pack loader. JavaScript in a pattern can make its own network requests when you run it.
 
@@ -240,7 +242,7 @@ Choose **Samples → Packs → More sound sources** to load the following instru
 | SF2 bank | Choose an uncompressed PCM bank up to 128 MiB and select a melodic preset. Play overlapping key and velocity layers with per-zone tuning, pan, attenuation and sustain loops. Try `note("c4 c4").s("gm_piano").velocity("0.3 0.9")` with your imported selector. Default velocity is MIDI 90. A preset can contain up to 2,048 zones and 64 MiB of PCM, with up to 64 simultaneous layers per note. Stereo uses explicit left and right zones. SF3, percussion banks, separate release tails for mode 3 and full SF2 modulation remain unsupported. |
 | General MIDI | Select a program and approve the preset host to download one WebAudioFont preset. **Import WebAudioFont** also reads a local JS or JSON preset up to 16 MiB as sample data. Check the source license before sharing. Each selector can appear once. |
 | WAV wavetable | Choose samples per cycle or one cycle per file. Import up to 256 cycles, downmixed to mono. Use `.wt(0.5)` to blend adjacent cycles or `note("a3").s("wt_coast").wt(0).wtsync(1).wtdepth(1)` to scan the table over one cycle. For a position envelope try `.wt(0).wtenv(1).wtattack(0.8).wtsustain(1)`. Scanning needs AudioWorklet. Reconnect older WAVs and play the sweep before pinning so all cycles are available offline. |
-| WAV impulse response | In Strudel, try `s("bd sd").room(0.6).ir("ir_hall")`. Use the selector shown on import. `.irbegin()` sets the start fraction. Negative `.irspeed()` reverses playback. Use up to 12 seconds of mono or stereo audio after speed changes, 16 impulse settings per orbit and 64 per performance. |
+| WAV impulse response | Try `s("bd sd").room(0.6).ir("ir_hall")`. Use the selector shown on import. `.irbegin()` sets the start fraction. Negative `.irspeed()` reverses playback. Use up to 12 seconds of mono or stereo audio after speed changes, 16 impulse settings per orbit and 64 per performance. |
 
 Keep the original code or export audio for velocity-dependent SF2 layers and modulated tables. Visual conversion reports unsupported controls that would change the sound.
 

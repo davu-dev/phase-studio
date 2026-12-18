@@ -49,8 +49,8 @@ test('split and seek preserve a recorded impulse', async ({ page, browser }) => 
   await field(page, 'Start beat', 3)
   const uncutRender = await bounce(page)
   expect(uncutRender.frames).toBe(44100)
-  // Phase’s existing master compressor adds 264 frames at 44.1 kHz.
-  expect(Math.abs(uncutRender.impulseFrame - 264 - 11025)).toBeLessThanOrEqual(1)
+  // The Strudel output bus has no compressor lookahead.
+  expect(Math.abs(uncutRender.impulseFrame - 11025)).toBeLessThanOrEqual(1)
   await page.locator('.clip').click()
   await button(page, 'Zoom in').click()
   await button(page, 'Zoom in').click()
@@ -197,7 +197,7 @@ test('actual PCM preserves the empty bar, loop, gain ramps and independent track
       const song = { mode: 'arrange', bpm: 120, patterns: [], tracks, clips, assets: [asset] }
       const blob = await renderSong(song, { readAsset: () => { reads++; return bytes } })
       const { channelData: [mix] } = decodeWav(await blob.arrayBuffer())
-      const at = seconds => mix[Math.round(seconds * rate) + 264]
+      const at = seconds => mix[Math.round(seconds * rate)]
       return { reads, levels: [.25, 1.5, 2.35, 2.625, 2.75, 2.875, 3.1].map(t => +(at(t) / .89125).toFixed(2)) }
     }
     const clips = [{ ...first, region: outgoing }, { ...second, region: incoming }, overlay]

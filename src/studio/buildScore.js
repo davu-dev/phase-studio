@@ -2,7 +2,9 @@ import { playedEvents } from '../arrange/played.js'
 import { addWindowEvent } from '../query-program.js'
 import { regionAt } from '../sampler/regions.js'
 import { sampleKey } from '../strudel/sampleRegistry.js'
+import { compileSet } from '../strudel/modules.js'
 import { eventGain, soundKey } from '../synthVoices.js'
+import { runsPatterns } from './song.js'
 import { secondsAt, ticksAt, ticksPerCycle } from './time.js'
 
 function audioEvent(clip, asset, tick, bpm) {
@@ -16,10 +18,9 @@ function audioEvent(clip, asset, tick, bpm) {
   }
 }
 
-export async function buildScore(song, logTarget, samples, compileSources) {
+export async function buildScore(song, logTarget, samples) {
   const live = song.mode === 'live'
-  const placed = live ? null : new Set(song.clips.filter(c=>c.patternId && !c.performance).map(c => c.patternId))
-  const patterns = song.patterns.filter(p => live || (song.profile === 'strudel' && placed.size) || placed.has(p.id))
+  const patterns = runsPatterns(song) ? song.patterns : []
   const assets = new Map(song.assets?.map(a => [a.id, a]))
   const samplers = new Map()
   const slugs = [...(song.patchSlugs ?? song.patches?.map(p => p.slug) ?? [])]
@@ -31,7 +32,7 @@ export async function buildScore(song, logTarget, samples, compileSources) {
         adsr:p.adsr, sampleRate:assets.get(sound.assetId).sampleRate })
     }
   }
-  const program = await compileSources(patterns, song.bpm, logTarget, slugs, live, song.tempoSource, samplers, samples, song)
+  const program = await compileSet(patterns, song, logTarget, slugs, samplers, samples)
   const bpm = program?.bpm ?? song.bpm
   const placements = live
     ? patterns.map(p => ({ patternId: p.id, trackId: p.homeTrackId, start: 0, length: Infinity, offset: 0 }))

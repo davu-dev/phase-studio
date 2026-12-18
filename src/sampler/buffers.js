@@ -91,7 +91,7 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
         signal.throwIfAborted()
         continue
       }
-      if (song.profile === 'strudel' && (value.ir != null || value.FX)) {
+      if (value.ir != null || value.FX) {
         try { await impulses.preload(value) }
         catch (error) { throw Object.assign(error, {fileId:event.fileId}) }
       }
@@ -99,13 +99,12 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
       if (sound == null || Number(value.speed) === 0) continue
       const [selector, suffix] = String(sound).split(':')
       try {
-        // The Strudel runtime picker maps plain selectors to project
-        // patches and instruments. An explicit bank still names a pack.
+        // Project patches and instruments override plain selectors.
+        // An explicit bank still names a pack.
         if (samples && (value.bank || (samples.registry.size && !locals.has(soundKey(selector))))) {
           const hit = await samples.resolveSample(selector, value.bank, value.n ?? suffix, value)
           if (hit) {
-            // Phase and Strudel share this path for both playback and
-            // rendering. Fixed positions need no extra processor.
+            // Fixed wavetable positions need no extra processor.
             if (hit.scan) {
               await prepareWavetable(ctx)
               signal.throwIfAborted()
@@ -115,7 +114,7 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
             // rate and frame coordinates even when the pack uses host decode.
             if (!assets.has(hit.assetId)) buffers.set(hit.assetId, samples.buffers.get(hit.assetId))
           } else if (value.bank ? !modeledKit(value.bank, soundKey(selector)) :
-            !(song.profile === 'strudel' && voices.has(soundKey(selector))) &&
+            !voices.has(soundKey(selector)) &&
               !supportsSound(selector, song.patches, song.instruments)) {
             throw Error('Sample is missing. Check the bank, name and pack in Samples → Packs.')
           }

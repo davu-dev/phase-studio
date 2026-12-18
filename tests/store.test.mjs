@@ -161,15 +161,19 @@ test('corrupt project data cannot be overwritten by a tab with a matching revisi
   assert.deepEqual(await store.load(song.id), divergent)
 })
 
-test('tab and sound selection can differ from the latest checkpoint across reload and save', async () => {
+test('tabs, cursors and sound selection survive reload without changing checkpoint source', async () => {
   const store = createStore(memoryStore())
   const { studio } = await store.start(legacy)
   const song = studio.projects[0], id = song.id
   const active = song.patterns[1].id
   const selection = { active, open: [active], sound: song.patches[1].id }
-  await store.write([{ id, previousRevision: 0, selection }])
+  const cursor = { version: 1, anchor: 1, head: 2 }
+  const pattern = { ...song.patterns[1], cursor }
+  await store.write([{ id, previousRevision: 0, selection: {
+    ...selection, patterns: [{ ...pattern, source: 'draft' }],
+  } }])
   const reopened = (await store.start()).studio.projects[0]
-  assert.deepEqual(reopened, { ...song, ...selection })
+  assert.deepEqual(reopened, { ...song, ...selection, patterns: song.patterns.map(p => p.id === active ? pattern : p) })
   await store.save({ ...reopened, revision: 1 }, 0)
   assert.equal((await store.load(id)).revision, 1)
 })

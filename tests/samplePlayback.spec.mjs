@@ -155,7 +155,7 @@ test('cut zero and stackCut fade prior voices in ten milliseconds and preserve s
   ;[100,150,100,300,300,200].forEach((level,i)=>expect(Math.abs(result[i]-level)).toBeLessThan(2))
 })
 
-test('a late handoff recovers the reversed source at its musical offset after a short step', async ({page})=>{
+test('a late Arrange handoff recovers the reversed source at its musical offset after a short step', async ({page})=>{
   const result = await page.evaluate(async ({original,candidate})=>{
     const {playSong,getTick,getActiveEvents,getAnalyser,stop} = window.engine
     const {createSampleHost} = await import('/src/platform/sampleSources.js')
@@ -163,6 +163,10 @@ test('a late handoff recovers the reversed source at its musical offset after a 
       await new Promise(resolve=>setTimeout(resolve,300))
       return fetch(...args)
     }})
+    for (const set of [original,candidate]) {
+      set.mode = 'arrange'
+      set.clips = [{id:'clip',patternId:'p',trackId:'bus',start:0,offset:0,length:7680}]
+    }
     try {
       await playSong(original,{sampleHost})
       await playSong(candidate,{sampleHost})
@@ -177,6 +181,27 @@ test('a late handoff recovers the reversed source at its musical offset after a 
   expect(result.tick).toBeGreaterThan(480)
   expect(result.elapsed).toBeCloseTo(result.tick/1920,2)
   expect(frequency(result.values,result.rate,0,result.values.length/result.rate)).toBe(165)
+})
+
+test('a new Live sample pack loads before handoff and starts on its next onset', async ({page})=>{
+  const result = await page.evaluate(async ({original,candidate})=>{
+    const {playSong,getTick,getActiveEvents,stop} = window.engine
+    const {createSampleHost} = await import('/src/platform/sampleSources.js')
+    const sampleHost = createSampleHost({ask:()=>true,fetch:async (...args)=>{
+      await new Promise(resolve=>setTimeout(resolve,300))
+      return fetch(...args)
+    }})
+    try {
+      await playSong(original,{sampleHost})
+      await playSong(candidate,{sampleHost})
+      while (getTick()<2400) await new Promise(resolve=>setTimeout(resolve,12))
+      const before = getActiveEvents().some(e=>e.sample)
+      while (getTick()<4000) await new Promise(resolve=>setTimeout(resolve,12))
+      const event = getActiveEvents().find(e=>e.sample)
+      return {before,tick:event?.tick,assetId:event?.sample.assetId}
+    } finally {stop()}
+  },{original:song('s("hh")'),candidate:song(setup+'s("bd ~ ~ ~ ~ ~ ~ ~").speed(-.5)')})
+  expect(result).toEqual({before:false,tick:3840,assetId:lock.markerSha256})
 })
 
 test('local WAV transforms operate on edited frames and retain pad tuning', async ({page})=>{
@@ -301,7 +326,7 @@ test('seek 6.25 ms after a short retrigger preserves the last 3.75 ms of the cho
     const duration = async () => {
       const wav = await window.engine.renderSong(song,{sampleHost:window.sampleHost,range})
       const {channelData:[pcm],sampleRate} = decodeWav(new Uint8Array(await wav.arrayBuffer()))
-      // Ignore the mix compressor's lookahead and sub-0.02% filter tail.
+      // Ignore the sub-0.02% filter tail.
       const audible = x => Math.abs(x) > .0002
       return (pcm.findLastIndex(audible) - pcm.findIndex(audible) + 1) / sampleRate
     }
@@ -315,18 +340,15 @@ test('seek 6.25 ms after a short retrigger preserves the last 3.75 ms of the cho
   for (const duration of durations) expect(duration).toBeCloseTo(.00375,4)
 })
 
-test('Strudel local override wins on playback and bounce, Phase keeps pack priority', async ({page})=>{
+test('a matching Sound Lab patch overrides the pack on playback and bounce', async ({page})=>{
   const input=song("samples({gm_trumpet:{a4:'https://markers.test/one.wav'}})\nnote(69).s('gm_trumpet')")
   const result=await page.evaluate(async input=>{
-    const {runtimePin}=await import('/src/strudel/profile.js')
     const {newPatch}=await import('/src/synth.js')
     const {playSong,stop,renderSong,getActiveEvents}=window.engine
     const patch={...newPatch('My horn'),slug:'gm_trumpet',id:'custom'}
-    const phase={...input,patches:[patch]}
-    const strudel={...phase,profile:'strudel',runtimePin}
     const opts={sampleHost:window.sampleHost}
     const traces=[]
-    for (const set of [phase,strudel]) {
+    for (const set of [input,{...input,patches:[patch]}]) {
       let packed
       try {
         await playSong(set,opts)

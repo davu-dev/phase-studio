@@ -13,6 +13,7 @@ test('Stop wins during an update and invalid edits keep the last good generation
   await run.click()
   await expect(status).toHaveText('Playing')
   await edit('s("bd"')
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
   await expect(status).toHaveText('Playing · Edits pending')
   await expect(page.locator('.bottom')).toContainText('main.strudel:')
   await edit('setcpm(30 + 1)\nstack(note("[c3,e3,g3]").slow(2),s("bd*4"))')
@@ -131,7 +132,8 @@ test('the mobile clock and export estimates fit at 375px and reject oversized re
   await expect(page.locator('dialog')).toContainText('7.50 s · 0.18 MB')
   await page.getByLabel('Cycles').fill('321')
   await page.getByRole('button', { name: 'Export MP3', exact: true }).click()
-  await expect(page.locator('.failure')).toContainText('10 minutes')
+  // Strudel queries the whole tempo map before it knows the actual duration.
+  await expect(page.locator('.failure')).toContainText('10 minutes', { timeout: 15_000 })
 })
 
 // Import the same Vite module instance as the UI, including any cache key.
@@ -141,7 +143,7 @@ async function openStudio(page) {
   return (await engine).url()
 }
 
-test('a delayed first query hands off on a future sixteenth without replaying stale ticks', async ({ page }) => {
+test('an update that misses the Live scheduling window keeps the previous clock running', async ({ page }) => {
   const url = await openStudio(page)
   await page.locator('.run').click()
   await expect(page.locator('.readiness')).toHaveText('Playing')
@@ -153,29 +155,38 @@ test('a delayed first query hands off on a future sixteenth without replaying st
     const source = `note("c4").withValue(v => {
       if (!globalThis.delayed) {
         globalThis.delayed = true
-        const end = performance.now() + 350
+        const end = performance.now() + 700
         while (performance.now() < end) {}
       }
       return v
     })`
-    await engine.playSong({
-      mode: 'live', bpm: 128, tracks: [{ id: 'bus', volume: 1 }],
-      patterns: [{ id: 'p', homeTrackId: 'bus', kind: 'code', name: 'lead', source }],
-    })
+    let failure
+    try {
+      await engine.playSong({
+        mode: 'live', bpm: 128, tracks: [{ id: 'bus', volume: 1 }],
+        patterns: [{ id: 'p', homeTrackId: 'bus', kind: 'code', name: 'lead', source }],
+      })
+    } catch (error) { failure = error.message }
     const tick = engine.getTick()
     const elapsed = context.currentTime - start
+    const playing = engine.isPlaying()
     engine.stop()
-    return { tick, before, elapsed }
+    return { tick, before, elapsed, failure, playing }
   }, url)
-  expect(result.elapsed).toBeGreaterThan(.25)
-  expect(result.tick).toBeGreaterThanOrEqual(result.before + Math.floor(result.elapsed * 2048) - 10)
-  expect(result.tick % 240).toBe(0)
+  expect(result.failure).toMatch(/previous performance is still playing/i)
+  expect(result.playing).toBe(true)
+  expect(result.elapsed).toBeGreaterThan(.6)
+  expect(result.tick).toBeGreaterThan(result.before + 960)
 })
 
 test('failed keyboard Update after interrupting a seek cannot leave Playing without audio', async ({ page }) => {
   const url = await openStudio(page)
   const status = page.locator('.readiness')
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('s("bd*4")')
   await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
   await expect(status).toHaveText('Playing')
   await page.locator('.cm-content').click()
   await page.keyboard.press('ControlOrMeta+a')

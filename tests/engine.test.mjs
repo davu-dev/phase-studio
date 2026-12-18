@@ -1,16 +1,16 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { compilePatterns } from '../src/engine-patterns.js'
+import { liveTrace } from './helpers/trace.mjs'
 import { encodeStereo } from '../src/engine-encoding.js'
 
 const file = (id, code) => ({ id, name: id + '.strudel', code })
 
-test('Strudel files share a tempo and keep distinct local declarations and labels', async () => {
+test('Strudel files share tempo and definitions while keeping their own source locations', async () => {
   const files = [
-    file('drums', 'setcpm(120 / 4)\nconst layer = s("bd*4")\n$: layer\n$: s("~ sd ~ sd")'),
-    file('lead', 'const layer = n("0 2 4 6").scale("F3:minor")\n$: layer.s("glass_pluck").clip(.5)'),
+    file('drums', 'setcpm(120 / 4)\nconst steps = 4\nconst layer = s("bd*4")\n$: layer\n$: s("~ sd ~ sd")'),
+    file('lead', 'const keys = n("0 2 4 6").scale("F3:minor")\n$: keys.s("glass_pluck").clip(2 / steps)'),
   ]
-  const { bpm, query } = await compilePatterns(files, 90)
+  const { bpm, query } = await liveTrace(files, 90)
   assert.equal(bpm, 120)
   const cycle = query(0, 1)
   assert.deepEqual(cycle, [...query(0, 0.375), ...query(0.375, 1)])
@@ -35,7 +35,7 @@ test('Strudel files share a tempo and keep distinct local declarations and label
 test('setcps, mini notation, stacking, effects, rests, and multi-cycle changes', async () => {
   const code = `setcps(1)
     stack(s("bd ~ [sd bd] hh*2").bank("tr909"), note("<c3 g3>").s("saw").lpf(900).delay(.2))`
-  const { bpm, query } = await compilePatterns([file('main', code)], 80)
+  const { bpm, query } = await liveTrace([file('main', code)], 80)
   assert.equal(bpm, 240)
   assert.equal(query(0, 1).length, 6)
   const lead = query(1, 2).find((e) => e.value.note)
@@ -45,7 +45,7 @@ test('setcps, mini notation, stacking, effects, rests, and multi-cycle changes',
 })
 
 test('live handoff resumes held notes without duplicating ordinary windows or percussion', async () => {
-  const { query } = await compilePatterns([file('main', 'stack(note("c3").slow(2), s("bd"))')], 120)
+  const { query } = await liveTrace([file('main', 'stack(note("c3").slow(2), s("bd"))')], 120)
   assert.deepEqual(query(0.5, 1), [])
   const replacement = query(0.5, 1, true)
   assert.equal(replacement.length, 1)
@@ -59,7 +59,7 @@ test('invalid scales reported via Strudel logs also identify the failing file', 
   t.after(() => {
     delete globalThis.document
   })
-  const { query } = await compilePatterns([file('scale', 'n("0").scale("BadScale")')], 120, logs)
+  const { query } = await liveTrace([file('scale', 'n("0").scale("BadScale")')], 120, logs)
   assert.throws(
     () => query(0, 1),
     (error) => error.fileId === 'scale' && /BadScale/.test(error.message),
@@ -69,11 +69,11 @@ test('invalid scales reported via Strudel logs also identify the failing file', 
 test('syntax errors retain source file and line, and invalid tempo is rejected', async (t) => {
   t.mock.method(console, 'error', () => {})
   await assert.rejects(
-    compilePatterns([file('lead', 'note("a3")'), file('beat', '// drums\ns("bd"')], 120),
+    liveTrace([file('lead', 'note("a3")'), file('beat', '// drums\ns("bd"')], 120),
     (error) => error.fileId === 'beat' && error.line === 2 && /beat.strudel/.test(error.message),
   )
-  await assert.rejects(compilePatterns([file('tempo', 'setcpm(0)\ns("bd")')], 120), /positive/)
-  await assert.rejects(compilePatterns([file('main', '   ')], 120), /Add a Strudel pattern/)
+  await assert.rejects(liveTrace([file('tempo', 'setcpm(0)\ns("bd")')], 120), /positive/)
+  await assert.rejects(liveTrace([file('main', '   ')], 120), /Add a Strudel pattern/)
 })
 
 test('WAV encoder writes a stereo 16-bit PCM RIFF header and scales both channels together', async () => {

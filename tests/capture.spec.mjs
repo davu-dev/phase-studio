@@ -24,10 +24,12 @@ async function download(page, target) {
 test('portable export and explicit played conversion keep procedural originals', async ({ page }) => {
   await enter(page, 'note("c4 d4").sometimes(x => x.rev())')
   await composition(page)
-  await expect(page.getByRole('dialog')).toContainText('sometimes')
+  // The first composition check can include a cold Strudel worker build.
+  await expect(page.getByRole('dialog')).toContainText('sometimes', { timeout: 15_000 })
   await expect(button(page, 'Download composition')).toBeDisabled()
   await button(page, 'Close').last().click()
   await page.locator('.run').click()
+  await button(page, 'Run trusted code').click()
   await expect(page.locator('.readout')).toContainText(/00:0[1-9]/)
   await page.locator('.stop').click()
   await composition(page)
@@ -41,6 +43,7 @@ test('portable export and explicit played conversion keep procedural originals',
 test('capture performance in Live, apply and undo once', async ({ page }) => {
   await enter(page, 'note("c4 d4").s("keys")')
   await button(page, 'Capture performance').click({ timeout: 2500 })
+  await button(page, 'Run trusted code').click()
   await expect(page.locator('.readout')).toContainText(/00:0[1-9]/)
   await page.locator('.project-selector').click()
   await page.locator('.popover button').first().click()
@@ -48,7 +51,7 @@ test('capture performance in Live, apply and undo once', async ({ page }) => {
   await button(page, 'Finish capture').click()
   await page.keyboard.press('Escape')
   await button(page, 'Review take').click({ timeout: 2500 })
-  await button(page, 'Create take project').click()
+  await button(page, 'Link original patterns').click()
   await expect(page.locator('.clip')).toHaveCount(1)
   await page.keyboard.press('Control+z')
   await expect(page.locator('.clip')).toHaveCount(0)
@@ -60,9 +63,10 @@ async function backup(page) {
   return JSON.parse(json)
 }
 
-test('only accepted revisions, mutes, faders and applied knobs survive take save and reopen', async ({ page }) => {
+test('only accepted revisions, mutes, faders and initial patches survive capture and reopen', async ({ page }) => {
   await enter(page, 'note("c4*4").s("velvet_keys")')
   await button(page, 'Capture performance').click()
+  await button(page, 'Run trusted code').click()
   await expect(page.locator('.readout')).toContainText(/00:0[1-9]/)
   await page.getByText('Mixer', { exact: true }).click()
   await page.getByLabel('main.strudel level').press('ArrowLeft')
@@ -74,10 +78,14 @@ test('only accepted revisions, mutes, faders and applied knobs survive take save
   await page.keyboard.insertText('note("g4*4").s("velvet_keys")')
   await page.getByTitle('Sound Lab', { exact: true }).click()
   const cutoff = page.getByRole('slider', { name: 'Cutoff', exact: true })
+  const initial = +(await cutoff.getAttribute('aria-valuenow'))
   await cutoff.press('ArrowRight')
-  const applied = +(await cutoff.getAttribute('aria-valuenow'))
   await page.locator('.run').click()
   await expect(page.locator('.readiness')).toHaveText('Playing')
+  await expect.poll(() => page.evaluate(async () => {
+    const { getActiveEvents } = await import('/src/engine.js')
+    return getActiveEvents().some(e => e.value.note === 'g4')
+  })).toBe(true)
   await cutoff.press('ArrowRight')
   await page.getByTitle('Code Editor', { exact: true }).click()
   await page.locator('.cm-content').click()
@@ -86,22 +94,19 @@ test('only accepted revisions, mutes, faders and applied knobs survive take save
   await page.locator('.run').click()
   await expect(page.locator('.bottom')).toContainText('main.strudel:')
   await button(page, 'Stop (⌘ .)').click()
-  await button(page, 'Convert played events').click()
-  const code = await download(page, button(page, 'Download composition'))
-  expect(code).toContain('note: 60')
-  expect(code).toContain('note: 67')
-  await button(page, 'Close').last().click()
-  await button(page, 'Create take project').click()
-  await expect(page.locator('.clip')).toHaveCount(3)
+  await expect(button(page, 'Link original patterns')).toHaveCount(0)
+  await button(page, 'Create captured phrase').click()
+  await expect(page.locator('.clip')).toHaveCount(1)
   await expect(page.getByText('Saved in this browser')).toBeVisible()
   await page.reload()
-  await expect(page.locator('.clip')).toHaveCount(3)
+  await expect(page.locator('.clip')).toHaveCount(1)
   const { project } = await backup(page)
-  expect(project.patterns.map(p => p.source)).toEqual(['note("c4*4").s("velvet_keys")', 'note("g4*4").s("velvet_keys")'])
-  expect(project.clips.every(c => c.start % 240 === 0)).toBeTruthy()
-  expect(project.clips[0].length).toBeLessThan(project.clips[1].start)
-  expect(project.lanes.find(l => l.parameter === 'volume').points.map(p => p.value)).toEqual([0.85, 0.84])
-  expect(project.lanes.find(l => l.parameter === 'cutoff').points.at(-1).value).toBe(applied)
+  expect(project.patterns.map(p => p.source)).toEqual(['note("c4*4").s("velvet_keys")'])
+  const take = project.clips[0].performance
+  expect(take.revisions.map(r => r.source)).toEqual([undefined, 'note("g4*4").s("velvet_keys")'])
+  expect([...new Set(take.events.map(e => e.value.note))]).toEqual(['c4', 'g4'])
+  expect(take.mix.map(row => row.volume)).toEqual([0.85, 0.84, 0, 0.84])
+  expect(project.patches[0].cutoff).toBe(initial)
   await page.locator('.project-selector').click()
   await page.locator('.popover button').filter({ hasText: /^Session$/ }).click()
   const original = await backup(page)
@@ -127,9 +132,10 @@ test('mobile keyboard export opens in a fresh project and plays', async ({ page 
   })
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await button(page, 'Capture performance').press('Enter')
+  await button(page, 'Run trusted code').press('Enter')
   await expect(page.locator('.readout')).toContainText(/00:0[1-9]/)
   await button(page, 'Finish capture').press('Enter')
-  await button(page, 'Create take project').press('Enter')
+  await button(page, 'Create captured phrase').press('Enter')
   await expect(page.locator('.clip')).toHaveCount(1)
 })
 
@@ -152,7 +158,7 @@ test('a scheduled handoff cancelled before its audio origin never becomes a take
     const take = engine.finishPerformance()
     return {
       revisions: take?.changes.map(c => c.song.revision),
-      first: take?.trace.events[0].value.note,
+      first: take?.played.events[0].value.note,
       last: engine.getPerformanceTrace(song.id)?.revision,
     }
   })
@@ -187,6 +193,7 @@ test('capture requested during an incompatible handoff starts at the incoming se
 test('played conversion reports a gated drum before downloading the remaining notes', async ({ page }) => {
   await enter(page, 'stack(s("bd").clip(.01), note(60))')
   await page.locator('.run').click()
+  await button(page, 'Run trusted code').click()
   await expect(page.locator('.readout')).toContainText(/00:0[1-9]/)
   await page.locator('.stop').click()
   await composition(page)

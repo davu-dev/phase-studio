@@ -3,9 +3,66 @@ import { test } from 'node:test'
 import { uid, withStarter, upgradeStudio, exportProjectV2, restoreLive } from '../src/project.js'
 import { applyBatch } from '../src/studio/edits.js'
 import { arrangeParts, splitClip, moveClip, makeIndependent, addClip } from '../src/arrange/placements.js'
+import { duplicateCode } from '../src/strudel/duplicate.js'
+import { createRuntime } from '../src/strudel/evaluate.js'
 
 const starter = () => upgradeStudio(withStarter(), uid).projects[0]
 const edit = (song, ...edits) => applyBatch(song, { projectId: song.id, revision: song.revision, edits })
+
+test('independent starter chords keep their own bindings, layer and note highlights', async t => {
+  const live = starter()
+  const song = edit(live, ...arrangeParts(live))
+  const chords = song.patterns.find(p => p.name === 'chords.strudel')
+  const clip = song.clips.find(c => c.patternId === chords.id)
+  const copyId = uid()
+  const detached = edit(song, ...makeIndependent(song, clip, copyId, uid()))
+  const copy = detached.patterns.at(-1)
+  assert.equal(copy.id, copyId)
+  assert.equal(detached.patterns.find(p => p.id === chords.id).source, chords.source)
+  const runtime = createRuntime()
+  t.after(() => runtime.dispose())
+  await runtime.evaluate(detached.patterns)
+  const { events, owners } = await runtime.query({ start: 0, end: 1 })
+  for (const pattern of [chords, copy]) {
+    const notes = events.filter((_, i) => owners[i].fileId === pattern.id)
+    assert.equal(notes.length, 16)
+    const spans = notes[0][3]
+    assert.ok(spans.every(span => span.fileId === pattern.id))
+    assert.ok(spans.some(({ start, end }) => pattern.source.slice(start, end) === 'd3'))
+  }
+})
+
+test('duplicate files preserve helpers, editable final expressions and distinct named layers', async t => {
+  const runtime = createRuntime()
+  t.after(() => runtime.dispose())
+  const melody = 'const voice = shared("a4")\nvoice.gain(.4) // play this line'
+  const beat = 'beat: s("bd")\n_hidden: s("sd")'
+  const copy = duplicateCode(melody).replace('"a4"', '"c4"')
+  await runtime.evaluate([
+    { id: 'helpers', source: 'const shared = x => note(x).s("sine")' },
+    { id: 'melody', source: melody },
+    { id: 'beat', source: beat },
+    { id: 'melody2', source: copy },
+    { id: 'beat2', source: duplicateCode(beat).replace('"bd"', '"hh"') },
+  ])
+  const { events, owners } = await runtime.query({ start: 0, end: 1 })
+  assert.equal(events.length, 4)
+  assert.deepEqual(events.map(([, , value], i) => [owners[i].fileId, value.note ?? value.s]), [
+    ['melody', 'a4'], ['beat', 'bd'], ['melody2', 'c4'], ['beat2', 'hh'],
+  ])
+  const span = events[2][3].find(location => location.fileId === 'melody2')
+  assert.equal(copy.slice(span.start, span.end), 'c4')
+})
+
+test('duplication leaves anonymous layers, drafts and embedded label-like text alone', () => {
+  for (const source of ['s("bd:1")', '$: note("c4") // beat: s("hh")', 'note("', '']) {
+    assert.equal(duplicateCode(source), source)
+  }
+  const scoped = duplicateCode('var motif = note("c4")\nmotif')
+  assert.equal(duplicateCode(scoped), scoped)
+  assert.equal(duplicateCode('Slead: note("a4")\nS: s("bd")\nkick_: s("bd")'),
+    'Slead$: note("a4")\n$S: s("bd")\nkick_: s("bd")')
+})
 
 test('splits preserve phase and independent copies isolate edits', () => {
   const live = starter()

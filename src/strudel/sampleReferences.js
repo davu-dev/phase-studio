@@ -70,13 +70,20 @@ export function sampleReferences(source, locks, registry) {
     return locks.registrations.some(r=>r.sourceId===id && r.base===base)
   }
   function sequence(call) {
-    const [arg,...extra] = args(call)
-    const literal = typeof arg==='number' ? String(arg) : arg
-    if (extra.length || !literal || typeof literal!=='string') throw Error()
+    const [node,...extra] = fields(call.getChild('ArgList'))
+    const arg = literal(node)
+    const value = typeof arg==='number' ? String(arg) : arg
+    if (extra.length || !value || typeof value!=='string') throw Error()
+    // Strudel leaves single-quoted strings intact, including spaces and
+    // punctuation. Only mini-notation can introduce extra onsets or rests.
+    if (text(node).startsWith("'")) {
+      if (value.length > 256) throw Error()
+      return {items:[value],single:true}
+    }
     // With only one varying selector we need the possible values, not
     // a timeline. Never expand weights, subdivisions or repetitions.
-    const grouped = /[\[\]<>{},*@!/]/.test(literal)
-    const items = literal.replace(/[*@!/]\d+(?:\.\d+)?/g,' ').replace(/[\[\]<>{},]/g,' ')
+    const grouped = /[\[\]<>{},*@!/]/.test(value)
+    const items = value.replace(/[*@!/]\d+(?:\.\d+)?/g,' ').replace(/[\[\]<>{},]/g,' ')
       .trim().split(/\s+/)
     budget -= items.length
     if (budget<0 || items.some(item=>item.length>256 ||
@@ -86,7 +93,7 @@ export function sampleReferences(source, locks, registry) {
   const soundName = key => key==='s' || key==='sound'
   function inspect(sound) {
     // Read each setter in source order. A colon suffix writes n at that
-    // point, so n(1).s('bd:0') and s('bd:0').n(1) have opposite outcomes.
+    // point, so n(1).s("bd:0") and s("bd:0").n(1) have opposite outcomes.
     const chain = [sound]
     for (let node=sound.firstChild?.firstChild; node?.name==='CallExpression'; node=node.firstChild?.firstChild) {
       if (--budget<0) throw Error()
@@ -118,11 +125,7 @@ export function sampleReferences(source, locks, registry) {
           value[k] = token
         }
         const selector = value.s ?? value.sound
-        if (selector!=null) {
-          const [s,n] = String(selector).split(':')
-          value.s = s
-          if (n!=null) value.n ??= n
-        }
+        if (selector!=null) value.s = selector
         selectors.push({key,items:[value]})
         continue
       }
@@ -137,11 +140,11 @@ export function sampleReferences(source, locks, registry) {
         transformed = true
         continue
       }
-      const {items,grouped} = sequence(call)
+      const {items,grouped,single} = sequence(call)
       // Timing after arbitrary transforms, or between nested patterns,
       // cannot be inferred by pairing the text of their mini-notation.
       if (items.length>1 && (transformed || (selectors.length && (grouped || selectors[0].grouped)))) throw Error()
-      selectors.push({key,items,grouped})
+      selectors.push({key,items,grouped,single})
     }
     // Strudel takes onsets from the first pattern. Later controls sample
     // their own pattern there. Preserve rests and duplicate steps, which
@@ -154,11 +157,12 @@ export function sampleReferences(source, locks, registry) {
     for (let i=0; i<count; i++) {
       const value = {}
       let rest = false
-      for (const {key,items} of selectors) {
+      for (const {key,items,single} of selectors) {
         if (--budget<0) throw Error()
         const token = items[Math.floor(i*items.length/count)]
-        if (token==='~') { rest = true; break }
+        if (!single && token==='~') { rest = true; break }
         if (key==='pure') Object.assign(value,token)
+        else if (single && soundName(key)) value.s = token
         else if (soundName(key)) {
           const [s,n] = token.split(':')
           value.s = s
@@ -166,7 +170,13 @@ export function sampleReferences(source, locks, registry) {
         } else if (key==='note' || key==='freq' || key==='velocity') value[key] = Number.isFinite(+token) ? +token : token
         else value[key] = token
       }
-      if (rest || value.s==null || !registry.has(sampleKey(value.s,value.bank))) continue
+      if (rest || value.s==null) continue
+      // For literal selectors the sampler uses a suffix as a fallback,
+      // after all explicit n controls have been applied.
+      const [sound,suffix] = String(value.s).split(':')
+      value.s = sound
+      if (suffix != null) value.n ??= suffix
+      if (!registry.has(sampleKey(value.s,value.bank))) continue
       if (values.length>=4096) throw Error()
       values.push(value)
     }

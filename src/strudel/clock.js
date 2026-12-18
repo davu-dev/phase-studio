@@ -86,7 +86,7 @@ export function createClock(language, song, host, generation) {
           }
           const { cps } = point
           const { onSchedule, dominantSchedule, layer, locations = [] } = hap.context
-          const fileId = hap.context.fileId ?? song.patterns.at(-1).id
+          const fileId = language.owner(hap)
           const part = span(hap.part)
           const id = JSON.stringify([generation, fileId, layer, part[0], serial++])
           if (live && onSchedule) callbacks.keep(id, hap, cps)

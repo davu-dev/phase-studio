@@ -108,10 +108,8 @@ test('the Strudel engine renders separate orbit channels and exposes an isolated
     const engine = await import('/src/engine.js')
     const { createProject, upgradeStudio, uid } = await import('/src/project.js')
     const first = createProject('Routing')
-    const { runtimePin } = await import('/src/strudel/profile.js')
     const song = upgradeStudio({ projects:[first], current:first.id },uid).projects[0]
     song.patterns = [{ ...song.patterns[0], source:'note("c4 e4").s("sin").orbit(1).analyze(5)' }]
-    Object.assign(song,{profile:'strudel', runtimePin})
     try {
       await engine.playSong(song)
       const wav = await engine.renderSong(song,{channels:4})

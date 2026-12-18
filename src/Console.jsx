@@ -175,15 +175,15 @@ function Time({ playing, bpm, arrange, position, locate, pausedSeconds }) {
   )
 }
 export function Transport({
-  playing, pending, run, halt, strudel, bpm, setTempo, volume, setVolume, dirty,
+  playing, pending, run, halt, bpm, setTempo, volume, setVolume, dirty,
   pause, paused, pausedSeconds, arrange, position, locate, calculated, fixedTempo, switchMode, recording, review, toggleCapture,
 }) {
   const [liveBpm, setLiveBpm] = useState()
   useEffect(() => {
-    if (!playing || !strudel) return
+    if (!playing || arrange) return
     const timer = setInterval(()=>setLiveBpm(getLiveBpm()),50)
     return () => clearInterval(timer)
-  },[playing,strudel])
+  },[playing,arrange])
   const previous = useRef(0.8)
   const [draft, setDraft] = useState(null)
   const commit = () => {
@@ -204,7 +204,7 @@ export function Transport({
         <kbd>⌘ ↵</kbd>
         {playing && dirty && <i className="dirty" />}
       </button>
-      {(arrange || strudel && !recording) && playing && (
+      {(arrange || !recording) && playing && (
         <IconButton title="Pause" className={arrange ? "stop" : "pause"} onClick={pause}>
           <Pause size={13} fill="currentColor" />
         </IconButton>
@@ -223,7 +223,7 @@ export function Transport({
           aria-label="Tempo"
           disabled={recording}
           onFocus={(e) => e.target.select()}
-          value={draft ?? +(playing && strudel && liveBpm ? liveBpm : bpm).toFixed(2)}
+          value={draft ?? +(playing && !arrange && liveBpm ? liveBpm : bpm).toFixed(2)}
           onBlur={commit}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -283,7 +283,6 @@ export default function Bottom({
   clear,
   files,
   tracks,
-  strudel,
   onMix,
   playing,
   expanded,
@@ -365,7 +364,7 @@ export default function Bottom({
         {playing && <HydraSurface/>}
         {visible==='Code' ? <VisualSurface spec={run.spec}/> : <Visualizer mode={mode} playing={playing} />}
       </div>}
-      {panel === 'Mixer' && <Mixer strudel={strudel} files={tracks} onMix={onMix} playing={playing} />}
+      {panel === 'Mixer' && <Mixer files={tracks} onMix={onMix} playing={playing} />}
       {panel === 'Console' && (
         <div className="log-list" ref={logList}>
           {logs.length === 0 && <p>No messages</p>}

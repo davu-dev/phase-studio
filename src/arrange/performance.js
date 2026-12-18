@@ -1,4 +1,4 @@
-import { baseName, mixLevel, mixTracks, unique } from '../project.js'
+import { mixLevel, mixTracks } from '../project.js'
 import { ticksPerBeat, ticksAt } from '../studio/time.js'
 import { knobValues } from '../studio/references.js'
 
@@ -12,10 +12,10 @@ export function recordPerformance({ start, end, base, bpm = base.bpm, newId, pla
   const first = changes[0]?.song
   if (!first || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start)
     throw Error('Start a performance and let it play first.')
-  if (first.profile === 'strudel' && played) return playedClips({base,bpm,newId,played},changes)
-  const edits = [], names = [...base.patterns], lanes = new Map(), playing = new Map()
-  // Copied revisions can reorder competing tempo declarations. Keep the
-  // resolved Live tempo in the transport without rewriting any source.
+  if (played) return playedClips({base,bpm,newId,played},changes)
+  const edits = [], lanes = new Map(), playing = new Map()
+  // Link original patterns only for fixed-tempo, single-version takes.
+  // Keep the resolved Live tempo without rewriting any source.
   edits.push({ type: 'tempo', targetId: base.id, payload: { bpm, tempoSource: 'transport' } })
   const add = payload => edits.push({ type: 'add', targetId: base.id, payload })
   const sources = new Map(first.patterns.map((p, i) => [p.id, { p, id: base.patterns[i].id }]))
@@ -54,19 +54,12 @@ export function recordPerformance({ start, end, base, bpm = base.bpm, newId, pla
       const audible = mixLevel(track, channels) > 0 && (p.kind === 'code' ? !!p.source.trim() : p.phrase.events.length > 0)
       move(target.id, 'volume', local, track.volume)
       if (audible && !level.has(target.id)) level.set(target.id, track.volume)
-      let source = sources.get(p.id)
+      const source = sources.get(p.id)
       if (song && (p.kind !== source.p.kind || p.source !== source.p.source ||
           JSON.stringify(p.phrase) !== JSON.stringify(source.p.phrase))) {
         // Strudel evaluates the entire set in one scope. Appending a revision
         // could replace labels or redeclare a helper used by earlier clips.
-        if (first.profile === 'strudel')
-          throw Error('Strudel takes with pattern revisions need separate scopes. Choose Convert played events to keep the played notes.')
-        const name = unique(baseName(p.name).slice(0, 42) + ' r' + song.revision + '.strudel', names, true)
-        const revision = { ...p, name, id: newId(), homeTrackId: newId() }
-        names.push(revision)
-        add({ pattern: revision, track: { ...target, id: revision.homeTrackId, name, muted: true, solo: false } })
-        source = { p, id: revision.id }
-        sources.set(p.id, source)
+        throw Error('Strudel takes with pattern revisions need separate scopes. Choose Create captured phrase to keep the played notes.')
       }
       if (audible && playing.get(target.id)?.patternId === source.id) continue
       close(target.id, at)

@@ -29,13 +29,15 @@ export default defineConfig({
   plugins: [react(), isolatedLanguage(), offlineStudio()],
   base: './',
   optimizeDeps: {
+    // The isolated worker normally loads as a bundled string. Scan its
+    // imports up front so direct score queries don't reload a running set.
+    entries: ['index.html', 'src/strudel/worker.js'],
     include: [
       '@csound/browser',
       'paho-mqtt',
       'pinned-acorn',
       '@strudel/core',
       '@strudel/mini',
-      '@strudel/tonal',
       '@strudel/transpiler',
       '@breezystack/lamejs',
     ],

@@ -47,6 +47,7 @@ test('interrupted migration retries safely and preserves existing-song playback'
   }
   expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBe(raw)
   await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
   await expect(page.locator('.readiness')).toHaveText('Playing')
 })
 

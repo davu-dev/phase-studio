@@ -141,9 +141,6 @@ test('live bus routing and sender mute change sounding voices without restarting
 
 test('a narrow Strudel mixer exposes routed buses without allowing feedback', async ({page}) => {
   await page.goto('/')
-  await page.locator('.project-selector').click()
-  await page.locator('.popover button').filter({hasText:'Runtime · Phase'}).click()
-  await page.getByRole('button', { name:'Strudel', exact:true }).click()
   await page.setViewportSize({ width:375, height:740 })
   await page.getByText('Mixer', {exact:true}).click()
   await page.getByTitle('Sends and routing for piano.strudel').click()

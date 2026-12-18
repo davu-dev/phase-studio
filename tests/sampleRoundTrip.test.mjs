@@ -303,12 +303,12 @@ test('inventory sees literal variants inside transforms and tempo setup without 
   const p = song.patterns[0]
   const prefix = "setcpm(148/4)\nsamples('https://sounds.test/strudel.json','https://sounds.test/audio/')\n"
   for (const code of ["s('bd:0').bank('Kit').chop(2)",prefix+"s('bd:0').bank('Kit').chop(2)",
-    "stack(s('bd:1 bd:0 ~ bd:3').bank('Kit').gain(.42),s('keys').chop(4).fit().gain(.5))"]) {
+    'stack(s("bd:1 bd:0 ~ bd:3").bank("Kit").gain(.42),s("keys").chop(4).fit().gain(.5))']) {
     p.source = code
     assert.match(sampleDependencies(song).external.join(', '),/kit_bd:0/i)
     assert.equal((await bundle.planBundle(song))[0].manifest.incomplete,true)
   }
-  p.source = prefix+"stack(s('bd:1 bd:3').bank('Kit').chop(2),note('a4').s('keys').fit())"
+  p.source = prefix+'stack(s("bd:1 bd:3").bank("Kit").chop(2),note("a4").s("keys").fit())'
   assert.deepEqual(sampleDependencies(song).external,[])
   assert.equal((await bundle.planBundle(song))[0].manifest.incomplete,false)
   p.source = "globalThis.accidentalSampleRun=true; s('bd').bank('Kit').n(irand(2))"
@@ -376,8 +376,8 @@ test('the last setter of n wins, including a sound suffix, as in the compiled ev
   const {sampleDependencies} = await import('../src/sampler/dependencies.js')
   song.sampleLocks.confirmed = [hit.digest]
   for (const [chain,expected] of [
-    ["n(1).s('bd:0')",0],["s('bd:0').n(1)",1],["n(0).n(1).s('bd')",1],
-    ["s('bd:0').sound('bd:1')",1],["n(1).s('bd:0').n(1)",1],["s('bd:1').s('bd')",1],
+    ["n(1).s('bd:0')",1],['n(1).s("bd:0")',0],['s("bd:0").n(1)',1],['n(0).n(1).s("bd")',1],
+    ['s("bd:0").sound("bd:1")',1],['n(1).s("bd:0").n(1)',1],['s("bd:1").s("bd")',1],
   ]) {
     const source = chain+".bank('Kit').chop(2)"
     song.patterns[0].source = source
@@ -403,15 +403,15 @@ async function pairedFixture(){
   const {sampleLocks,bytes} = host.snapshot()
   sampleLocks.confirmed = [...bytes.keys()]
   song.sampleLocks = sampleLocks
-  song.patterns[0].source = "n('1 0').s('bd sd').bank('Kit').chop(2)"
+  song.patterns[0].source = 'n("1 0").s("bd sd").bank("Kit").chop(2)'
   return {song,read:id=>bytes.get(id)}
 }
 
 test('literal onsets align variant, sound and bank without inventing extra combinations',async()=>{
   const {song} = await pairedFixture()
   const {sampleDependencies} = await import('../src/sampler/dependencies.js')
-  for (const chain of ["n('1 0').s('bd sd')","s('bd sd').n('1 0')","s('bd bd sd').n('1 0')",
-    "n('1 ~ 0').s('bd sd')","s('bd').n('1 0')","n('0 0').s('bd:1 sd')"]) {
+  for (const chain of ['n("1 0").s("bd sd")','s("bd sd").n("1 0")','s("bd bd sd").n("1 0")',
+    'n("1 ~ 0").s("bd sd")','s("bd").n("1 0")','n("0 0").s("bd:1 sd")']) {
     for (const suffix of ['', '.chop(2)']) {
       const source = chain+".bank('Kit')"+suffix
       song.patterns[0].source = source
@@ -422,12 +422,12 @@ test('literal onsets align variant, sound and bank without inventing extra combi
       assert.deepEqual(sampleDependencies(song).external,missing ? ['kit_bd:0 · unpinned variant'] : [],source)
     }
   }
-  song.patterns[0].source = "n('1 0').s('bd bd').bank('Kit')"
+  song.patterns[0].source = 'n("1 0").s("bd bd").bank("Kit")'
   assert.match(sampleDependencies(song).external.join(' '),/kit_bd:0/)
-  song.patterns[0].source = "n('1 0').s('bd sd').bank(dynamicBank)"
+  song.patterns[0].source = 'n("1 0").s("bd sd").bank(dynamicBank)'
   assert.match(sampleDependencies(song).external.join(' '),/cannot verify/)
-  for (const source of ["n('1 0').s('bd*999999999 sd').bank('Kit')",
-    "s('bd').n('1 0').bank('Kit').chop(999999999)"]) {
+  for (const source of ['n("1 0").s("bd*999999999 sd").bank("Kit")',
+    's("bd").n("1 0").bank("Kit").chop(999999999)']) {
     song.patterns[0].source = source
     assert.match(sampleDependencies(song).external.join(' '),/cannot verify/)
   }
@@ -447,7 +447,7 @@ test('a previous v2 completeness verdict is advisory while inventory and redistr
   assert.equal(oldComplete.assets.length,2)
   assert.deepEqual(oldComplete.external,[])
   assert.deepEqual((await bundle.unpackSong(await previous(true))).external,[])
-  song.patterns[0].source = "n(1).s('bd:0').bank('Kit').chop(2)"
+  song.patterns[0].source = 'n(1).s("bd:0").bank("Kit").chop(2)'
   const stale = await bundle.unpackSong(await previous(false))
   assert.match(stale.external.join(' '),/kit_bd:0/)
   assert.equal(stale.assets.length,2)
@@ -530,7 +530,7 @@ test('sample cutoffs survive composition and played export in unbounded Live pla
     return scheduleWindow(clock,window,score.events(range))
   }
   for (const suffix of ['', '.loop(1).release(.25)', '.speed(-2).begin(.25)']) {
-    p.source = "s('bd:1').bank('Kit')"+suffix
+    p.source = 's("bd:1").bank("Kit")'+suffix
     const original = await scheduled(song)
     const trace = performanceTrace()
     for (const event of original) trace.queue({...event,sample:hit},event.start,0)

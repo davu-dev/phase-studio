@@ -8,7 +8,7 @@ import { performancePlan, planRange, enterPerformance, collectPerformance } from
 import { timeAt, cpsAt } from './strudel/clock.js'
 import { commitWindow } from './strudel/hooks.js'
 import { localSelectors } from './strudel/profile.js'
-import { connect, startLanguage } from './strudel/evaluate.js'
+import { startLanguage } from './strudel/evaluate.js'
 import { createSampleHost } from './platform/sampleSources.js'
 import { sampleLibrary } from './sampler/buffers.js'
 import { resolveVoice, soundKey } from './synthVoices.js'
@@ -29,12 +29,8 @@ import { liveContext, releaseAudio, startTransport } from './liveAudio.js'
 // A program handles one request at a time. If user JavaScript stalls, kill
 // only that worker. A new edit never overwrites a working live program until
 // the first batch of replacement notes has compiled and scheduled.
-function openProgram(signal, samples, profile) {
+function openProgram(signal, samples) {
   let session, captured
-  if (profile !== 'strudel') {
-    signal.throwIfAborted()
-    session = connect(new Worker(new URL('./engine-worker.js', import.meta.url), {type:'module'}),signal,samples)
-  }
   function request(data) { return session.request(data) }
   return {
     generation:samples?.generation,
@@ -43,13 +39,10 @@ function openProgram(signal, samples, profile) {
     hydraFrame:hydraFrame=>request({hydraFrame}),
     dispatch:commit=>session.port.postMessage({commit}),
     deliver:commit=>request({commit,acknowledge:true}),
-    composition(input) {
-      return request({ composition: input })
-    },
     async compile(song) {
       captured=song.mode==='arrange' && song.clips.filter(c=>c.performance && !c.muted)
       await samples.setup()
-      if (profile === 'strudel') session = await startLanguage(signal,samples)
+      session = await startLanguage(signal,samples)
       const metadata = await request({ song: scoreInput(song), run: samples.generation })
       samples.verifyRegistry()
       // After the last awaited samples() call, tell the worker which
@@ -90,9 +83,9 @@ function openProgram(signal, samples, profile) {
 }
 
 export async function compositionReport(input, signal) {
-  const worker = openProgram(signal)
+  const worker = await startLanguage(signal)
   try {
-    return await worker.composition(input)
+    return await worker.request({ composition: input })
   } finally {
     worker.close()
   }
@@ -128,7 +121,8 @@ function pruneResumedSamples(events) {
 }
 
 function checkStrudelSound(song, media, event, file) {
-  if (song.profile !== 'strudel' || event.silent || event.sample) return
+  // The sampler skips speed-zero hits without resolving or downloading them.
+  if (event.silent || event.sample || Number(event.value.speed) === 0) return
   const sound = event.value.s ?? event.value.sound
   if (!sound) return
   const key = soundKey(sound)
@@ -140,23 +134,13 @@ function checkStrudelSound(song, media, event, file) {
 
 // Shared signal path for playback and offline rendering. Track gain follows
 // each synth's effects, so muting also silences its delay and reverb tails.
-function mixer(context, destination, song, media, onWarning, levels = Object.create(null), options = {}) {
+function mixer(context, destination, song, media, levels = Object.create(null), options = {}) {
   const { patches = [] } = song
   const files = new Map(song.patterns.map(p => [p.id, { id: p.id, name: p.name, source: patternCode(p) }]))
-  const strudel = song.profile === 'strudel'
-  // The legacy compressor introduces lookahead and downmixes to stereo.
-  // Use a neutral bus for Strudel so orbit channels and onsets survive.
-  const bus = strudel ? context.createGain() : context.createDynamicsCompressor()
-  if (!strudel) {
-    bus.threshold.value = -9
-    bus.knee.value = 6
-    bus.ratio.value = 5
-    bus.attack.value = 0.003
-    bus.release.value = 0.15
-  }
+  // A neutral bus preserves Strudel's orbit channels and onsets.
+  const bus = context.createGain()
   bus.connect(destination)
   const tracks = new Map()
-  const warned = new Set()
   const channels = mixTracks(song)
   const clips = new Map(song.clips?.map(clip => [clip.id, clip]))
   const assets = new Map(song.assets?.map(asset => [asset.id, asset]))
@@ -166,23 +150,23 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
   function rack(channel) {
     // Explicit Sound Lab patches keep their own signal path. Every resolved
     // sample, stock oscillator or kit hit uses one SuperDough effects chain.
-    const phase = createSynth(context, channel, patches, media)
-    const audio = strudel && createAudioHost(context, channel, media, options)
+    const soundLab = createSynth(context, channel, patches, media)
+    const audio = createAudioHost(context, channel, media, options)
     return {
-      tap: audio ? audio.tap : undefined,
-      buses: audio?.buses,
+      tap: audio.tap,
+      buses: audio.buses,
       trigger(event, onset, cps) {
         const key = soundKey(event.value.s ?? event.value.sound)
-        if (audio && (event.sample || media.instruments.has(key) || (!patchesByName.has(key) &&
-            (!key || voices.has(key) || Object.hasOwn(drumNames, key))))) {
+        if (event.sample || media.instruments.has(key) || (!patchesByName.has(key) &&
+            (!key || voices.has(key) || Object.hasOwn(drumNames, key)))) {
           return audio.trigger(event, onset, cps)
         }
-        return phase.trigger(event.value, onset, event.duration, cps, undefined,
+        return soundLab.trigger(event.value, onset, event.duration, cps, undefined,
           event.gateLimit, event.elapsed, event.sample, event.samplePlan)
       },
       stop(when) {
-        phase.stop(when)
-        if (audio) audio.stop(when)
+        soundLab.stop(when)
+        audio.stop(when)
       },
     }
   }
@@ -248,18 +232,10 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
         }
         const file = files.get(event.fileId)
         event.code = file.source
-        if (song.profile === 'strudel') {
-          for (const loc of event.locations ?? []) {
-            if (loc.fileId && loc.fileId !== file.id) loc.code = files.get(loc.fileId)?.source
-          }
+        for (const loc of event.locations ?? []) {
+          if (loc.fileId && loc.fileId !== file.id) loc.code = files.get(loc.fileId)?.source
         }
-        const sound = event.value.s ?? event.value.sound
         checkStrudelSound(song, media, event, file)
-        if (!strudel && !event.sample && onWarning && sound && !warned.has(sound) && !supportsSound(String(sound), patches, song.instruments)) {
-          warned.add(sound)
-          const message = `${file.name}: Sound “${sound}” is missing. Using a fallback voice.`
-          onWarning(Object.assign(new Error(message), { fileId: file.id }))
-        }
         // Skip expired notes if a tab has been suspended, instead of firing
         // the entire backlog on the first available sample.
         if (time < context.currentTime - 0.06) continue
@@ -319,23 +295,12 @@ function clockTick(session, now) {
 }
 
 function enterSession(session, tick, now = session.origin) {
-  const { song, plan, tracks } = session
+  const { song, tracks } = session
   recording.start ??= tick
-  recording.bpm ??= plan.dynamic ? song.bpm : plan.bpm
-  if (plan.dynamic) enterPerformance(recording,session,now)
+  recording.bpm ??= song.bpm
+  enterPerformance(recording,session,now)
   recording.sampleMap ??= session.sampleMap
-  recording.changes.push({ tick, song, tracks, ...(plan.dynamic && {seconds:now-recording.origin}) })
-}
-
-function collectPlayed(session, end) {
-  const { changes, trace } = recording
-  const from = changes.findLast(c => c.song).tick
-  trace.events.push(...session.trace.events().filter(e => e.tick >= from && e.tick < end)
-    .map(e => ({ ...e, durationTicks: Math.min(e.durationTicks, end - e.tick) })))
-  if (session.trace.truncated || trace.events.length > 8192) {
-    trace.truncated = true
-    trace.events = trace.events.slice(-8192)
-  }
+  recording.changes.push({ tick, song, tracks, seconds:now-recording.origin })
 }
 
 // A successful schedule can be ahead of the audible graph. Retain the
@@ -348,7 +313,6 @@ function advanceTrace() {
     if (sounding) {
       if (recording?.played) collectPerformance(recording,sounding,next.origin)
       sounding.trace.advance(next.origin - (sounding.plan.dynamic ? 0 : .01), sounding.levels)
-      if (recording?.changes.length) collectPlayed(sounding, next.plan.tickAt(0))
     }
     sounding = next
     const { song, plan, trace, options } = next
@@ -372,12 +336,13 @@ function advanceTrace() {
 }
 
 export function beginPerformance() {
+  if (current && !current.plan.dynamic) throw Error('Switch to Live before capturing a performance.')
   if (current?.csound) throw Error('Use Export → Record live mix for Csound.')
   advanceTrace()
   stoppedTake = undefined
   // A queued handoff was scheduled before capture rules applied. Its
   // tracks or tempo may differ, so begin with the final incoming session.
-  recording = { changes: [], trace: { events: [], pass: 0 }, waitFor: transitions.at(-1) }
+  recording = { changes: [], waitFor: transitions.at(-1) }
   if (sounding && !recording.waitFor) enterSession(sounding, clockTick(sounding, context.currentTime), context.currentTime)
 }
 
@@ -388,31 +353,28 @@ export function finishPerformance() {
     return take
   }
   advanceTrace()
-  const { start, bpm, changes, trace, played } = recording
+  const { start, bpm, changes, played } = recording
   const end = sounding && clockTick(sounding, context.currentTime)
-  if (sounding && changes.length) collectPlayed(sounding, end)
   recording = undefined
-  if (!(end > start)) return
-  Object.assign(trace, { bpm, from: start, end, patches: lastTrace.patches })
-  return { start, end, bpm, changes, trace, ...(played && {played}) }
+  if (!played || !(end > start)) return
+  return { start, end, bpm, changes, played }
 }
 
-function checkSession(song, bpm, sampleMap) {
+function checkSession(song, sampleMap) {
   if (!recording) return
   const first = recording.changes[0]?.song ?? current?.song
-  const tempo = recording.bpm ?? current?.plan.bpm
   const different = key => first && (song[key].length !== first[key].length ||
     song[key].some((row, i) => row.id !== first[key][i].id))
   // A take copies its first song. Unlike synth knobs, sample edits have
   // no automation lane and must stay fixed throughout the performance.
   const instruments = s => (s.instruments ?? []).map(({name,...settings})=>settings)
   const changed = key => first && song[key] !== first[key] && JSON.stringify(song[key]) !== JSON.stringify(first[key])
-  if (song.mode !== 'live' || (song.profile !== 'strudel' && (bpm < 30 || bpm > 320 || (tempo && bpm != null && tempo !== bpm))) ||
+  if (song.mode !== 'live' ||
       different('tracks') || different('patches') || different('patterns') ||
       (first && song.instruments !== first.instruments && JSON.stringify(instruments(song)) !== JSON.stringify(instruments(first))) ||
       changed('samplePacks') || changed('sampleLocks') ||
       (first && sampleMap != null && sampleMap !== (recording.sampleMap ?? current?.sampleMap)))
-    throw Error('Capture uses one tempo (30–320 BPM) and a fixed track and sound list. Finish capture before changing these.')
+    throw Error('Capture uses a fixed track and sound list. Finish capture before changing tracks, instruments or sample packs.')
 }
 
 export function clearPerformanceTrace() {
@@ -476,8 +438,7 @@ export function isPlaying() {
   return current !== null
 }
 
-// Phase exposes the replacement grid as soon as scheduling succeeds.
-// The Strudel readout follows the graph currently reaching the speakers.
+// Arrange uses a fixed grid. Live follows the graph currently reaching the speakers.
 function displaySession() {
   if (!current?.plan.dynamic) return current
   advanceTrace()
@@ -610,7 +571,7 @@ export function setMix(levels, tracks) {
       ? { ...t, muted: false, solo: false, volume: levels[t.id] } : t)
     if (recording?.changes.length && session === sounding && (changed || tracks))
       recording.changes.push({ tick: clockTick(session, context.currentTime), tracks: session.tracks,
-        ...(recording.played && {seconds:context.currentTime-recording.origin}) })
+        seconds:context.currentTime-recording.origin })
   }
   if (pending) {
     Object.assign(pending.levels, levels)
@@ -857,7 +818,7 @@ function rebasePrepared(queue, original, plan, media, patches) {
 }
 
 async function start(song, options, levels) {
-  const { signal, onWarning, loop } = options
+  const { signal, loop } = options
   signal?.throwIfAborted()
   pending?.control.abort()
   const control = new AbortController()
@@ -872,15 +833,15 @@ async function start(song, options, levels) {
   try {
     checkSession(song)
     const samples = (options.sampleHost ?? createSampleHost()).begin(song, { ...options, signal: control.signal })
-    const program = openProgram(control.signal, samples, song.profile)
+    const program = openProgram(control.signal, samples)
     const compiling = performance.now()
     const [, metadata] = await Promise.all([
       enableAudio(control.signal), program.compile(song),
-      song.profile === 'strudel' && prepareAudio(context),
+      prepareAudio(context),
     ])
     const compileMs = performance.now() - compiling
     control.signal.throwIfAborted()
-    const dynamic = song.profile === 'strudel' && song.mode === 'live'
+    const dynamic = song.mode === 'live'
     let csound
     if (metadata.csound) {
       if (recording) throw Error('Use Export → Record live mix for Csound.')
@@ -889,7 +850,7 @@ async function start(song, options, levels) {
     }
     const { bpm } = metadata
     const sampleMap = samples.mapSignature()
-    checkSession(song, bpm, sampleMap)
+    checkSession(song, sampleMap)
     const step = Math.ceil(ticksAt(1, bpm))
     const media = sampleLibrary(context, song, { ...options, signal: control.signal, samples })
     const previous = options.from === undefined ? current : null
@@ -915,7 +876,7 @@ async function start(song, options, levels) {
     // never identifies a sound or authorizes a request on its own.
     const preflight = hasPacks || (previous && (previous.hasPacks ||
       song.patterns.some(p => /\bbank\b/.test(p.source))))
-    const cycle = song.mode === 'live' ? null : loop === undefined ? song.loop : loop
+    const cycle = loop === undefined ? song.loop : loop
     function entryPoint(lead) {
       const replacement = previous && handoff(previous, elapsed(previous), lead)
       const plan = playback(song, bpm, {
@@ -923,15 +884,12 @@ async function start(song, options, levels) {
       })
       return { plan, time: replacement?.time }
     }
-    // Live is unbounded. Check its next few cycles or one reachable Arrange
-    // traversal, retaining normal query cadence even in the final window.
+    // Check one reachable Arrange traversal at normal query cadence.
     // Ordinary pack-free playback keeps the original single-window startup.
     async function prepare({ plan }) {
-      if (song.mode === 'arrange') await preloadRegions(plan)
+      await preloadRegions(plan)
       const entry = plan.tickAt(0)
-      const end = !preflight ? step : song.mode === 'live'
-        ? Math.min(song.loopCycles ?? 4, 8) * ticksPerCycle
-        : plan.end - Math.min(entry, cycle?.start ?? entry)
+      const end = preflight ? plan.end - Math.min(entry, cycle?.start ?? entry) : step
       if (Math.ceil(Math.min(end, plan.length) / step) > 4096)
         throw Error('Sample preflight exceeds 4,096 windows. Shorten the range.')
       let count = 0, bytes = 0
@@ -969,12 +927,12 @@ async function start(song, options, levels) {
     async function prepareClock() {
       let replacement, time, rate=bpm
       if (previous?.plan.dynamic) {
-        // A cold worker can spend longer than a full 210 + 100 ms lead
-        // on its first queries. Before choosing the handoff, let the old
-        // graph queue up to three ordinary refills, waiting for any hook
-        // in each window before querying the next. Never move an onset.
-        const lead = .42
-        let refills = compileMs > 310 ? 3 : 0
+        // A cold worker or a newly registered sample pack can take longer
+        // than the usual 210 + 100 ms lead. Queue ordinary refills on the
+        // old graph, respecting hooks and keeping the handoff on an onset.
+        const newPacks = hasPacks && sampleMap !== previous.sampleMap
+        const lead = newPacks ? .5 : .42
+        let refills = newPacks ? 5 : compileMs > 310 ? 3 : 0
         while (true) {
           if (!previous.busy && !previous.delivery) {
             if (!refills || previous.origin + previous.until >= context.currentTime + lead) break
@@ -1036,12 +994,12 @@ async function start(song, options, levels) {
     }
     const { plan, time } = batch
     const { until, events } = prepared.shift()
-    checkSession(song, bpm, sampleMap)
+    checkSession(song, sampleMap)
     const trace = performanceTrace([...(song.patches ?? []), ...media.instruments.values()])
     const channels = mixTracks(song)
     for (const track of channels) levels[track.id] ??= mixLevel(track, channels)
     const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
-    graph = mixer(context, mixBus, { ...song, tracks }, media, onWarning, levels, {
+    graph = mixer(context, mixBus, { ...song, tracks }, media, levels, {
       bpm: plan.dynamic ? plan.rateAt(0) * 240 : bpm,
     })
     csound?.connect(graph)
@@ -1175,12 +1133,12 @@ export async function renderSong(song, {
 } = {}) {
   if (!['wav', 'mp3'].includes(format)) throw new Error('Choose WAV or MP3.')
   const samples = sampleHost.begin(song, { signal, readAsset })
-  const program = openProgram(signal, samples, song.profile)
+  const program = openProgram(signal, samples)
   let buffer
   try {
     onProgress?.(0)
     const metadata = await program.compile(song)
-    const plan = song.profile === 'strudel' && song.mode === 'live'
+    const plan = song.mode === 'live'
       ? await planRange(program,song,metadata.bpm,range) : renderPlan(song, metadata.bpm, range)
     const { seconds } = plan
     const options = renderOptions({rate, channels, polyphony, format}, seconds)
@@ -1188,7 +1146,7 @@ export async function renderSong(song, {
     onPlan?.({ ...metadata, frames, seconds, rate, channels, ...(plan.dynamic && {tempoHistory:plan.tempoHistory}) })
     signal.throwIfAborted()
     const offline = new OfflineAudioContext(channels, frames, rate)
-    if (song.profile === 'strudel') await prepareAudio(offline)
+    await prepareAudio(offline)
     signal.throwIfAborted()
     // Fade the last few samples to avoid clicks without adding a tail.
     const output = offline.createGain()
@@ -1196,7 +1154,7 @@ export async function renderSong(song, {
     output.gain.linearRampToValueAtTime(0, seconds)
     output.connect(offline.destination)
     const media = sampleLibrary(offline, song, { readAsset, signal, onWarning, samples })
-    const graph = mixer(offline, output, song, media, onWarning, undefined, {
+    const graph = mixer(offline, output, song, media, undefined, {
       ...options, bpm: plan.dynamic ? plan.rateAt(0) * 240 : plan.bpm,
     })
     buffer = await bounce(offline, program, graph, media, plan, signal, p => onProgress?.(0.05 + 0.6 * p), metadata.csound)

@@ -1,7 +1,7 @@
 import { installHydra } from './hydra.js'
 import { installCsound } from './csound.js'
 // Runs inside a fresh worker for one candidate. Nothing exported from this
-// module is installed in the editor realm or the Phase npm evaluator.
+// module is installed in the editor realm.
 import * as core from './upstream/core/index.mjs'
 import * as edo from './upstream/edo/index.mjs'
 import * as tonal from './upstream/tonal/index.mjs'
@@ -14,7 +14,6 @@ import * as languageTools from './upstream/transpiler/index.mjs'
 import * as pattern from './upstream/pattern/index.mjs'
 import { walk } from 'estree-walker'
 import { checkCodeLimits, maxCodeBytes } from '../studio/song.js'
-import { checkProfile } from './profile.js'
 import { patternCode } from '../visual/code.js'
 import { installConnections } from './transports.js'
 import { displays, installControls } from './controls.js'
@@ -151,11 +150,10 @@ function transpileFiles(files, ui, mark, finish) {
   return { output }
 }
 
-export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tempoSource, samplers, host, song) {
-  checkProfile(song.profile, song.runtimePin)
+export async function compileSet(patterns, { mode, bpm, tempoSource }, logTarget, patchSlugs, samplers, host) {
   const files = patterns.map((p) => ({ ...p, code: patternCode(p) })).filter((f) => f.code.trim())
   if (!files.length) {
-    if (!live) return null
+    if (mode !== 'live') return null
     throw Error('Add a Strudel pattern to a playing file first.')
   }
   checkCodeLimits(patterns.map(patternCode))
@@ -216,7 +214,9 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
   core.setTime(() => cursor)
   const layers = [...owners.keys()]
   const solo = layers.filter((id) => id.length > 1 && id.startsWith('S'))
-  const fallback = files.at(-1).id
+  // Unlabeled results belong to the last evaluated file, even if the
+  // project has empty editor tabs after it.
+  const owner = hap => hap.context.fileId ?? files.at(-1).id
   function setClock(cycle, speed, now) {
     cursor = cycle
     repl.scheduler.cps = speed
@@ -237,7 +237,7 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
     })
   }
   const language = {
-    raw, setClock,
+    raw, setClock, owner,
     paint(frame) {
       setClock(frame.cycle, frame.cps, frame.seconds)
       ui.sample(frame.inputs)
@@ -260,7 +260,7 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
       return {
         cps,
         events: haps.map((h) => [Number(h.whole?.begin), Number(h.whole?.end), h.value, h.context.locations]),
-        owners: haps.map((h) => ({ fileId: h.context.fileId ?? fallback, layer: h.context.layer })),
+        owners: haps.map((h) => ({ fileId: owner(h), layer: h.context.layer })),
         parts: haps.map((h) => [h.part.begin.toFraction(), h.part.end.toFraction()]),
       }
     },
@@ -276,16 +276,13 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
     tempoFileId,
     samplers,
     slugs: new Set(patchSlugs),
-    layers: new Map(files.map((file) => [file.id, { file, pattern }])),
-    setCursor: (t) => {
-      cursor = t
-    },
+    files: new Map(files.map((file) => [file.id, file])),
     read(begin, end, id) {
       const key = begin + ':' + end
       if (!cache.has(key)) {
         const byFile = new Map()
         for (const hap of raw(begin, end)) {
-          const key = hap.context.fileId ?? fallback
+          const key = owner(hap)
           if (!byFile.has(key)) byFile.set(key, [])
           byFile.get(key).push(hap)
         }
