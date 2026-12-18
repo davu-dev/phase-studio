@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
+import { encodeStereo } from '../src/engine-encoding.js'
+import { decodeWav } from '../src/platform/media.js'
+import { estimateRoot } from '../src/sampler/pitch.js'
 
 function wav(frames = 48000) {
   const b = Buffer.alloc(44 + frames * 2)
@@ -34,6 +37,128 @@ async function backup(page, recovery = false) {
   expect(zip.suggestedFilename()).toMatch(/\.phase\.zip$/)
   return { name: zip.suggestedFilename(), mimeType: 'application/zip', buffer: await readFile(await zip.path()) }
 }
+
+async function mp3() {
+  const rate = 48000
+  const tone = (hz, gain) => Float32Array.from({ length: rate }, (_, i) => gain * Math.sin(2 * Math.PI * hz * i / rate))
+  const audio = encodeStereo({ left: tone(220, .3), right: tone(440, .15), rate, format: 'mp3', normalize: false })
+  return { name: 'Two.notes.MP3', mimeType: 'application/octet-stream', buffer: Buffer.from(await audio.arrayBuffer()) }
+}
+
+test('Import converts MP3 once, keeps stereo levels and preserves a WAV in the same batch', async ({ page }) => {
+  await page.goto('/')
+  const song = await mp3()
+  await load(page, [song, { ...song, name: 'copy.mp3' }, wav()])
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await saved(page)
+  await page.reload()
+  await library(page)
+  await expect(page.locator('.recording')).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'Preview Two.notes.wav' })).toBeEnabled()
+  await close(page)
+  const entries = unzipSync((await backup(page)).buffer)
+  const { assets } = JSON.parse(new TextDecoder().decode(entries['project.json'])).project
+  const bytes = name => entries['assets/' + assets.find(a => a.name === name).id + '.wav']
+  expect(Buffer.from(bytes('voice.wav')).equals(wav().buffer)).toBe(true)
+  const { sampleRate, channelData, frames } = decodeWav(bytes('Two.notes.wav'))
+  expect(sampleRate).toBe(44100)
+  expect(Math.abs(frames / sampleRate - 1)).toBeLessThan(.1)
+  expect(channelData).toHaveLength(2)
+  for (const [channel, hz, gain] of [[0, 220, .30], [1, 440, .15]]) {
+    const audio = channelData[channel].slice(8000, 30000)
+    expect(Math.abs(estimateRoot(audio, sampleRate).hz - hz)).toBeLessThan(1)
+    expect(Math.abs(Math.max(...audio) - gain)).toBeLessThan(.04)
+  }
+})
+
+for (const format of ['mp4', 'mov']) {
+  test(`Add sample extracts mono ${format} audio and makes a playable instrument in Sound Lab`, async ({ page }) => {
+    await page.goto('/')
+    await library(page)
+    const picker = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Add sample' }).click()
+    const chooser = await picker
+    expect(chooser.isMultiple()).toBe(true)
+    const accept = await chooser.element().getAttribute('accept')
+    expect(accept).toContain('audio/*')
+    expect(accept).toContain('video/*')
+    await chooser.setFiles('tests/fixtures/tone.' + format)
+    await expect(page.locator('.recording')).toContainText(/tone.wav.*Mono.*44.1 kHz/)
+    await page.getByRole('button', { name: 'Make instrument' }).click()
+    await expect(page.locator('dialog [role=status]')).toContainText('A4')
+    await page.getByRole('button', { name: 'Create instrument' }).click()
+    await expect(page.locator('.sampler canvas')).toBeVisible()
+    expect(+await page.getByLabel('Trim end', { exact: true }).inputValue()).toBeGreaterThan(21000)
+    await page.getByRole('button', { name: 'A4', exact: true }).click()
+  })
+}
+
+test('a drop with video-only media rejects the batch and allows a new selection', async ({ page }) => {
+  await page.goto('/')
+  await library(page)
+  const silent = await readFile('tests/fixtures/video-only.mp4')
+  await page.locator('.sample-empty').evaluate((zone, files) => {
+    const dataTransfer = new DataTransfer()
+    for (const [name, bytes] of files) dataTransfer.items.add(new File([Uint8Array.from(bytes)], name))
+    zone.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+  }, [['voice.wav', [...wav().buffer]], ['video-only.mp4', [...silent]]])
+  await expect(page.locator('dialog .failure')).toContainText(/video-only.mp4.*audio track/i)
+  await expect(page.locator('.recording')).toHaveCount(0)
+  await page.locator('dialog input[type=file]').setInputFiles(await mp3())
+  await expect(page.locator('.recording')).toContainText('Two.notes.wav')
+  await expect(page.locator('.recording')).toHaveCount(1)
+})
+
+test('recordings stay separate from code and canceled or oversized conversions add nothing', async ({ page }) => {
+  await page.goto('/')
+  const song = await mp3()
+  await load(page, [song, { name: 'beat.strudel', mimeType: 'text/plain', buffer: Buffer.from("s('bd')") }])
+  await expect(page.locator('dialog .failure')).toContainText('separately from code')
+  const input = page.locator('dialog input[type=file]')
+  const newSet = page.getByLabel('Open code as a new Strudel set')
+  await newSet.check()
+  await input.setInputFiles(song)
+  await expect(page.locator('dialog .failure')).toContainText('new Strudel set')
+  await newSet.uncheck()
+  await page.evaluate(() => {
+    // PCM alone fills the limit, so the WAV header would push it over.
+    OfflineAudioContext.prototype.decodeAudioData = async () => ({ length: 2 ** 24, numberOfChannels: 2 })
+  })
+  await input.setInputFiles(song)
+  await expect(page.locator('dialog .failure')).toContainText('64 MiB')
+  await page.evaluate(() => {
+    OfflineAudioContext.prototype.decodeAudioData = () => new Promise(resolve => { window.resumeDecode = resolve })
+  })
+  await input.setInputFiles(song)
+  await page.waitForFunction(() => !!window.resumeDecode)
+  await expect(page.locator('dialog [role=status]')).toContainText('Converting Two.notes.MP3 to WAV')
+  await close(page)
+  await page.evaluate(() => {
+    window.resumeDecode({ numberOfChannels: 1, length: 1, sampleRate: 44100,
+      getChannelData() { window.encoded = true; return Float32Array.of(.5) } })
+  })
+  await library(page)
+  expect(await page.evaluate(() => window.encoded)).toBeUndefined()
+  await expect(page.locator('.recording')).toHaveCount(0)
+})
+
+test('the original MP3 can repair an offline conversion by checksum', async ({ page }) => {
+  await page.goto('/')
+  const song = await mp3()
+  await load(page, song)
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await saved(page)
+  await removeMedia(page)
+  await page.reload()
+  await library(page)
+  const picker = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Relink WAV' }).click()
+  const chooser = await picker
+  expect(chooser.isMultiple()).toBe(false)
+  await chooser.setFiles({ ...song, name: 'renamed.mp3', mimeType: 'audio/mpeg' })
+  await expect(page.getByRole('button', { name: 'Preview Two.notes.wav' })).toBeEnabled()
+  await expect(page.locator('.recording')).toHaveCount(1)
+})
 
 test('a large WAV survives reload and restores twice independently in a fresh browser without playback', async ({ page, browser }) => {
   await page.goto('/')

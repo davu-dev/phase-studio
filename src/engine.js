@@ -1,3 +1,4 @@
+import { encodeAudio } from './platform/encode.js'
 import { commitDevices, stopDevices } from './platform/devices.js'
 import { renderOptions } from './strudel/workspace.js'
 import { capturedWindows } from './arrange/played.js'
@@ -1111,28 +1112,6 @@ async function start(song, options, levels) {
   }
 }
 
-function encode(buffer, format, normalize, signal, progress) {
-  signal.throwIfAborted()
-  const rate = buffer.sampleRate
-  const data = Array.from({ length:buffer.numberOfChannels }, (_,i)=>buffer.getChannelData(i).slice())
-  const worker = new Worker(new URL('./engine-encoder.js', import.meta.url), { type: 'module' })
-  let abort
-  return new Promise((resolve, reject) => {
-    abort = () => reject(signal.reason)
-    signal.addEventListener('abort', abort, { once: true })
-    worker.onmessage = ({ data }) => {
-      if (data.error != null) reject(new Error(data.error))
-      else if (data.result) resolve(data.result)
-      else progress(data.progress)
-    }
-    worker.onerror = (e) => reject(new Error(e.message || 'Could not load the audio encoder.'))
-    worker.postMessage({ data, rate, format, normalize }, data.map(samples=>samples.buffer))
-  }).finally(() => {
-    signal.removeEventListener('abort', abort)
-    worker.terminate()
-  })
-}
-
 // Schedule in short sections so that multi-minute songs do not allocate
 // every oscillator, envelope and filter up front. Engines without offline
 // suspend/resume can render the same graph in a single pass.
@@ -1226,7 +1205,7 @@ export async function renderSong(song, {
   }
   signal.throwIfAborted()
   onProgress?.(0.65)
-  const blob = await encode(buffer, format, normalize, signal, (p) => onProgress?.(0.65 + 0.35 * p))
+  const blob = await encodeAudio(buffer, format, normalize, signal, (p) => onProgress?.(0.65 + 0.35 * p))
   signal.throwIfAborted()
   samples.commit()
   onProgress?.(1)

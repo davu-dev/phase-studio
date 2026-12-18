@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { AudioLines, Link, Play, Search, Square, Tags, Trash2, Upload } from 'lucide-react'
 import { IconButton, Modal } from '../ui'
 import { previewWav, verifyWav } from '../platform/media'
+import { isRecording, recordingAccept } from '../platform/recordingImport'
 import './library.css'
 
 function Recording({ asset, ready, playing, toggle, relink, edit, actions }) {
@@ -26,7 +27,7 @@ function Recording({ asset, ready, playing, toggle, relink, edit, actions }) {
       </div>
       {ready === false && <div className="sample-relink">
         <small>Offline · {asset.id.slice(0, 10)}</small>
-        <button className="secondary" onClick={relink}><Link />Relink WAV</button>
+        <button className="secondary" title="Choose the original file or the WAV from a backup" onClick={relink}><Link />Relink WAV</button>
       </div>}
       <label className="sample-tags">
         <Tags size={16} />
@@ -48,7 +49,9 @@ export default function Library({ song, readAsset, load, update, close, prefs, a
   const [packs, showPacks] = useState(false)
   const [query, search] = useState('')
   const [status, setStatus] = useState(new Map())
-  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState('')
+  const [hover, setHover] = useState(false)
+  const busy = !!progress
   const [playing, setPlaying] = useState(null)
   const [error, fail] = useState('')
   const input = useRef(), target = useRef(), pending = useRef(), preview = useRef()
@@ -103,25 +106,26 @@ export default function Library({ song, readAsset, load, update, close, prefs, a
     }
   }
   function choose(id) {
+    if (busy) return
     target.current = id
     input.current.multiple = !id
     input.current.click()
   }
-  async function add(files) {
-    if (!files.length) return
+  async function add(files, relinkId) {
+    if (!files.length || busy) return
     fail('')
-    if (files.some(file => !/\.wav$/i.test(file.name))) return fail('Choose WAV audio files.')
+    if (!files.every(isRecording)) return fail('Choose an audio file or a video with sound.')
     const controller = new AbortController()
     pending.current?.abort()
     pending.current = controller
-    setBusy(true)
+    setProgress('Reading files…')
     try {
-      await load(files, controller.signal, target.current)
+      await load(files, controller.signal, { relinkId, onStatus: setProgress })
       search('')
     } catch (error) {
       if (!controller.signal.aborted) fail(error.message)
     } finally {
-      if (!controller.signal.aborted) setBusy(false)
+      if (!controller.signal.aborted) setProgress('')
     }
   }
   function edit(asset, type, payload) {
@@ -139,32 +143,38 @@ export default function Library({ song, readAsset, load, update, close, prefs, a
         <button className={packs ? 'secondary':'primary'} onClick={()=>showPacks(false)}>Recordings</button>
         <button className={packs ? 'primary':'secondary'} disabled={busy} onClick={()=>{ preview.current?.abort(); showPacks(true) }}>Packs</button>
       </div>
-      {packs ? <Packs song={song} sampleHost={sampleHost} readAsset={readAsset} prefs={prefs} status={sampleStatus} update={update} /> : <>
-      <div className="sample-toolbar">
-        <label className="sample-search"><Search size={17} />
-          <input type="search" aria-label="Search samples" placeholder="Name or tag" value={query}
-            onChange={e => search(e.target.value)} />
-        </label>
-        <input hidden ref={input} type="file" accept=".wav" onChange={e => {
-          add([...e.target.files])
-          e.target.value = ''
-        }} />
-        <button disabled={busy} className="primary" onClick={() => choose()}><Upload />Add WAV</button>
-      </div>
-      {busy && <p role="status">Checking WAVs…</p>}
-      {error && <p className="failure" role="alert">{error}</p>}
-      {files.length ? <ul className="sample-list">
-        {files.map(asset => <Recording key={asset.id} asset={asset} ready={status.get(asset.id)}
-          playing={playing === asset.id} toggle={() => toggle(asset)} actions={actions}
-          relink={() => choose(asset.id)} edit={(...args) => edit(asset, ...args)} />)}
-      </ul> : <div className="sample-empty">
-        <AudioLines size={32} />
-        <strong>{query ? 'No matching recordings' : 'Add a recording to this project'}</strong>
-        <small>{query ? 'Try another name or tag.' : 'Mono or stereo WAV · 16/24-bit PCM or float32 · 64 MiB per file'}</small>
-      </div>}
-      {!!song.assets.length && <small>{song.assets.length} {song.assets.length === 1 ? 'sample' : 'samples'} ·
-        {' '}{(total / 1048576).toFixed(2)} MiB · Original WAVs included in project backups</small>}
-    </>}
+      {packs ? <Packs song={song} sampleHost={sampleHost} readAsset={readAsset} prefs={prefs} status={sampleStatus} update={update} /> :
+        <div className={hover ? 'recording-drop' : ''}
+          onDragOver={e => { e.preventDefault(); setHover(!busy) }}
+          onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }}
+          onDrop={e => { e.preventDefault(); setHover(false); add([...e.dataTransfer.files]) }}>
+          <div className="sample-toolbar">
+            <label className="sample-search"><Search size={17} />
+              <input type="search" aria-label="Search samples" placeholder="Search" title="Search by name or tag" value={query}
+                onChange={e => search(e.target.value)} />
+            </label>
+            <input hidden ref={input} type="file" multiple accept={recordingAccept} onChange={e => {
+              add([...e.target.files], target.current)
+              e.target.value = ''
+            }} />
+            <button disabled={busy} className="primary" title="Import audio or video" onClick={() => choose()}><Upload />Add sample</button>
+          </div>
+          {!!song.assets.length && !busy && <small className="sample-hint">Drop audio or video here to add samples as WAVs up to 64 MiB each.</small>}
+          {busy && <p role="status">{progress}</p>}
+          {error && <p className="failure" role="alert">{error}</p>}
+          {files.length ? <ul className="sample-list">
+            {files.map(asset => <Recording key={asset.id} asset={asset} ready={status.get(asset.id)}
+              playing={playing === asset.id} toggle={() => toggle(asset)} actions={actions}
+              relink={() => choose(asset.id)} edit={(...args) => edit(asset, ...args)} />)}
+          </ul> : <div className="sample-empty">
+            <AudioLines size={32} />
+            <strong>{query ? 'No matching recordings' : 'Drop audio or video here'}</strong>
+            <small>{query ? 'Try another name or tag.' : 'MP3, MP4 and other supported files convert to WAV on this device.'}</small>
+            {!query && <small>Up to 64 MiB per WAV</small>}
+          </div>}
+          {!!song.assets.length && <small>{song.assets.length} {song.assets.length === 1 ? 'sample' : 'samples'} ·
+            {' '}{(total / 1048576).toFixed(2)} MiB · Project backups include the WAV files</small>}
+        </div>}
     </Modal>
   )
 }

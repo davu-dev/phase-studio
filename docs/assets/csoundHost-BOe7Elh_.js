@@ -1,4 +1,4 @@
-import{l as y,a as w,_ as g}from"./index-D7wmyYxP.js";const S=`; returns value of given key in given "string map"
+import{l as y,a as w,_ as g}from"./index-EBE-sNZm.js";const S=`; returns value of given key in given "string map"
 ; keymap("freq", "note/c3/freq/220/gain/0.5")
 ; yields "220"
 opcode keymap, S, SS

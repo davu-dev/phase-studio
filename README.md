@@ -160,7 +160,7 @@ Phase remembers the latest 8,192 audible track onsets in memory from the most re
 
 ## Play a recording
 
-1. Use a recording of one steady note. Open **Samples** and import the WAV. Phase accepts mono or stereo PCM (16 or 24 bit) and 32-bit float WAVs at 8–192 kHz, up to 64 MiB each.
+1. Open **Samples → Add sample** or drop audio or video into **Samples**. You can also use **Import**. Try an MP3 or an MP4 with one steady note.
 2. Select **Make instrument**, listen and check the suggested root note. For a hum at 220 Hz, use A3. Set the root manually for a noisy or unpitched source.
 3. Choose **Create instrument**. In Sound Lab, trim silence, set fades and try the keys. For a long note choose **Sustain** and set a loop inside the steady part of the recording. Use the crossfade to smooth the join. Edits preserve the original recording.
 4. Click **Add pattern** or use the displayed selector in Code. For an instrument named `amber_hum`, this plays the recorded pitch and the octave above.
@@ -168,6 +168,10 @@ Phase remembers the latest 8,192 audible track onsets in memory from the most re
 ```js
 note("a3 a4").s("amber_hum")
 ```
+
+Phase extracts the audio on your device and saves it as a 44.1 kHz, 16-bit WAV without normalizing the level. Mono and stereo stay intact. Surround audio mixes down to stereo. Other formats such as M4A, FLAC, Ogg, WebM and MOV depend on the audio codecs your browser can decode. The project and its backups include the WAV. Keep the source file if you need the original video or compressed audio.
+
+Existing mono or stereo WAVs keep their exact bytes and sample rate. Phase accepts 16- or 24-bit PCM and 32-bit float WAVs at 8–192 kHz. Each WAV can be up to 64 MiB after conversion, about 6 minutes 20 seconds of converted stereo audio. Choose up to 256 MiB of source files per batch.
 
 For percussion, slice a recording into pads. To use a recording as a backing track, choose **Place in Arrange** or **Place at playhead** in Samples. Select its waveform to adjust the offset, length, fades and loop. Audio regions play in Arrange and appear in audio exports. Keep a project backup to move the recording with its edits.
 
@@ -206,7 +210,7 @@ Open the project menu and choose **Previous versions** to restore one of the las
 
 If **Unsaved changes** appears, select it to export each pending project with its latest draft or retry a failed write. When another tab changed the same project, choose **Save as copy** to keep both versions. If storage could not open, the session is temporary. Export your edits before reloading. Clearing site data removes local projects. Keep backups before changing browsers, ports or computers.
 
-Projects and instruments can share an original WAV. If it goes missing, use **Relink WAV** to supply the exact original file. A renamed copy works. A different recording with the same name fails the checksum. If a complete backup fails, review any listed omissions and extract the files in a `.recovery.zip` manually.
+Projects and instruments can share a WAV. If it goes missing, use **Relink WAV** and select the original file. A renamed copy works if the WAV checksum matches. Browsers can decode compressed audio slightly differently. If reconverting the source gives a mismatch, select the matching WAV from the backup’s `assets` folder. If a complete backup fails, review any listed omissions and extract the files in a `.recovery.zip` manually.
 
 Code and patch imports are limited to 4,000,000 bytes per batch. ZIP archives also have a 4,000,000-byte limit on expanded code. After a code import, the project can contain up to 256 code files (including the blank starter file) and 4,000,000 UTF-8 bytes of code in total. An audio bundle uses up to 256 MiB expanded per part. A project can use up to 32,000,000 bytes of JSON to allow for escaping, sounds and other settings. The same code limits apply inside audio bundles. You can still edit and export larger songs. If Phase warns that a backup cannot be imported whole, keep the backup and split the code into smaller projects for import.
 

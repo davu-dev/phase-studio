@@ -1,4 +1,5 @@
 import { OfflineStatus } from './platform/OfflineStatus.jsx'
+import { recordingAccept } from './platform/recordingImport'
 import { liveRequirements } from './strudel/workspace.js'
 import { conflicts } from './strudel/profile.js'
 import { RuntimePicker, SetWarning } from './strudel/RuntimePicker'
@@ -420,9 +421,17 @@ function ImportDialog({ close, load }) {
   const { read, error, dismiss } = useDialogRead(close)
   const [hover, setHover] = useState(false)
   const [newSet, setNewSet] = useState(false)
+  const [progress, setProgress] = useState('')
   const input = useRef()
   function select(files) {
-    if (files.length) read(signal => load([...files], signal, null, newSet))
+    if (files.length) read(async signal => {
+      setProgress('')
+      try {
+        await load([...files], signal, { newSet, onStatus: setProgress })
+      } finally {
+        if (!signal.aborted) setProgress('')
+      }
+    })
   }
   return (
     <Modal title="Import" onClose={dismiss}>
@@ -431,7 +440,7 @@ function ImportDialog({ close, load }) {
         ref={input}
         type="file"
         multiple
-        accept=".strudel,.js,.mjs,.txt,.orc,.json,.zip,.wav"
+        accept={'.strudel,.js,.mjs,.txt,.orc,.json,.zip,' + recordingAccept}
         onChange={(e) => {
           select(e.target.files)
           e.target.value = ''
@@ -453,6 +462,7 @@ function ImportDialog({ close, load }) {
       >
         <Upload size={24} /> Drop files or click to browse
       </button>
+      {progress && <p role="status">{progress}</p>}
       <label className="dialog-line">
         Open code as a new Strudel set
         <input type="checkbox" checked={newSet} onChange={e=>setNewSet(e.target.checked)}/>
@@ -466,9 +476,9 @@ function ImportDialog({ close, load }) {
       <p className="info-row">
         <AudioLines /> Load a Phase sound from a .patch.json file.
       </p>
-      <p className="info-row">
-        <Music2 /> Add WAVs to Sample library, up to 64 MiB each.
-      </p>
+      {!newSet && <p className="info-row">
+        <Music2 /> Add audio or video to Samples. Phase converts supported files to WAV locally, up to 64 MiB per WAV.
+      </p>}
       <p className="info-row">
         <FolderOpen /> Open a .phase.zip or .phase.json backup as a new project. Select all numbered parts together.
       </p>

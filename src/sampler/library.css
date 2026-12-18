@@ -12,6 +12,12 @@
 .sample-toolbar button {
   height: 40px;
 }
+.sample-hint { margin-top: 10px }
+.recording-drop {
+  outline: 2px dashed var(--gold);
+  outline-offset: 6px;
+  border-radius: 8px;
+}
 .sample-search, .sample-tags {
   color: #a1a5ae;
   position: relative;

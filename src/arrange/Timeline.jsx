@@ -382,7 +382,7 @@ export default function Timeline({
           {(!!assets.size || !tracks.length) && <div className="track-row new-row">
             <div className="rail-label"><AudioLines />Audio</div>
             <div className="new-lane" {...drop()}>
-              <button onClick={openSamples}><Plus />{assets.size ? 'Drop a sample here for a new track' : 'Add WAV from Samples'}</button>
+              <button onClick={openSamples}><Plus />{assets.size ? 'Drop a sample here for a new track' : 'Add audio from Samples'}</button>
             </div>
           </div>}
           <div className="time-overlay">

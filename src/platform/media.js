@@ -94,7 +94,7 @@ export function checkWavInfo(asset, bytes) {
 }
 
 export async function verifyWav(asset, bytes) {
-  if (!bytes) throw Error(asset.name + ' is offline. Relink the original WAV in Sample library.')
+  if (!bytes) throw Error(asset.name + ' is offline. Relink the original file in Sample library.')
   if (await sha256(bytes) !== asset.id) throw Error('WAV checksum mismatch for ' + asset.name + '. Relink the original.')
   checkWavInfo(asset, bytes)
 }

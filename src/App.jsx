@@ -92,7 +92,8 @@ import {
   clamp,
 } from './project'
 import { openStore } from './platform/store'
-import { checkSpace, checkWavSize, ingestWav, sha256 } from './platform/media'
+import { checkSpace, sha256 } from './platform/media'
+import { ingestRecording, isRecording, isWav } from './platform/recordingImport'
 import { checkBundleLimits, maxBundleBytes, maxBundleEntries, unpackSong } from './studio/bundle'
 import { recordPerformance } from './arrange/performance'
 import { applyBatch } from './studio/edits'
@@ -988,7 +989,7 @@ function StudioView({ initial, store }) {
       </>
     )
   }
-  async function load(list, signal, relinkId, newSet = false) {
+  async function load(list, signal, { relinkId, newSet, onStatus } = {}) {
     const revision = history.current.revision
     function checkTarget() {
       signal.throwIfAborted()
@@ -1000,7 +1001,8 @@ function StudioView({ initial, store }) {
       checkBackupLimits(applyBatch(song, { projectId: song.id, revision, selection, edits }))
       update(selection, edits)
     }
-    if (newSet && list.some(f=>/\.json$|\.wav$|\.phase.*\.zip$/i.test(f.name)))
+    const recordings = list.some(isRecording)
+    if (newSet && (recordings || list.some(f=>/\.json$|\.phase.*\.zip$/i.test(f.name))))
       throw Error('Choose code files or a ZIP of patterns for the new Strudel set.')
     const size = list.reduce((a, f) => a + f.size, 0)
     async function preflight(assets) {
@@ -1014,20 +1016,26 @@ function StudioView({ initial, store }) {
       checkTarget()
       return missing
     }
-    if (list.some(f => /\.wav$/i.test(f.name))) {
-      if (!list.every(f => /\.wav$/i.test(f.name))) throw Error('Import WAVs separately from code or backups.')
-      if (relinkId && list.length !== 1) throw Error('Select one matching WAV to relink.')
-      for (const file of list) checkWavSize(file.size)
+    if (recordings) {
+      if (!list.every(isRecording)) throw Error('Import audio and video separately from code or backups.')
+      if (relinkId && list.length !== 1) throw Error('Select one matching recording to relink.')
       if (size > maxBundleBytes || list.length + 2 > maxBundleEntries)
-        throw Error('Choose up to 1,022 WAVs totaling at most 256 MiB.')
+        throw Error('Choose up to 1,022 recordings totaling at most 256 MiB.')
       const incoming = new Map()
+      let wavBytes = 0
       for (const file of list) {
         checkTarget()
-        const item = await ingestWav(await file.arrayBuffer(), file.name)
+        onStatus?.(isWav(file) ? 'Checking ' + file.name + '…' : 'Converting ' + file.name + ' to WAV…')
+        const item = await ingestRecording(file, signal)
+        checkTarget()
         if (relinkId && item.asset.id !== relinkId)
-          throw Error('The audio does not match. Choose the original WAV, even if its name changed.')
-        if (!incoming.has(item.asset.id)) incoming.set(item.asset.id, item)
+          throw Error('The audio does not match. Choose the original file or the exact WAV from a project backup.')
+        if (incoming.has(item.asset.id)) continue
+        wavBytes += item.bytes.length
+        if (wavBytes > maxBundleBytes) throw Error('Converted WAVs exceed 256 MiB. Import fewer recordings at once.')
+        incoming.set(item.asset.id, item)
       }
+      onStatus?.('Checking storage…')
       const edits = [...incoming.values()].filter(({ asset }) => !project.assets.some(a => a.id === asset.id))
         .map(({ asset }) => ({ type: 'add', targetId: project.id, payload: { asset } }))
       const detached = project.sampleLocks?.detached
@@ -1045,7 +1053,7 @@ function StudioView({ initial, store }) {
       notify(edits.some(e=>e.type==='add') ? 'Added to Sample library' : edits.length || media.length ? 'Audio relinked' : 'Already in Sample library')
       return
     }
-    if (relinkId) throw Error('Choose the original WAV to relink.')
+    if (relinkId) throw Error('Choose the original recording to relink.')
     if (list.some(f => /\.phase(?:\s*\(\d+\)|[ -]\d+)?\.zip$/i.test(f.name))) {
       const { song, assets, external } = await unpackSong(list, signal)
       checkLive(song)
