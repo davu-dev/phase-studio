@@ -1,3 +1,4 @@
+import { resolveWavetable } from '../strudel/wavetable.js'
 import { orchestraLoader } from './orchestras.js'
 import presets from '../strudel/dsp/presets.json' with { type: 'json' }
 import { sampleVoice, onSampleEnded } from '../sampler/voice.js'
@@ -290,10 +291,11 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       signal.throwIfAborted()
       const entry = registry.get(sampleKey(selector,bank))
       if (!entry) return
-      if (entry.wavetable && pitch?.wt != null) {
-        if (!Number.isFinite(+pitch.wt)) throw Error('Use a wavetable position between 0 and 1.')
-        index = Math.round(Math.max(0, Math.min(1, +pitch.wt)) * (entry.zones[0].urls.length - 1))
-      }
+      const loadIndex = i => loadSelection(entry, selector, bank, i, pitch)
+      if (entry.wavetable) return resolveWavetable(entry.zones[0].urls.length, index, pitch, loadIndex)
+      return loadIndex(index)
+    }
+    async function loadSelection(entry, selector, bank, index, pitch) {
       const choices = selectSamples(entry,selector,bank,index,pitch)
       // Stage the entire note before any of its layers can be pinned.
       for (const hit of choices) {
@@ -312,7 +314,6 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       if (hits.size > 4096) throw Error('Too many sample choices. Split this performance.')
       // Keep loop metadata in the pinned manifest instead of duplicating
       // it in the portable hit schema. Return a separate playback copy.
-      if (entry.wavetable) return { ...hit, wavetable:true }
       if (entry.zones[0].soundfont) {
         const layers = choices.map(choice => {
           const zone = entry.zones.find(z => z.urls.includes(choice.url))

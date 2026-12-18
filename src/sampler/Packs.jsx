@@ -141,7 +141,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       }
       const preset = kind === 'table' || kind === 'ir'
         ? await importWave(file, kind, previous?.map._wave?.size ?? frame, previous?.id, previous?.name)
-        : await importSoundfont(file, previous?.id, previous?.map._soundfont?.index ?? (kind === 'bank' ? index : undefined))
+        : await importSoundfont(file, previous?.id, previous?.map._soundfont?.index ?? (kind === 'bank' ? index : undefined), previous?.map._soundfont)
       if (kind === 'gm') {
         if (preset.folder.name !== programs[index]) throw Error('Unexpected instrument from this source.')
         preset.folder.map._soundfont.download = index
@@ -157,10 +157,15 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
         throw Error(folder.name + ' is already in this project. Reconnect or remove it first.')
       await applyPack({ folders:[...packs.folders, folder] }, handles, signal)
       const zones = Object.values(folder.map._soundfont?.zones ?? {})
-      const notes = zones.length && ![60,64,67].every(p=>zones.some(z=>z.low<=p && p<=z.high))
-        ? Math.round((zones[0].low+zones[0].high)/2) : '"c4 e4 g4"'
+      const atDefault = zones.filter(z => (z.velocityLow ?? 0) <= 90 && (z.velocityHigh ?? 127) >= 90)
+      const lead = atDefault[0] ?? zones[0]
+      const notes = lead && ![60,64,67].every(p=>atDefault.some(z=>z.low<=p && p<=z.high))
+        ? Math.round((lead.low+lead.high)/2) : '"c4 e4 g4"'
+      const velocity = lead && !atDefault.length
+        ? '.velocity(' + ((lead.velocityLow + lead.velocityHigh) / 254).toFixed(4) + ')' : ''
+      const sweep = kind === 'table' && handles.size > 1 && song.profile === 'strudel'
       const example = kind === 'ir' ? 's("bd sd").room(0.6).ir("' + folder.name + '")'
-        : 'note(' + notes + ').s("' + folder.name + '")' + (kind === 'table' ? '.wt("0 0.5 1")' : '')
+        : 'note(' + notes + ').s("' + folder.name + '")' + (sweep ? '.wt(0).wtrate(1).wtdepth(1)' : kind === 'table' ? '.wt(0.5)' : velocity)
       setConnected((kind === 'ir' && song.profile !== 'strudel' ? 'In a Strudel set · ' : 'Ready · ') + example)
     })
   }
@@ -237,7 +242,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
         <button className="secondary" disabled={!!busy} onClick={()=>{reconnect.current=undefined; bankInput.current.click()}}>Open SF2 bank</button>
         <button className="secondary" disabled={!!busy} onClick={()=>{reconnect.current=undefined; waveKind.current='ir'; waveInput.current.click()}}>Import impulse response</button>
       </div>
-      <small>SF2 reads a single melodic layer at velocity 90. In Strudel, use a mono or stereo impulse WAV up to 12 seconds.</small>
+      <small>SF2 plays matching key and velocity layers together. Use .velocity(0.5) to change dynamics. The default is MIDI 90. Impulse WAVs can be mono or stereo, up to 12 seconds.</small>
       {bank && <div className="pack-form">
         <select aria-label="SF2 preset" value={bank.index} onChange={e=>setBank({...bank,index:+e.target.value})}>
           {bank.choices.map(x=><option key={x.index} value={x.index}>{x.bank} · {x.program} · {x.name}</option>)}
@@ -250,7 +255,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
         </select>
         <button className="secondary" disabled={!!busy} onClick={()=>{reconnect.current=undefined;waveKind.current='table';waveInput.current.click()}}>Import wavetable</button>
       </div>
-      <small>Choose a WAV with up to 256 equal cycles. Use .wt(0) for the first and .wt(1) for the last.</small>
+      <small>Choose a WAV with up to 256 equal cycles. Blend with .wt(0.5) or sweep the table with .wt(0).wtrate(1).wtdepth(1) in Strudel.</small>
       <div className="pack-form">
         <select aria-label="General MIDI instrument" value={program} onChange={e=>setProgram(+e.target.value)}>
           {programs.map((name,i)=><option key={i} value={i}>{i} · {name}</option>)}
@@ -291,11 +296,13 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
         {!!list.length && <ul className="sample-list">
           {list.slice(0,limit).map(entry=><li key={entry.name} className="recording">
             <details>
-              <summary>{entry.name} · {entry.zones.length>1 ? entry.zones.length+' roots' :
+              <summary>{entry.name} · {entry.layered ? entry.zones.length+' SF2 zones' : entry.zones.length>1 ? entry.zones.length+' roots' :
                 entry.zones[0].urls.length + (entry.zones[0].urls.length===1?' variant':' variants')}</summary>
               <small>{entry.attribution} · {entry.license}</small>
               {entry.zones.map(zone=> <div key={zone.root+'-'+zone.note}>
-                {zone.note && <strong>{zone.note}</strong>}
+                {entry.layered
+                  ? <strong>Keys {zone.soundfont.low}–{zone.soundfont.high} · Velocity {zone.soundfont.velocityLow}–{zone.soundfont.velocityHigh}</strong>
+                  : zone.note && <strong>{zone.note}</strong>}
                 {zone.urls.map((path,index)=><div className="sample-summary" key={index}>
                   <IconButton title={'Preview '+entry.name+' '+(zone.note??'')+':'+index} disabled={!!busy}
                     onClick={()=>run('Previewing '+entry.name,signal=>previewPack(host,song,entry,zone,index,readAsset,prefs.volume,signal))}>

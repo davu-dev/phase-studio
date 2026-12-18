@@ -1,3 +1,4 @@
+import { wavetableVoice } from './strudel/wavetable.js'
 import { sampleVoice, onSampleEnded } from './sampler/voice.js'
 import { secondsAt } from './studio/time.js'
 import { loadBuffer } from './sampler/buffers.js'
@@ -334,8 +335,11 @@ export function createSynth(ctx, destination, patches = [], media) {
       const buffers = hit ? media?.packBuffers ?? media?.buffers : media?.buffers
       const buffer = preview?.buffer ?? buffers?.get(sample.assetId)
       if (!buffer) return
-      sampled = sampleVoice(ctx, buffer, sample, { value:e, plan, start, gateLimit, elapsed, groups, buffers:preview?.buffers ?? buffers,
-        duration: preview ? preview.seconds ?? Infinity : duration })
+      const options = { value:e, plan, start, gateLimit, elapsed, groups, buffers:preview?.buffers ?? buffers,
+        duration: preview ? preview.seconds ?? Infinity : duration }
+      sampled = sample.wavetable && sample.cycles
+        ? wavetableVoice(ctx, options.buffers, sample, options, rate)
+        : sampleVoice(ctx, buffer, sample, options)
       if (!sampled) return
       signal = sampled.output
       length = sampled.length

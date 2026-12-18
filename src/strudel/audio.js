@@ -4,6 +4,7 @@ import { SuperdoughAudioController } from './dsp/superdoughoutput.mjs'
 import { withController } from './dsp/audioContext.mjs'
 import { createOutputs } from './outputs.js'
 import { voices, validateVoice } from './instruments.js'
+import { prepareWavetable, wavetableVoice } from './wavetable.js'
 import { sampleVoice, onSampleEnded } from '../sampler/voice.js'
 import { drumBuffer, drumNames } from '../synthDrums.js'
 import { soundKey, eventSpeed } from '../synthVoices.js'
@@ -17,7 +18,7 @@ export function prepareAudio(ctx) {
     const url = new URL('./dsp/worklets.mjs', import.meta.url)
     loaded.set(
       ctx,
-      ctx.audioWorklet.addModule(url.href).catch((error) => {
+      Promise.all([ctx.audioWorklet.addModule(url.href), prepareWavetable(ctx)]).catch((error) => {
         loaded.delete(ctx)
         throw new Error('Unable to load the bundled Strudel processors. ' + error.message)
       }),
@@ -26,11 +27,14 @@ export function prepareAudio(ctx) {
   return loaded.get(ctx)
 }
 
-function sampleSource(ctx, media, event, sample) {
+function sampleSource(ctx, media, event, sample, cps) {
   const buffer = (event.sample ? media.packBuffers : media.buffers).get(sample.assetId)
   if (!buffer) throw Error('Relink the missing sample before playing this pattern.')
   return (start, onEnded) => {
-    const hit = sampleVoice(ctx, buffer, sample, { ...event, start, plan: event.samplePlan, groups: media.groups, buffers:media.packBuffers })
+    const options = { ...event, start, plan: event.samplePlan, groups: media.groups, buffers: media.packBuffers }
+    const hit = sample.wavetable
+      ? wavetableVoice(ctx, media.packBuffers, sample, options, cps)
+      : sampleVoice(ctx, buffer, sample, options)
     if (!hit) return
     let node = hit.output
     if (sample.soundfont) {
@@ -84,7 +88,7 @@ export function createAudioHost(ctx, destination, media, options = {}) {
     const s = soundKey(event.value.s ?? event.value.sound) || 'triangle'
     const sample = event.sample ?? media?.instruments.get(s)
     const prepared = sample
-      ? sampleSource(ctx, media, event, sample)
+      ? sampleSource(ctx, media, event, sample, cps)
       : Object.hasOwn(drumNames, s)
         ? drumSource(ctx, event, s)
         : null
