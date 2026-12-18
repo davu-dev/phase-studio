@@ -3,7 +3,7 @@ import { basicSetup } from 'codemirror'
 import { Compartment, EditorState, Prec, StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView, keymap } from '@codemirror/view'
 import { javascript, javascriptLanguage } from '@codemirror/lang-javascript'
-import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
+import { indentUnit, HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { indentWithTab, redo, toggleLineComment, undo } from '@codemirror/commands'
 import { closeCompletion, snippetCompletion } from '@codemirror/autocomplete'
 import { openSearchPanel, search } from '@codemirror/search'
@@ -52,7 +52,10 @@ const patterns = {
   delayfeedback: 'feedback',
   distort: 'drive',
   vib: 'vibrato',
-  wt: 'wavetable position',
+  wt: 'wavetable position · 0 to 1',
+  ir: 'impulse response · sample name',
+  irbegin: 'impulse start · 0 to 1',
+  irspeed: 'impulse speed · negative for reverse',
   speed: 'signed playback rate',
   begin: 'sample start',
   end: 'sample end',
@@ -96,7 +99,7 @@ const patterns = {
   fmh: 'FM harmonic ratio',
   crush: 'bit depth',
   phaser: 'phaser rate',
-  csound: 'Csound instrument · Strudel Live',
+  csound: 'Csound instrument · Live and Arrange',
   csoundm: 'Csound instrument with MIDI p-fields',
   midi: 'selected output · Connections',
   midichan: 'MIDI channel 1–16',
@@ -105,17 +108,20 @@ const patterns = {
   serial: 'baud rate · Connections',
   mqtt: 'selected broker · Connections',
   beat: 'active beats, step count',
-  ...Object.fromEntries(['punchcard','pianoroll','scope','spectrum','pitchwheel','spiral','wordfall','print']
+  ...Object.fromEntries(['punchcard','pianoroll','scope','spectrum','meter','spectrogram','pitchwheel','spiral','wordfall','print']
     .flatMap(name=>[[name,'Visualizer · Strudel Live'],['_'+name,'inline · Strudel Live']])),
 }
 const globals = {
   initHydra: 'start a WebGL visual · Strudel Live',
   H: 'modulate Hydra with a pattern',
   loadCsound: 'inline orchestra text',
+  loadOrc: 'review a remote HTTPS orchestra',
+  setCsoundLatency: 'live return compensation · 0–80 ms',
   midin: 'controller input · Connections',
   midikeys: 'note input · Connections',
   websocket: 'JSON input · Connections',
   gamepad: 'controller index · Connections',
+  micBand: 'microphone band · 0 to 7',
   samples: 'register sample map',
   setcpm: 'cycles per minute',
   setcps: 'cycles per second',
@@ -141,7 +147,7 @@ const methods = functions(patterns)
 const topLevel = [
   ...methods,
   ...functions(globals),
-  ...['sine', 'saw', 'tri', 'square', 'rand', 'perlin', 'silence', 'mousex', 'mousey', 'mouseX', 'mouseY'].map((label) => ({
+  ...['sine', 'saw', 'tri', 'square', 'rand', 'perlin', 'silence', 'mousex', 'mousey', 'mouseX', 'mouseY', 'micPeak', 'micLevel'].map((label) => ({
     label,
     type: 'constant',
   })),
@@ -170,6 +176,19 @@ function completions(context, patches, packOptions) {
 }
 
 const wrapMode = new Compartment()
+const indentMode = new Compartment()
+function indentation(spaces = 2) {
+  return [EditorState.tabSize.of(spaces), indentUnit.of(' '.repeat(spaces))]
+}
+
+// Navigate the literal $ pattern markers without changing source or undo history.
+function jumpLayer(view, forward) {
+  const at = view.state.selection.main.head
+  const code = view.state.doc.toString()
+  const position = forward ? code.indexOf('$', at + 1) : at ? code.lastIndexOf('$', at - 1) : -1
+  const target = position >= 0 ? position : forward ? code.indexOf('$') : code.lastIndexOf('$')
+  if (target >= 0) view.dispatch({ selection:{ anchor:target }, scrollIntoView:true })
+}
 const highlightNotes = StateEffect.define()
 const liveMark = Decoration.mark({ class: 'cm-sounding' })
 const liveNotes = StateField.define({
@@ -306,6 +325,15 @@ function documentState(latest, selection, widgets) {
           latest.current.onCommit({anchor,head})
         },
         keydown(event, view) {
+          if (latest.current.strudelKeys && event.altKey && !event.ctrlKey && !event.metaKey &&
+              !event.shiftKey && !event.isComposing && !event.getModifierState('AltGraph')) {
+            if (event.code === 'KeyQ' || event.code === 'KeyW') jumpLayer(view,event.code === 'KeyW')
+            else if (event.code === 'Enter') latest.current.onRun?.()
+            else if (event.code === 'Period') latest.current.onStop?.()
+            else return false
+            event.preventDefault()
+            return true
+          }
           if (!(event.ctrlKey || event.metaKey) || event.altKey) return false
           const key = event.key.toLowerCase()
           if (key !== 'z' && key !== 'y') return false
@@ -319,7 +347,7 @@ function documentState(latest, selection, widgets) {
         },
       })),
       javascript(),
-      EditorState.tabSize.of(2),
+      indentMode.of(indentation(latest.current.spaces)),
       search({ top: true }),
       EditorView.theme({}, { dark: true }),
       syntaxHighlighting(highlights),
@@ -400,12 +428,15 @@ const Editor = forwardRef(function Editor(props, ref) {
   }, [file.id])
 
   useLayoutEffect(() => {
-    editor.current.dispatch({ effects: wrapMode.reconfigure(wrap ? EditorView.lineWrapping : []) })
-  }, [file.id, wrap])
+    editor.current.dispatch({ effects: [
+      wrapMode.reconfigure(wrap ? EditorView.lineWrapping : []),
+      indentMode.reconfigure(indentation(props.spaces)),
+    ] })
+  }, [file.id, wrap, props.spaces])
 
   useLayoutEffect(() => {
     editor.current.requestMeasure()
-  }, [fontSize])
+  }, [fontSize, props.lineNumbers])
 
   useLayoutEffect(() => {
     const view = editor.current
@@ -451,7 +482,7 @@ const Editor = forwardRef(function Editor(props, ref) {
     [],
   )
 
-  return <div ref={container} className="phase-editor" style={{ '--code-size': fontSize + 'px' }} />
+  return <div ref={container} className="phase-editor" data-numbers={props.lineNumbers} data-active-line={props.activeLine} style={{ '--code-size': fontSize + 'px' }} />
 })
 
 export default Editor

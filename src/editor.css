@@ -197,3 +197,7 @@
     padding-right: 8px;
   }
 }
+
+.phase-editor[data-numbers='false'] .cm-gutters { display: none }
+.phase-editor[data-numbers='false'] .cm-editor .cm-content { padding-left: 16px }
+.phase-editor[data-active-line='false'] .cm-editor :is(.cm-activeLine, .cm-activeLineGutter) { background: transparent }

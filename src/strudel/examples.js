@@ -1,6 +1,42 @@
 // These examples use local instruments only. Opening one never evaluates it.
 export const examples = [
   {
+    title: 'Afterglow',
+    group: 'Three tracks · Ducking · Csound',
+    by: 'Phase Studio',
+    tags: 'Hydra, steps, sidechain, organ',
+    name: 'Rhythm.strudel',
+    code: `// @title Afterglow
+// Try the steps, then open Mixer → FX on Chords.
+setcpm(28)
+await initHydra({detectAudio:true})
+osc(8,0.06,1.1).rotate(a.fft[0]).kaleid(5)
+  .modulate(noise(3),0.15).out()
+
+$: s("bd").struct("x ~ ~ ~ x ~ ~ x x ~ ~ ~ x ~ ~ ~").gain(.8)
+$: s("sd").beat("4,12",16).gain(.36)
+$: s("hh*8").gain(slider(.16,0,.5,.01))._meter()`,
+    layers: [
+      {
+        name: 'Chords.strudel',
+        duck: true,
+        reverbSend: 0.28,
+        code: `// The rhythm track ducks these chords.
+note("<[d3,f3,a3,c4] [g2,bb2,d3,f3] [c3,e3,g3,b3] [a2,c3,e3,g3]>")
+  .gain(.36).csound("organ")`,
+      },
+      {
+        name: 'Glass.strudel',
+        delaySend: 0.24,
+        reverbSend: 0.18,
+        code: `// Move the pointer to open the filter.
+note("a4 [c5 a4] g4 ~ f4 [e4 d4] a3 ~")
+  .s("triangle").lpf(mousex.range(320,3200))
+  .attack(.01).decay(.2).sustain(.06).gain(.54)._spectrogram()`,
+      },
+    ],
+  },
+  {
     title: 'Glass steps',
     group: 'Slider · Pointer · Punchcard',
     code: `// Move the slider, then sweep the pointer across the studio.
@@ -40,7 +76,7 @@ $: note("d4 f4 a4 c5").s("sine").decay(0.2).sustain(0)`,
   {
     title: 'Small chapel',
     group: 'Csound · Organ · Live mix',
-    code: `// Use Record live mix to save the audio.
+    code: `// Try Export audio or Record live mix.
 setcpm(24)
 organ: note("[d3,f3,a3] [f3,a3,c4] [e3,g3,b3] [c3,e3,g3]")
   .gain(0.45).csound('organ')`,

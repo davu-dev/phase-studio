@@ -1,3 +1,4 @@
+import { OfflineStatus } from './platform/OfflineStatus.jsx'
 import { liveRequirements } from './strudel/workspace.js'
 import { conflicts } from './strudel/profile.js'
 import { RuntimePicker, SetWarning } from './strudel/RuntimePicker'
@@ -70,9 +71,17 @@ function NameDialog({ dialog: d, close }) {
     </Modal>
   )
 }
+const editorPresets = {
+  studio: {font:16, spaces:2, wrap:false, minimap:true, lineNumbers:true, activeLine:true},
+  compact: {font:13, spaces:2, wrap:true, minimap:false, lineNumbers:true, activeLine:true},
+  performance: {font:20, spaces:2, wrap:true, minimap:false, lineNumbers:false, activeLine:false},
+}
 const shortcuts = [
   ['Play / update all layers', '⌘ Enter'],
   ['Stop playback', '⌘ .'],
+  ['Strudel · play or update', 'Alt Enter'],
+  ['Strudel · stop', 'Alt .'],
+  ['Strudel · previous or next $', 'Alt Q / Alt W'],
   ['Save locally', '⌘ S'],
   ['New pattern file', '⌘ ⇧ N'],
   ['Find / replace', '⌘ F'],
@@ -422,7 +431,7 @@ function ImportDialog({ close, load }) {
         ref={input}
         type="file"
         multiple
-        accept=".strudel,.js,.mjs,.txt,.json,.zip,.wav"
+        accept=".strudel,.js,.mjs,.txt,.orc,.json,.zip,.wav"
         onChange={(e) => {
           select(e.target.files)
           e.target.value = ''
@@ -450,6 +459,9 @@ function ImportDialog({ close, load }) {
       </label>
       <p className="info-row">
         <FileCode2 /> {newSet ? 'Files share definitions in order. Import helpers first.' : 'Add code files or a ZIP of patterns to this project.'}
+      </p>
+      <p className="info-row">
+        <FileCode2 /> Import a local .orc file before its Strudel patterns to review the Csound instruments.
       </p>
       <p className="info-row">
         <AudioLines /> Load a Phase sound from a .patch.json file.
@@ -804,13 +816,30 @@ export default function Dialogs(props) {
   if (d.kind === 'settings')
     return (
       <Modal title="Studio settings" onClose={close}>
+        <label className="dialog-line">
+          Editor preset
+          <select aria-label="Editor preset" value={prefs.preset}
+            onChange={e=>setPrefs({...prefs,...editorPresets[e.target.value],preset:e.target.value})}>
+            <option value="custom">Custom</option>
+            <option value="studio">Studio</option>
+            <option value="compact">Compact</option>
+            <option value="performance">Performance</option>
+          </select>
+        </label>
+        <label className="dialog-line">
+          Indentation
+          <select value={prefs.spaces} onChange={e=>setPrefs({...prefs,preset:'custom',spaces:+e.target.value})}>
+            <option value="2">2 spaces</option>
+            <option value="4">4 spaces</option>
+          </select>
+        </label>
         <div className="dialog-line">
           Editor font size{' '}
           <select
             title="Font size"
             aria-label="Font size"
             value={prefs.font}
-            onChange={(e) => setPrefs({ ...prefs, font: +e.target.value })}
+            onChange={(e) => setPrefs({ ...prefs, preset:'custom', font: +e.target.value })}
           >
             {[12, 13, 14, 15, 16, 17, 18, 20, 22].map((n) => (
               <option key={n} value={n}>
@@ -819,19 +848,20 @@ export default function Dialogs(props) {
             ))}
           </select>
         </div>
-        {['wrap', 'minimap'].map((key, i) => (
+        {['wrap', 'minimap', 'lineNumbers', 'activeLine', 'strudelKeys'].map((key, i) => (
           <label className="dialog-line" key={key}>
-            {['Wrap long lines', 'Show minimap'][i]}
+            {['Wrap long lines', 'Show minimap', 'Line numbers and folding', 'Highlight active line', 'Strudel Alt shortcuts'][i]}
             <input
               type="checkbox"
               checked={prefs[key]}
-              onChange={() => setPrefs({ ...prefs, [key]: !prefs[key] })}
+              onChange={() => setPrefs({ ...prefs, preset:key === 'strudelKeys' ? prefs.preset : 'custom', [key]: !prefs[key] })}
             />
           </label>
         ))}
         <p>
           Projects and sounds autosave in this browser. To move a project here, choose Export → Project backup in your other copy of Phase, then import the .phase.zip or .phase.json file here.
         </p>
+        <OfflineStatus />
         <small>Phase 1.0 · Built with Strudel · AGPL-3.0-or-later</small>
       </Modal>
     )

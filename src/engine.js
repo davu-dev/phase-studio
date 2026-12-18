@@ -17,6 +17,7 @@ import { drumNames } from './synthDrums.js'
 import { createSynth, supportsSound } from './synth.js'
 import { regionAt, scheduleRegion } from './sampler/regions.js'
 import { mixLevel, mixTracks } from './project.js'
+import { createMixGraph } from './mix/graph.js'
 import { performanceTrace } from './visual/capture.js'
 import { patternCode } from './visual/code.js'
 import { scoreInput } from './studio/song.js'
@@ -166,6 +167,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
     const audio = strudel && createAudioHost(context, channel, media, options)
     return {
       tap: audio ? audio.tap : undefined,
+      buses: audio?.buses,
       trigger(event, onset, cps) {
         const key = soundKey(event.value.s ?? event.value.sound)
         if (audio && (event.sample || media.instruments.has(key) || (!patchesByName.has(key) &&
@@ -184,9 +186,10 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
   for (const track of channels) {
     const channel = context.createGain()
     channel.gain.value = levels[track.id] ?? mixLevel(track, channels) ?? 1
-    channel.connect(bus)
     tracks.set(track.id, { channel, synth: rack(channel) })
   }
+  const routing = createMixGraph(context, bus, tracks, options)
+  routing.mix(levels, channels, true)
   return {
     track(id) { return tracks.get(id)?.channel },
     tap(id) {
@@ -197,13 +200,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
         }
       }
     },
-    mix(levels) {
-      for (const [id, { channel }] of tracks) {
-        if (Object.hasOwn(levels, id) && Number.isFinite(levels[id])) {
-          channel.gain.setTargetAtTime(Math.max(0, Math.min(1, levels[id])), context.currentTime, 0.008)
-        }
-      }
-    },
+    mix: routing.mix,
     schedule(events, origin, bpm, trace) {
       const cps = bpm / 240
       if (events.some(e => e.elapsed && 'samplePlan' in e)) pruneResumedSamples(events)
@@ -279,6 +276,7 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
           throw Object.assign(new Error(`${file.name}: ${cause.message}`), { fileId: file.id })
         }
       }
+      routing.connectBuses()
     },
     stop(time = context.currentTime, synthRelease = time) {
       for (const voice of regions.values()) voice.stop(time)
@@ -286,7 +284,10 @@ function mixer(context, destination, song, media, onWarning, levels = Object.cre
       media.groups.clear()
       for (const { synth } of tracks.values()) synth.stop(synthRelease)
       for (const { synth } of captured.values()) synth.stop(synthRelease)
-      setTimeout(() => bus.disconnect(), Math.max(0, time - context.currentTime) * 1000 + 80)
+      setTimeout(() => {
+        routing.close()
+        bus.disconnect()
+      }, Math.max(0, time - context.currentTime) * 1000 + 80)
     },
   }
 }
@@ -580,7 +581,7 @@ export function setMix(levels, tracks) {
   advanceTrace()
   for (const session of new Set([sounding, ...transitions, ...tails])) {
     if (!session) continue
-    session.graph.mix(levels)
+    session.graph.mix(levels, tracks)
     const changed = session.song.tracks.some(t => session.levels[t.id] !== levels[t.id])
     Object.assign(session.levels, levels)
     if (tracks) session.tracks = session.tracks.map(t => tracks.find(row => row.id === t.id) ?? t)
@@ -662,11 +663,7 @@ function commitHooks(session, events) {
   const { program, origin, control, until } = session
   const now = context.currentTime
   commitDevices(session, events, now)
-  if (session.csound) for (const e of events) {
-    if (e.csound && !e.elapsed && !e.carried && e.start+origin >= now-.06 &&
-        e.seconds >= (session.options.checkpoint?.committed ?? 0)-1e-9)
-      session.csound.send(e,e.start+origin-now,session.options.onWarning)
-  }
+  session.csound?.schedule(events,origin,session.options)
   const ids = []
   const run = session.hooks ??= { generation:program.generation, signal:control.signal }
   run.send = e => {
@@ -760,6 +757,7 @@ async function pump(session, lead) {
     if (!ready) await media.preload(events)
     if (session !== current) return
     graph.schedule(events, origin, plan.bpm, session.trace)
+    session.csound?.schedule(events,origin,session.options)
     session.events = session.events
       .filter(event => event.start + activeDuration(event) > now)
       .concat(events)
@@ -785,7 +783,7 @@ export async function seek(tick) {
   const { song, options, levels } = source
   const checkpoint=source.plan?.dynamic ? checkpointAt(source,undefined,tick) : undefined
   stop()
-  return start(song, { ...options, checkpoint, from: tick, resume: true }, levels)
+  return start({ ...song, tracks:source.tracks ?? song.tracks }, { ...options, checkpoint, from: tick, resume: true }, levels)
 }
 
 // A slow pack load can move the handoff. Trim elapsed output from the
@@ -865,9 +863,8 @@ async function start(song, options, levels) {
     let csound
     if (metadata.csound) {
       if (recording) throw Error('Use Export → Record live mix for Csound.')
-      if (!dynamic) throw Error('Use Strudel Live to play Csound.')
       const { openCsound } = await import('./strudel/csoundHost.js')
-      csound = await openCsound(context,metadata.csound,control.signal)
+      csound = await openCsound(context,metadata.csound,song,control.signal)
     }
     const { bpm } = metadata
     const sampleMap = samples.mapSignature()
@@ -1022,14 +1019,18 @@ async function start(song, options, levels) {
     const trace = performanceTrace([...(song.patches ?? []), ...media.instruments.values()])
     const channels = mixTracks(song)
     for (const track of channels) levels[track.id] ??= mixLevel(track, channels)
-    graph = mixer(context, mixBus, song, media, onWarning, levels)
-    if (csound) csound.connect(graph, song.patterns.find(p=>p.id === metadata.csound.fileId).homeTrackId)
+    const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
+    graph = mixer(context, mixBus, { ...song, tracks }, media, onWarning, levels, {
+      bpm: plan.dynamic ? plan.rateAt(0) * 240 : bpm,
+    })
+    csound?.connect(graph)
     if (time != null && time < context.currentTime + 0.015)
       throw Error('Update took too long. The previous performance is still playing. Retry Update.')
     if (dynamic && previous && (previous !== current || previous.plan.dynamic && previous.origin + previous.until !== time))
       throw Error('Update crossed the next scheduling window. The previous performance is still playing. Retry Update.')
-    const origin = time ?? context.currentTime + (dynamic ? .11 : .035)
+    const origin = time ?? context.currentTime + (dynamic || csound ? .11 : .035)
     graph.schedule(events, origin, bpm, trace)
+    if (!dynamic) csound?.schedule(events,origin,options)
     control.signal.throwIfAborted()
     if (time != null && origin <= context.currentTime)
       throw Error('Update took too long. The previous performance is still playing. Retry Update.')
@@ -1060,7 +1061,6 @@ async function start(song, options, levels) {
       }
       tails.add(previous)
     } else retire(current, origin)
-    const tracks = song.tracks.map(t => pending.tracks?.find(row => row.id === t.id) ?? t)
     const session = {
       control, detach, program, graph, media, origin, plan, until, step, events, prepared, hasPacks, sampleMap,
       song, options, levels, trace, tracks, inputs, inputHistory:[],sync, routes, history,
@@ -1116,16 +1116,34 @@ function encode(buffer, format, normalize, signal, progress) {
 // Schedule in short sections so that multi-minute songs do not allocate
 // every oscillator, envelope and filter up front. Engines without offline
 // suspend/resume can render the same graph in a single pass.
-async function bounce(context, program, graph, media, plan, signal, progress) {
+async function bounce(context, program, graph, media, plan, signal, progress, csound) {
   const { bpm, length } = plan
   const chunk = plan.dynamic ? 3 : Math.ceil(bpm / 240 * 3) * ticksPerCycle
   const canPause = typeof context.suspend === 'function' && typeof context.resume === 'function'
+  // The WASM renderer needs the whole score. Reuse the same draws for
+  // ordinary voices so composed and random patterns are evaluated once.
+  let batches = plan.batches
+  if (csound) {
+    const { renderCsound } = await import('./strudel/csoundHost.js')
+    if (!plan.dynamic) {
+      batches = []
+      let bytes = 0
+      for (let from = 0; from < length; from += chunk) {
+        signal.throwIfAborted()
+        const events = await program.query(plan, from, Math.min(from + chunk, length))
+        bytes += JSON.stringify(events).length * 2
+        if (bytes > 64 * 1024 * 1024) throw Error('Csound event trace exceeds 64 MiB. Shorten the render range.')
+        batches.push(events)
+      }
+    }
+    await renderCsound(context, graph, csound, batches, signal)
+  }
   let rendering
   try {
     for (let from = 0; plan.dynamic ? plan.batches.length : from < length; from += chunk) {
       signal.throwIfAborted()
       const to = plan.dynamic && plan.batches.length===1 ? length : Math.min(from + chunk, length)
-      const events = plan.dynamic ? plan.batches.shift() : await program.query(plan, from, to)
+      const events = batches ? batches.shift() : await program.query(plan, from, to)
       await media.preload(events)
       signal.throwIfAborted()
       graph.schedule(events, 0, bpm)
@@ -1163,7 +1181,6 @@ export async function renderSong(song, {
   try {
     onProgress?.(0)
     const metadata = await program.compile(song)
-    if (metadata.csound) throw Error('Csound requires live playback. Record the live output to include it.')
     const plan = song.profile === 'strudel' && song.mode === 'live'
       ? await planRange(program,song,metadata.bpm,range) : renderPlan(song, metadata.bpm, range)
     const { seconds } = plan
@@ -1180,8 +1197,10 @@ export async function renderSong(song, {
     output.gain.linearRampToValueAtTime(0, seconds)
     output.connect(offline.destination)
     const media = sampleLibrary(offline, song, { readAsset, signal, onWarning, samples })
-    const graph = mixer(offline, output, song, media, onWarning, undefined, options)
-    buffer = await bounce(offline, program, graph, media, plan, signal, p => onProgress?.(0.05 + 0.6 * p))
+    const graph = mixer(offline, output, song, media, onWarning, undefined, {
+      ...options, bpm: plan.dynamic ? plan.rateAt(0) * 240 : plan.bpm,
+    })
+    buffer = await bounce(offline, program, graph, media, plan, signal, p => onProgress?.(0.05 + 0.6 * p), metadata.csound)
   } finally {
     program.close()
   }

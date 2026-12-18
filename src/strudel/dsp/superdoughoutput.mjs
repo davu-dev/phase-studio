@@ -20,6 +20,7 @@ const getStereoNode = (ac) => new GainNode(ac, { gain: 1, channelCount: 2, chann
 
 export class Orbit {
   reverbNode;
+  impulses = new Map();
   delayNode;
   output;
   summingNode;
@@ -38,6 +39,8 @@ export class Orbit {
     this.summingNode.disconnect();
     this.delayNode?.disconnect();
     this.reverbNode?.disconnect();
+    for (const node of this.impulses.values()) node.disconnect();
+    this.impulses.clear();
     this.djfNode?.port.postMessage('dispose');
     this.djfNode?.disconnect();
   }
@@ -67,6 +70,17 @@ export class Orbit {
   }
 
   getReverb(duration, fade, lp, dim, ir, irspeed, irbegin) {
+    // Convolver.buffer is immediate. Keep each scheduled impulse intact
+    // when the next event in a lookahead window selects a different one.
+    if (ir) {
+      if (!this.impulses.has(ir)) {
+        if (this.impulses.size >= 16) throw Error('Use up to 16 impulse responses per orbit.');
+        const node = createReverb(this.audioContext, duration, fade, lp, dim, ir, irspeed, irbegin);
+        node.connect(this.summingNode);
+        this.impulses.set(ir, node);
+      }
+      return this.impulses.get(ir);
+    }
     // If no reverb has been created for a given orbit, create one
     if (this.reverbNode == null) {
       this.reverbNode = createReverb(this.audioContext, duration, fade, lp, dim, ir, irspeed, irbegin);
@@ -91,8 +105,8 @@ export class Orbit {
     }
     return this.reverbNode;
   }
-  sendReverb(node, amount) {
-    return effectSend(node, this.reverbNode, amount);
+  sendReverb(node, amount, room) {
+    return effectSend(node, room, amount);
   }
 
   sendDelay(node, amount) {

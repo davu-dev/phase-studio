@@ -95,7 +95,10 @@ export function createAudioHost(ctx, destination, media, options = {}) {
     // Retain the original worker value for capture and replay. SuperDough
     // attaches duration and resolves modulator positions on its own copy.
     const value = { ...structuredClone(event.value), s }
-    validateVoice(value, event.duration)
+    validateVoice(value, event.duration, media?.impulses)
+    for (const fx of [value, ...(value.FX ?? [])]) {
+      if (fx.ir != null) fx.ir = media.impulses.get(fx)
+    }
     return withController(controller, () =>
       superdough(value, onset, event.duration, cps, event.cycle ?? 0, prepared),
     )
@@ -113,6 +116,7 @@ export function createAudioHost(ctx, destination, media, options = {}) {
     trigger,
     stop,
     tap: output.tap,
+    buses: controller.buses,
     get activeVoices() {
       return activeSoundSources.size
     },

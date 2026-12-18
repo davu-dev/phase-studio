@@ -8,6 +8,8 @@ export const displays = [
   'spiral',
   'scope',
   'spectrum',
+  'meter',
+  'spectrogram',
   'print',
 ]
 
@@ -71,19 +73,42 @@ export function installControls(core, tools, files) {
     }
     // Preserve the original mini pattern unless a control was actually
     // touched. Do not rewrite nested, repeated or computed beat patterns.
-    if (name !== 'beat' || first?.callee?.name !== 'm' || !node.callee.property) return
+    if (!['beat', 'struct'].includes(name) || first?.callee?.name !== 'm' || !node.callee.property) return
     const raw = literal(first)
-    const steps = literal(second)
-    if (!Number.isInteger(steps) || steps < 1 || steps > 32 || !/^(?:~|\d+(?:,\d+)*)$/.test(raw)) return
-    const chosen = raw === '~' ? [] : raw.split(',').map(Number)
-    if (chosen.some((i) => i >= steps) || new Set(chosen).size !== chosen.length) return
-    const from = first.arguments[1].value + 1
+    if (typeof raw !== 'string' || !Number.isInteger(first.arguments[1]?.value)) return
     const file = files[index]
+    const from = first.arguments[1].value + 1
     if (file.code.slice(from, from + raw.length) !== raw) return
+    const structure = name === 'struct'
+    const cells = raw.split(/ +/)
+    const steps = structure ? cells.length : literal(second)
+    if (!Number.isInteger(steps) || steps < 1 || steps > 64) return
+    let chosen, binary
+    if (structure) {
+      binary = cells.every((c) => c === '0' || c === '1')
+      if (!binary && !cells.every((c) => c === 'x' || c === '~')) return
+      chosen = cells.flatMap((c, i) => (c === '1' || c === 'x' ? [i] : []))
+    } else {
+      if (!/^(?:~|\d+(?:,\d+)*)$/.test(raw)) return
+      chosen = raw === '~' ? [] : raw.split(',').map(Number)
+      if (chosen.some((i) => i >= steps) || new Set(chosen).size !== chosen.length) return
+    }
     const id = 'uiBeat_' + index + '_' + from
-    const value = chosen.reduce((mask, i) => mask + 2 ** i, 0)
-    add(spec.widgets, { id, fileId: file.id, type: 'beat', from, to: from + raw.length, steps, value })
-    node.arguments[0] = call('__phaseBeat', id, first, steps)
+    // Two 32-bit banks keep each control exactly representable as a number.
+    const masks = [0, 0]
+    for (const i of chosen) masks[i >> 5] += 2 ** (i % 32)
+    add(spec.widgets, {
+      id,
+      fileId: file.id,
+      type: name,
+      from,
+      to: from + raw.length,
+      steps,
+      binary,
+      value: masks[0],
+      ...(steps > 32 && { high: masks[1] }),
+    })
+    node.arguments[0] = call('__phaseBeat', id, first, steps, structure, ...masks)
   }
   function record(index, widgets = []) {
     for (const widget of widgets) {
@@ -99,21 +124,24 @@ export function installControls(core, tools, files) {
     if (range && !spec.widgets.some((w) => w.id === id)) {
       const code = files.find((file) => file.id === range.fileId).code
       // Computed expressions can play but must never be overwritten by a drag.
-      if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(code.slice(range.from, range.to)))
-        add(spec.widgets, { ...range, type: 'slider', min, max, step, value })
+      const runtimeOnly = !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(code.slice(range.from, range.to))
+      add(spec.widgets, { ...range, type: 'slider', min, max, step, value, runtimeOnly })
     }
     return core.ref(() => inputs[id] ?? value)
   }
 
-  function __phaseBeat(id, original, count) {
-    let previous, pattern
+  function __phaseBeat(id, original, count, structure, lowDefault, highDefault) {
+    let previous, previousHigh, pattern
     return new core.Pattern((state) => {
-      const mask = inputs[id]
-      if (mask == null) return original.query(state)
-      if (mask !== previous) {
-        previous = mask
-        const steps = Array.from({ length: count }, (_, i) => i).filter((i) => mask & (1 << i))
-        pattern = steps.length ? core.stack(...steps.map((i) => core.pure(i))) : core.silence
+      const low = inputs[id] ?? lowDefault
+      const high = inputs[id + '_hi'] ?? highDefault
+      if (low === lowDefault && high === highDefault) return original.query(state)
+      if (low !== previous || high !== previousHigh) {
+        previous = low
+        previousHigh = high
+        const cells = Array.from({ length: count }, (_, i) => Number(!!((i < 32 ? low : high) & (1 << i))))
+        const steps = cells.flatMap((active, i) => (active ? [core.pure(i)] : []))
+        pattern = structure ? core.sequence(...cells) : steps.length ? core.stack(...steps) : core.silence
       }
       return pattern.query(state)
     })
@@ -148,7 +176,7 @@ export function installControls(core, tools, files) {
       id = 'global_' + spec.global.length
       add(spec.global, { id, type, options })
     }
-    if (type === 'scope' || type === 'spectrum') {
+    if (['scope', 'spectrum', 'meter', 'spectrogram'].includes(type)) {
       pat = pat.fmap((value) => {
         const object = value && typeof value === 'object' ? value : { s: value }
         const prior = object.analyze ?? []

@@ -10,14 +10,16 @@ export function serve(port, { createClock, compileSources, compilePatterns, expo
   function samplePort(run) {
     let closed = false
     const registrations = []
-    function request(spec, base, reset = false) {
+    function request(spec, base, kind = 'samples') {
       if (closed) throw Error('Register samples during evaluation, before querying the pattern.')
       if (registrations.length >= 128) throw Error('Too many sample registrations.')
       const id = ++requestId
       const pending = new Promise((resolve, reject) => {
         if (waiting.size >= 16) throw Error('Too many concurrent sample registrations.')
         if (JSON.stringify([spec,base]).length > 4_000_000) throw Error('Sample registration is too large.')
-        port.postMessage({ sampleRequest: { run, id, spec, base, reset } })
+        port.postMessage({ sampleRequest: {
+          run, id, spec, base, reset: kind === 'reset', orchestra: kind === 'orchestra',
+        } })
         waiting.set(id, { run, resolve, reject })
       })
       // Aliases and callbacks bypass the transpiler's automatic await.
@@ -32,7 +34,12 @@ export function serve(port, { createClock, compileSources, compilePatterns, expo
       }
       closed = true
     }
-    return { registerSamples: request, resetLoadedSounds: () => request(null,null,true), finish }
+    return {
+      registerSamples: (spec, base) => request(spec, base),
+      resetLoadedSounds: () => request(null, null, 'reset'),
+      loadOrc: url => request(url, null, 'orchestra'),
+      finish,
+    }
   }
   port.onmessage = async ({ data }) => {
     if (data.commit) {

@@ -18,11 +18,14 @@ window.onmessage = ({ data, ports }) => {
     const h = engine.synth
     const feed = document.createElement('canvas')
     const ctx = feed.getContext('2d')
-    if (data.feed) h.s0.init({ src: feed })
-    let uniforms = []
+    if (data.feed || data.media) h.s0.init({ src: feed })
+    let uniforms = [],
+      audio = []
     function argument(value) {
       if (value?.chain) return build(value.chain)
       if (/^[so][0-3]$/.test(value?.ref)) return h[value.ref]
+      if (Number.isInteger(value?.band) && value.band >= 0 && value.band < 8)
+        return () => audio[value.band] ?? 0
       if (Number.isInteger(value?.uniform)) return () => uniforms[value.uniform] ?? 0
       if (value == null || Number.isFinite(value) || (Array.isArray(value) && value.every(Number.isFinite)))
         return value
@@ -41,9 +44,12 @@ window.onmessage = ({ data, ports }) => {
     }
     for (const [index, steps] of Object.entries(data.outputs)) build(steps).out(h['o' + index])
     h.render(data.display === -1 ? undefined : h['o' + data.display])
-    canvas.onwebglcontextlost = () => port.postMessage('Graphics context lost. Press Update to restart Hydra.')
-    port.onmessage = ({ data: { time, bpm, values, bitmap } }) => {
+    canvas.onwebglcontextlost = () =>
+      port.postMessage('Graphics context lost. Press Update to restart Hydra.')
+    port.onmessage = ({ data: { time, bpm, values, bitmap, bands, clearMedia } }) => {
       uniforms = values
+      audio = bands ?? []
+      if (clearMedia) ctx.clearRect(0, 0, feed.width, feed.height)
       if (bitmap) {
         if (feed.width !== bitmap.width || feed.height !== bitmap.height) {
           feed.width = bitmap.width

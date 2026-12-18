@@ -15,7 +15,7 @@ function bounded(name, value, min, max) {
 // This is the boundary between structured worker data and the audio thread.
 // Limit CPU and allocations that depend directly on an event, including
 // nested FX stages. Never run user JavaScript in the application context.
-export function validateVoice(value, duration) {
+export function validateVoice(value, duration, impulses) {
   if (value.source != null) throw Error('Custom sound callbacks cannot run in this renderer.')
   if (value.FX != null && (!Array.isArray(value.FX) || value.FX.length > 16))
     throw Error('Use at most 16 effects stages per note.')
@@ -32,7 +32,7 @@ export function validateVoice(value, duration) {
       throw Error('Use a list of up to 20 ZZFX parameters.')
   }
   for (const fx of [value, ...(value.FX ?? [])]) {
-    if (fx.ir != null) throw Error('Custom impulse responses are unavailable in this renderer.')
+    if (fx.ir != null && !impulses?.get(fx)) throw Error('Select a loaded impulse from Samples.')
     bounded('Room size', fx.roomsize, 0, 12)
     bounded('Room fade', fx.roomfade, 0, 12)
     bounded('Release', fx.release, 0, 60)

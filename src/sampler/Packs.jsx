@@ -1,3 +1,4 @@
+import { programs } from '../strudel/programs.js'
 import Dependencies from './Dependencies.jsx'
 import { lockedRegistry } from '../strudel/sampleMaps'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -11,6 +12,20 @@ const empty = {version:1, defaults:false, sources:[], folders:[]}
 
 function Permission({ request }) {
   const { origin, url, answer } = request
+  if (request.orchestra) {
+    const review = request.orchestra === 'review'
+    return <Modal key={request.orchestra} title={review ? 'Review Csound orchestra' : 'Load Csound orchestra'} width={600} onClose={() => answer(false)}>
+      <p>{review ? 'Review this instrument code. Only run orchestras you trust.' :
+        'This host will see your IP address and the requested URL. Phase will show the code before running it.'}</p>
+      <p className="pack-url">{url}</p>
+      {review && <pre className="orchestra-review" tabIndex={0}>{request.text}</pre>}
+      <small>Approval applies to this run only.</small>
+      <footer>
+        <button className="secondary" onClick={() => answer(false)}>Deny</button>
+        <button className="primary" onClick={() => answer(true)}>{review ? 'Run this orchestra' : 'Fetch orchestra'}</button>
+      </footer>
+    </Modal>
+  }
   const speech = speechRequest(url)
   return <Modal title="Sample permission" onClose={() => answer(false)}>
     <p>Allow sample requests to <strong>{origin}</strong> while this project is open?</p>
@@ -29,7 +44,7 @@ export function useSampleHost(id) {
   const [queue, setQueue] = useState([])
   const [status, setStatus] = useState('')
   const host = useMemo(() => createSampleHost({
-    ask: ({ origin, url, signal }) => new Promise(resolve => {
+    ask: ({ origin, url, signal, orchestra, text }) => new Promise(resolve => {
       const abort = () => answer(false)
       const answer = value => {
         signal.removeEventListener('abort',abort)
@@ -37,7 +52,7 @@ export function useSampleHost(id) {
         resolve(value)
       }
       signal.addEventListener('abort',abort,{ once:true })
-      setQueue(q => [...q,{ origin, url, answer }])
+      setQueue(q => [...q,{ origin, url, orchestra, text, answer }])
     }),
     progress: setStatus,
   }), [id])
@@ -56,6 +71,12 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   const input = useRef()
   const fontInput = useRef()
   const reconnect = useRef()
+  const bankInput = useRef()
+  const waveInput = useRef()
+  const [bank, setBank] = useState(null)
+  const [program, setProgram] = useState(0)
+  const [frame, setFrame] = useState(2048)
+  const waveKind = useRef()
   const [connected, setConnected] = useState('')
   const locked = useMemo(()=>[...lockedRegistry(song).values()],[song.sampleLocks])
   const entries = host.list().length ? host.list() : locked
@@ -107,11 +128,24 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
     setUrl('')
     search('')
   }
-  function chooseFont(file) {
-    const previous = reconnect.current
-    run('Reading WebAudioFont', async signal => {
-      const { importSoundfont } = await import('../strudel/soundfonts.js')
-      const preset = await importSoundfont(file, previous?.id)
+  function importSource(file, previous, kind, index) {
+    setBank(null)
+    run(kind === 'gm' ? 'Downloading preset' : 'Reading instrument', async signal => {
+      const { importSoundfont, importWave, fontPrograms } = await import('../strudel/soundfonts.js')
+      if (kind === 'gm') file = await host.begin(song,{signal,readAsset}).downloadFont(index)
+      if (kind === 'bank' && !previous && index == null) {
+        const choices = await fontPrograms(file)
+        signal.throwIfAborted()
+        setBank({ file, choices, index:choices[0].index })
+        return
+      }
+      const preset = kind === 'table' || kind === 'ir'
+        ? await importWave(file, kind, previous?.map._wave?.size ?? frame, previous?.id, previous?.name)
+        : await importSoundfont(file, previous?.id, previous?.map._soundfont?.index ?? (kind === 'bank' ? index : undefined))
+      if (kind === 'gm') {
+        if (preset.folder.name !== programs[index]) throw Error('Unexpected instrument from this source.')
+        preset.folder.map._soundfont.download = index
+      }
       signal.throwIfAborted()
       const { folder, handles } = preset
       if (previous) {
@@ -122,7 +156,12 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       if (packs.folders.some(f => f.name === folder.name))
         throw Error(folder.name + ' is already in this project. Reconnect or remove it first.')
       await applyPack({ folders:[...packs.folders, folder] }, handles, signal)
-      setConnected('Ready · note("c4 e4 g4").s("' + folder.name + '")')
+      const zones = Object.values(folder.map._soundfont?.zones ?? {})
+      const notes = zones.length && ![60,64,67].every(p=>zones.some(z=>z.low<=p && p<=z.high))
+        ? Math.round((zones[0].low+zones[0].high)/2) : '"c4 e4 g4"'
+      const example = kind === 'ir' ? 's("bd sd").room(0.6).ir("' + folder.name + '")'
+        : 'note(' + notes + ').s("' + folder.name + '")' + (kind === 'table' ? '.wt("0 0.5 1")' : '')
+      setConnected((kind === 'ir' && song.profile !== 'strudel' ? 'In a Strudel set · ' : 'Ready · ') + example)
     })
   }
   function choose(files) {
@@ -139,7 +178,13 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   }
   function pick(folder) {
     reconnect.current = folder
-    if (folder?.map._soundfont) fontInput.current.click()
+    if (folder?.map._wave) {
+      waveKind.current = folder.map._wave.kind
+      waveInput.current.click()
+    }
+    else if (folder?.map._soundfont?.index != null) bankInput.current.click()
+    else if (folder?.map._soundfont?.download != null) importSource(null,folder,'gm',folder.map._soundfont.download)
+    else if (folder?.map._soundfont) fontInput.current.click()
     else input.current.click()
   }
   return <div className="packs">
@@ -167,7 +212,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
         e.target.value = ''
       }} />
       <input type="file" hidden ref={fontInput} accept=".js,.json" aria-label="WebAudioFont preset" onChange={e=>{
-        if (e.target.files.length) chooseFont(e.target.files[0])
+        if (e.target.files.length) importSource(e.target.files[0],reconnect.current,'font')
         e.target.value = ''
       }} />
       <button disabled={!!busy} className="secondary" onClick={()=>pick()}><FolderOpen />Add folder</button>
@@ -178,13 +223,49 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       <button disabled={!!busy} className="secondary" onClick={()=>load()}>Reload maps</button>
     </div>
     <small>WebAudioFont accepts local GM presets (.js or .json) up to 16 MiB. Phase reads sample data only.</small>
+    <details className="pack-import">
+      <summary>More sound sources</summary>
+      <input type="file" hidden ref={bankInput} accept=".sf2" aria-label="SoundFont bank" onChange={e=>{
+        if (e.target.files.length) importSource(e.target.files[0],reconnect.current,'bank')
+        e.target.value = ''
+      }} />
+      <input type="file" hidden ref={waveInput} accept=".wav" aria-label="WAV source" onChange={e=>{
+        if (e.target.files.length) importSource(e.target.files[0],reconnect.current,waveKind.current)
+        e.target.value = ''
+      }} />
+      <div className="pack-form">
+        <button className="secondary" disabled={!!busy} onClick={()=>{reconnect.current=undefined; bankInput.current.click()}}>Open SF2 bank</button>
+        <button className="secondary" disabled={!!busy} onClick={()=>{reconnect.current=undefined; waveKind.current='ir'; waveInput.current.click()}}>Import impulse response</button>
+      </div>
+      <small>SF2 reads a single melodic layer at velocity 90. In Strudel, use a mono or stereo impulse WAV up to 12 seconds.</small>
+      {bank && <div className="pack-form">
+        <select aria-label="SF2 preset" value={bank.index} onChange={e=>setBank({...bank,index:+e.target.value})}>
+          {bank.choices.map(x=><option key={x.index} value={x.index}>{x.bank} · {x.program} · {x.name}</option>)}
+        </select>
+        <button className="primary" disabled={!!busy} onClick={()=>importSource(bank.file,null,'bank',bank.index)}>Import preset</button>
+      </div>}
+      <div className="pack-form">
+        <select aria-label="Samples per cycle" value={frame} onChange={e=>setFrame(+e.target.value)}>
+          {[0,256,512,1024,2048,4096].map(n=><option key={n} value={n}>{n?n+' samples per cycle':'One cycle per WAV'}</option>)}
+        </select>
+        <button className="secondary" disabled={!!busy} onClick={()=>{reconnect.current=undefined;waveKind.current='table';waveInput.current.click()}}>Import wavetable</button>
+      </div>
+      <small>Choose a WAV with up to 256 equal cycles. Use .wt(0) for the first and .wt(1) for the last.</small>
+      <div className="pack-form">
+        <select aria-label="General MIDI instrument" value={program} onChange={e=>setProgram(+e.target.value)}>
+          {programs.map((name,i)=><option key={i} value={i}>{i} · {name}</option>)}
+        </select>
+        <button className="secondary" disabled={!!busy} onClick={()=>importSource(null,null,'gm',program)}>Download GM preset</button>
+      </div>
+      <small>Fetch one preset from felixroos.github.io. Check the sample license before sharing.</small>
+    </details>
     <small>Pin selected audio to keep it offline. Remote hosts must allow CORS. Reconnect a folder after reopening to load its unpinned sounds.</small>
     {packs.sources.map(source => <div className="dialog-line" key={source}>
       <span>{source}</span>
       <IconButton title={'Remove '+source} disabled={!!busy} onClick={()=>load({sources:packs.sources.filter(s=>s!==source)})}><Trash2/></IconButton>
     </div>)}
     {packs.folders.map(folder => <div className="dialog-line" key={folder.id}>
-      <span>{folder.name} · {folder.map._soundfont ? 'SoundFont' : 'folder'}</span>
+      <span>{folder.name} · {folder.map._soundfont ? 'SoundFont' : folder.map._wave?.kind === 'table' ? 'wavetable' : folder.map._wave ? 'impulse response' : 'folder'}</span>
       <button className="secondary" disabled={!!busy} onClick={()=>pick(folder)}>Reconnect</button>
       <IconButton title={'Remove '+folder.name} disabled={!!busy} onClick={()=>load({folders:packs.folders.filter(s=>s!==folder)})}><Trash2/></IconButton>
     </div>)}
@@ -205,7 +286,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
             <input type="search" aria-label="Search packs" placeholder="Search bank or sound" value={query}
               onChange={e=>{search(e.target.value);show(40)}} />
           </label>
-          <small>{list.length} sounds · {(count.bytes/1048576).toFixed(2)} MiB cached</small>
+          <small>{list.length} {list.length === 1 ? 'sound' : 'sounds'} · {(count.bytes/1048576).toFixed(2)} MiB cached</small>
         </div>
         {!!list.length && <ul className="sample-list">
           {list.slice(0,limit).map(entry=><li key={entry.name} className="recording">

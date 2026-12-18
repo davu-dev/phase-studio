@@ -26,3 +26,132 @@ test('Csound WASM is audible and stopping it leaves the transport reusable', asy
   })
   expect(peaks).toEqual([true, true])
 })
+
+test('offline Csound follows track mute, pitch and timing across two files', async ({ page }) => {
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const { renderSong } = await import('/src/engine.js')
+    const { newFile, createStrudelSet } = await import('/src/project.js')
+    const song = createStrudelSet('Two voices', [
+      newFile('muted.strudel', "note('c5').csound('triangle')"),
+      newFile('melody.strudel', "loadCsound`\ninstr Tone\nasig oscili p5, p4\nouts asig, asig\nendin\n`\nnote(\"~ a4\").csound('Tone')"),
+    ])
+    song.tracks[0].muted = true
+    const blob = await renderSong(song, { range: { start: 0, end: 3840 }, normalize: false, rate: 48000 })
+    const ctx = new OfflineAudioContext(2, 96000, 48000)
+    const data = (await ctx.decodeAudioData(await blob.arrayBuffer())).getChannelData(0)
+    const signal = data.slice(48000, 60000)
+    return {
+      length: data.length,
+      quiet: !data.slice(0, 47900).some(x => Math.abs(x) > 0.001),
+      audible: signal.some(x => Math.abs(x) > 0.01),
+      crossings: signal.filter((x, i) => x > 0 && signal[i - 1] <= 0).length,
+    }
+  })
+  expect(result).toMatchObject({ length: 96000, quiet: true, audible: true })
+  expect(Math.abs(result.crossings - 110)).toBeLessThanOrEqual(1)
+})
+
+test('Arrange routes Csound to the placement track in playback and WAV export', async ({ page }) => {
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const engine = await import('/src/engine.js')
+    const { newFile, createStrudelSet } = await import('/src/project.js')
+    const song = createStrudelSet('Placed', [
+      newFile('keys.strudel', "note('a4').fast(4).csound('organ')"),
+      newFile('other.strudel', 'silence'),
+    ])
+    song.mode = 'arrange'
+    song.tracks[0].muted = true
+    song.clips = [{ id: 'keys', trackId: song.tracks[1].id, patternId: song.patterns[0].id,
+      start: 2400, length: 1440, offset: 0, clock: 'local' }]
+    const blob = await engine.renderSong(song, { normalize: false })
+    const ctx = new OfflineAudioContext(2, 88200, 44100)
+    const data = (await ctx.decodeAudioData(await blob.arrayBuffer())).getChannelData(0)
+    const starts = data.findIndex(x => Math.abs(x) > 0.005) / 44100
+    let live = false
+    try {
+      await engine.playSong(song)
+      const tap = engine.getAnalyser()
+      const buf = new Float32Array(tap.fftSize)
+      const deadline = performance.now() + 2800
+      while (performance.now() < deadline) {
+        tap.getFloatTimeDomainData(buf)
+        if (buf.some(x => Math.abs(x) > 0.005)) { live = true; break }
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+    } finally {
+      engine.stop()
+    }
+    return { starts, live }
+  })
+  expect(result.starts).toBeCloseTo(1.25, 2)
+  expect(result.live).toBe(true)
+})
+
+test('export starting inside a Csound gate keeps the remaining note', async ({ page }) => {
+  await page.goto('/')
+  const audible = await page.evaluate(async () => {
+    const { renderSong } = await import('/src/engine.js')
+    const { newFile, createStrudelSet } = await import('/src/project.js')
+    const song = createStrudelSet('Seek', [newFile('keys.strudel', "note('a4').csound('triangle')")])
+    const blob = await renderSong(song, { range: { start: 960, end: 1440 }, normalize: false })
+    const ctx = new OfflineAudioContext(2, 11025, 44100)
+    const data = (await ctx.decodeAudioData(await blob.arrayBuffer())).getChannelData(0)
+    return data.some(x => Math.abs(x) > 0.01)
+  })
+  expect(audible).toBe(true)
+})
+
+test('local orchestra imports as editable text and only runs with trusted code', async ({ page }) => {
+  await page.goto('/')
+  await page.getByTitle('Import', { exact: true }).click()
+  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.locator('dialog input[type=file]').setInputFiles([
+    {
+      name: 'chime.orc', mimeType: 'text/plain',
+      buffer: Buffer.from('; literal ' + String.fromCharCode(96) + ' and ${missingVariable}\ninstr Chime\nasig oscili p5, p4\nouts asig, asig\nendin\n'),
+    },
+    { name: 'tune.strudel', mimeType: 'text/plain', buffer: Buffer.from("note('c4').csound('Chime')") },
+  ])
+  await expect(page.locator('.cm-content').first()).toContainText('instr Chime')
+  await expect(page.locator('.readiness')).toHaveText('Ready')
+  await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
+  await expect(page.locator('.readiness')).toHaveText('Playing', { timeout: 12000 })
+  await page.locator('.stop').click()
+})
+
+test('loadOrc waits for URL and source review and repeats consent on rerun', async ({ page }) => {
+  test.setTimeout(45000)
+  const url = 'https://orchestra.example/tone.orc'
+  let requests = 0
+  await page.route(url, route => {
+    requests++
+    return route.fulfill({ contentType: 'text/plain', headers: { 'Access-Control-Allow-Origin': '*' },
+      body: 'instr Tone\nasig oscili p5, p4\nouts asig, asig\nendin\n' })
+  })
+  await page.goto('/')
+  await page.getByTitle('Import', { exact: true }).click()
+  await page.getByLabel('Open code as a new Strudel set').check()
+  await page.locator('dialog input[type=file]').setInputFiles({
+    name: 'remote.strudel', mimeType: 'text/plain',
+    buffer: Buffer.from("loadOrc('" + url + "')\nnote('a4').csound('Tone')"),
+  })
+  await page.locator('.run').click()
+  await page.getByRole('button', { name: 'Run trusted code' }).click()
+  const fetch = page.getByRole('button', { name: 'Fetch orchestra' })
+  await expect(fetch).toBeVisible({ timeout: 15000 })
+  await expect(page.locator('dialog').last()).toContainText(url)
+  expect(requests).toBe(0)
+  await fetch.click()
+  await expect(page.locator('dialog').last()).toContainText('asig oscili p5, p4')
+  expect(requests).toBe(1)
+  await page.getByRole('button', { name: 'Run this orchestra' }).click()
+  await expect(page.locator('.readiness')).toHaveText('Playing', { timeout: 12000 })
+  await page.locator('.stop').click()
+  await page.locator('.run').click()
+  await expect(fetch).toBeVisible({ timeout: 15000 })
+  await page.getByRole('button', { name: 'Deny' }).click()
+  expect(requests).toBe(1)
+})

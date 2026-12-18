@@ -1,3 +1,4 @@
+import { orchestraSource } from './strudel/csound.js'
 import Workspace from './strudel/Workspace.jsx'
 import Connections from './strudel/Connections'
 import { disconnectDevices } from './platform/devices.js'
@@ -197,7 +198,8 @@ function initialPrefs() {
   try {
     data = JSON.parse(localStorage.getItem('phase.prefs')) || {}
   } catch {}
-  return { wrap: innerWidth <= 820, font: 16, minimap: true, volume: 0.8, ...data }
+  return { wrap: innerWidth <= 820, font: 16, minimap: true, volume: 0.8, lineNumbers:true,
+    activeLine:true, strudelKeys:true, preset:'custom', ...data, spaces:data.spaces === 4 ? 4 : 2 }
 }
 export default function App() {
   const [session, setSession] = useState()
@@ -310,13 +312,22 @@ function StudioView({ initial, store }) {
     window.addEventListener('hashchange',reviewLink)
     return ()=>window.removeEventListener('hashchange',reviewLink)
   },[])
-  function openPattern({title,code}, prebake) {
+  function openPattern({title,code,name:filename,layers=[]}, prebake) {
     const safe = title.replace(/[^\p{L}\p{N} _.-]/gu,' ').trim().slice(0,58)
     const name = unique(!safe || /^\.+$/.test(safe) ? 'Strudel set' : safe, studio.projects)
-    const part = newFile('main.strudel', code)
+    const part = newFile(filename || 'main.strudel', code)
     part.code = code
     const files = prebake ? [newFile('prebake.strudel',prebake.code),part] : [part]
-    const next = createStrudelSet(name,files)
+    // Additional tracks come only from the bundled multi-file examples.
+    const parts = layers.map((layer,i)=>newFile(layer.name,layer.code,i+1))
+    const next = createStrudelSet(name,[...files,...parts])
+    const track = file => next.tracks.find(t=>t.id===next.patterns.find(p=>p.id===file.id).homeTrackId)
+    layers.forEach(({duck,delaySend,reverbSend},i)=>{
+      const row = track(parts[i])
+      if (duck) Object.assign(row,{duckFrom:track(part).id, duckDepth:.8})
+      if (delaySend) row.delaySend=delaySend
+      if (reverbSend) row.reverbSend=reverbSend
+    })
     if (!changeProject({...next,active:part.id})) throw Error('Finish reviewing your take first.')
     setDialog(null)
   }
@@ -1055,8 +1066,12 @@ function StudioView({ initial, store }) {
       entries = 0
     function readCode(name, code) {
       if (incoming.length >= maxCodeFiles) throw Error('Import up to 256 pattern files at once.')
-      if (!/\.(strudel|m?js|txt)$/i.test(name))
-        throw Error('Choose a .strudel, .js, .txt, .zip or Phase JSON file.')
+      if (/\.orc$/i.test(name)) {
+        if (!newSet && project.profile !== 'strudel')
+          throw Error('Open code as a new Strudel set to import Csound orchestras.')
+        code = orchestraSource(code)
+      } else if (!/\.(strudel|m?js|txt)$/i.test(name))
+        throw Error('Choose a .strudel, .js, .txt, .orc, .zip or Phase JSON file.')
       if (code.includes('\0')) throw Error('Expected plain text code.')
       const existing = newSet ? incoming : [...files, ...incoming]
       const file = newFile(unique(fileName(name), existing, true), code, existing.length)
@@ -1082,7 +1097,7 @@ function StudioView({ initial, store }) {
         checkTarget()
         const archive = unzipSync(new Uint8Array(bytes), {
           filter: (entry) => {
-            if (!/\.(strudel|m?js|txt)$/i.test(entry.name) || entry.name.startsWith('__MACOSX')) return false
+            if (!/\.(strudel|m?js|txt|orc)$/i.test(entry.name) || entry.name.startsWith('__MACOSX')) return false
             if (++entries > maxCodeFiles) throw Error('Import up to 256 pattern files at once.')
             total += entry.originalSize
             if (total > maxCodeBytes) throw Error('This archive exceeds the 4 MB import limit.')
@@ -1446,7 +1461,7 @@ function StudioView({ initial, store }) {
                           <button onClick={() => travel('redo')}>
                             <Redo2 /> Redo
                           </button>
-                          <button onClick={() => setPrefs({ ...prefs, wrap: !prefs.wrap })}>
+                          <button onClick={() => setPrefs({ ...prefs, preset:'custom', wrap: !prefs.wrap })}>
                             <WrapText />
                             Word wrap {prefs.wrap && <Check />}
                           </button>
@@ -1495,6 +1510,10 @@ function StudioView({ initial, store }) {
                   packOptions={()=>sampleHost.list().length ? packOptions(new Map(sampleHost.list().map(e=>[e.name,e]))) : samples}
                   fontSize={prefs.font}
                   wrap={prefs.wrap}
+                  lineNumbers={prefs.lineNumbers}
+                  activeLine={prefs.activeLine}
+                  strudelKeys={project.profile === 'strudel' && prefs.strudelKeys}
+                  spaces={prefs.spaces}
                   error={err?.fileId === file?.id ? err : null}
                   ref={ed}
                   playing={playing && view === 'editor' && !expanded && !!file && !file.kind}
@@ -1517,6 +1536,8 @@ function StudioView({ initial, store }) {
               )}
             </div>
             <Bottom
+              projectId={project.id}
+              strudel={project.profile === 'strudel'}
               panel={panel}
               setPanel={setPanel}
               height={height}
@@ -1587,7 +1608,7 @@ function StudioView({ initial, store }) {
               Ln {cursor.line}, Col {cursor.col}
             </span>
             <b className="divide" />
-            <span className="spaces">Spaces: 2</span>
+            <span className="spaces">Spaces: {prefs.spaces}</span>
             <b className="divide spaces" />
             <span>
               <Braces />

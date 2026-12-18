@@ -10,11 +10,12 @@ const clean = (text) => text.replace(/\r\n?/g, '\n')
 const anchored = (mapping, from, to) => [mapping.mapPos(from, -1), mapping.mapPos(to, 1)]
 const span = (mapping, widget) => anchored(mapping, widget.from, widget.to)
 
-function commit(view, widget, value, insert) {
+function commit(view, widget, patch, insert) {
   const state = view.state.field(liveWidgets)
   if (!state.mapping || state.spec !== getInteractive()?.spec) return
   const [from, to] = span(state.mapping, widget)
-  setLiveControls({ [widget.id]: value })
+  setLiveControls(patch)
+  if (widget.runtimeOnly) return
   if (view.state.doc.sliceString(from, to) !== insert)
     view.dispatch({ changes: { from, to, insert }, userEvent: 'input.widget' })
 }
@@ -38,13 +39,16 @@ class Slider extends WidgetType {
       step: w.step,
     })
     input.value = getInteractive()?.inputs[w.id] ?? w.value
-    input.title = 'Drag to update this value in the code and the playing pattern.'
+    input.title = w.runtimeOnly
+      ? 'Computed default · Drag to adjust the live value until Update. The expression is preserved.'
+      : 'Drag to update this value in the code and the playing pattern.'
     input.setAttribute(
       'aria-label',
       'Strudel slider on line ' +
         view.state.doc.lineAt(span(view.state.field(liveWidgets).mapping, w)[0]).number,
     )
-    input.addEventListener('input', () => commit(view, w, input.valueAsNumber, input.value))
+    input.addEventListener('input', () => commit(view, w, { [w.id]: input.valueAsNumber }, input.value))
+    input.dataset.control = w.id
     return input
   }
 }
@@ -61,21 +65,35 @@ class Steps extends WidgetType {
     const w = this.widget
     const container = document.createElement('div')
     container.className = 'cm-strudel-steps'
-    const buttons = Array.from({ length: w.steps }, (_, i) => {
+    const highId = w.id + '_hi'
+    const read = () => {
+      const inputs = getInteractive()?.inputs ?? {}
+      const low = inputs[w.id] ?? w.value
+      const high = inputs[highId] ?? w.high
+      return Array.from({ length: w.steps }, (_, i) => !!((i < 32 ? low : high) & (1 << i)))
+    }
+    container.dataset.control = w.id
+    const buttons = read().map((active, i) => {
       const button = document.createElement('button')
       button.type = 'button'
       button.setAttribute('aria-label', 'Beat ' + (i + 1) + ' of ' + w.steps)
+      button.setAttribute('aria-pressed', active)
       button.addEventListener('click', () => {
-        const mask = ((getInteractive()?.inputs[w.id] ?? w.value) ^ (1 << i)) >>> 0
-        const cells = buttons.flatMap((_, index) => (mask & (1 << index) ? [index] : []))
-        commit(view, w, mask, cells.join(',') || '~')
-        sync(mask)
+        const cells = read()
+        cells[i] = !cells[i]
+        const low = cells.slice(0, 32).reduce((sum, on, n) => sum + on * 2 ** n, 0)
+        const high = cells.slice(32).reduce((sum, on, n) => sum + on * 2 ** n, 0)
+        const patch = { [w.id]: low, ...(w.steps > 32 && { [highId]: high }) }
+        const text =
+          w.type === 'struct'
+            ? cells.map((on) => (w.binary ? Number(on) : on ? 'x' : '~')).join(' ')
+            : cells.flatMap((on, index) => (on ? [index] : [])).join(',') || '~'
+        commit(view, w, patch, text)
+        buttons.forEach((b, n) => b.setAttribute('aria-pressed', cells[n]))
       })
       container.append(button)
       return button
     })
-    const sync = (mask) => buttons.forEach((b, i) => b.setAttribute('aria-pressed', Boolean(mask & (1 << i))))
-    sync(getInteractive()?.inputs[w.id] ?? w.value)
     return container
   }
 }
@@ -159,7 +177,7 @@ export function bindWidgets(view, file, playing) {
         const element =
           w.type === 'slider'
             ? new Slider(widget)
-            : w.type === 'beat'
+            : w.type === 'beat' || w.type === 'struct'
               ? new Steps(widget)
               : new Plot(widget, spec)
         return { widget, element }

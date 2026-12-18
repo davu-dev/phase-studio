@@ -74,13 +74,22 @@ function gamepadBindings(signal, index) {
     }
     return { value, toggle }
   })
+  pad.combo = (...buttons) => {
+    const indices = buttons.map((button) =>
+      names.findIndex((pair) => pair.split(' ').includes(String(button).toLowerCase())),
+    )
+    if (!indices.length || indices.length > names.length || indices.includes(-1))
+      throw Error('Choose up to 16 named gamepad buttons.')
+    return raw.fmap((state) => Number(indices.every((i) => state.buttons[i] > 0.5)))
+  }
   return pad
 }
 
 export function installConnections(core) {
   const { Pattern, signal } = core
   const osc = (pat) => route(pat, () => ({ kind: 'osc' }))
-  const superdirt = (pat) => route(pat._processParts(), (hap) => ({ kind: 'superdirt', onset: hap.hasOnset() }))
+  const superdirt = (pat) =>
+    route(pat._processParts(), (hap) => ({ kind: 'superdirt', onset: hap.hasOnset() }))
   Pattern.prototype.osc = function () {
     return osc(this)
   }
@@ -89,12 +98,25 @@ export function installConnections(core) {
   }
   Pattern.prototype.serial = function (baudRate = 115200, crc = false, single = false, name = 'default') {
     if (name !== 'default') throw Error('Only the selected serial port is available.')
-    return route(this, (hap) => ({ kind: 'serial', baudRate, crc, single, raw: typeof hap.value !== 'object' }))
+    return route(this, (hap) => ({
+      kind: 'serial',
+      baudRate,
+      crc,
+      single,
+      raw: typeof hap.value !== 'object',
+    }))
   }
   Pattern.prototype.mqtt = function (user, password, topic, host, client, latency = 0, meta = true) {
     if (user != null || password != null)
       throw Error('Keep credentials out of patterns. Use an anonymous local MQTT broker.')
-    return route(this, (hap) => ({ kind: 'mqtt', topic, host, latency, meta, raw: typeof hap.value !== 'object' }))
+    return route(this, (hap) => ({
+      kind: 'mqtt',
+      topic,
+      host,
+      latency,
+      meta,
+      raw: typeof hap.value !== 'object',
+    }))
   }
   Pattern.prototype.robot = function (id, address) {
     return this.mqtt(undefined, undefined, '/move/' + id, address)
@@ -108,6 +130,12 @@ export function installConnections(core) {
     websocket: () => signal((_, controls) => controls._devices?.socket ?? {}),
     gamepad: (index = 0) => gamepadBindings(signal, index),
     micLevel: signal((_, controls) => controls._devices?.micLevel ?? 0),
+    micPeak: signal((_, controls) => controls._devices?.micPeak ?? 0),
+    micBand: (index) => {
+      if (!Number.isInteger(index) || index < 0 || index > 7)
+        throw Error('Choose microphone band 0 through 7.')
+      return signal((_, controls) => controls._devices?.micBands?.[index] ?? 0)
+    },
     // The permission gesture is the Motion switch in Connections.
     enableMotion: async () => {},
   }

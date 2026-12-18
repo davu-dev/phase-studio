@@ -1,9 +1,40 @@
 import presets from './presets.orc?raw'
-import { scoreLine } from './csound.js'
+import { scoreLine, liveOffset } from './csound.js'
+
+function orchestra(rate) {
+  return 'sr=' + rate + '\nksmps=64\nnchnls=2\n0dbfs=1\n' + presets + '\n'
+}
+
+// Distinct placements can route one file to multiple tracks and vice versa.
+// Keep each stereo return independent so track mute, solo and FX still work.
+export async function openCsound(context, config, song, signal) {
+  const files = new Set(config.fileIds)
+  const ids = new Set(song.mode === 'live'
+    ? song.patterns.filter(p => files.has(p.id)).map(p => p.homeTrackId)
+    : song.clips.filter(c => !c.muted && !c.performance && files.has(c.patternId)).map(c => c.trackId))
+  if (ids.size > 8) throw Error('Use up to eight simultaneous Csound track returns.')
+  const returns = new Map()
+  await Promise.all([...ids].map(async id => returns.set(id, await openReturn(context, config, signal))))
+  return {
+    connect(graph) {
+      for (const [id, input] of returns) input.connect(graph.track(id))
+    },
+    schedule(events, origin, options) {
+      const now = context.currentTime
+      for (const e of events) {
+        if (!e.csound || e.carried || e.start + origin < now - 0.06) continue
+        if (e.seconds < (options.checkpoint?.committed ?? 0) - 1e-9) continue
+        const input = returns.get(e.trackId)
+        if (!input) throw Error('No Csound return for this track. Apply .csound() in the playing file.')
+        input.send(e, liveOffset(e.start + origin - now, config), options.onWarning)
+      }
+    },
+  }
+}
 
 // The browser library owns and closes its context. Route its stereo stream
 // into the Phase mixer without giving it ownership of the transport context.
-export async function openCsound(context, config, signal) {
+async function openReturn(context, config, signal) {
   const { Csound } = await import('@csound/browser')
   signal.throwIfAborted()
   const audio = new AudioContext({ sampleRate: context.sampleRate })
@@ -28,8 +59,7 @@ export async function openCsound(context, config, signal) {
     await runtime.setOption('-m0d')
     await runtime.setOption('--sample-accurate')
     await runtime.setOption('-odac')
-    const header = 'sr=' + audio.sampleRate + '\nksmps=64\nnchnls=2\n0dbfs=1\n'
-    if (await runtime.compileOrc(header + presets)) throw Error('Could not load Csound instruments.')
+    if (await runtime.compileOrc(orchestra(audio.sampleRate))) throw Error('Could not load Csound instruments.')
     if (await runtime.start()) throw Error('Could not start Csound.')
     if (config.orchestra.trim() && (await runtime.compileOrc(config.orchestra)))
       throw Error('Csound rejected this orchestra. Check the instrument code.')
@@ -51,18 +81,84 @@ export async function openCsound(context, config, signal) {
     clearTimeout(timer)
   }
   return {
-    connect(graph, track) {
-      input.connect(graph.track(track))
+    connect(track) {
+      input.connect(track)
     },
     send(event, offset, warn) {
       if (disposed) return
       try {
-        runtime.inputMessage(scoreLine(event, offset)).catch((e) => {
+        const line = scoreLine(event, offset)
+        if (line) runtime.inputMessage(line).catch((e) => {
           if (!disposed) warn?.(e)
         })
       } catch (e) {
         warn?.(e)
       }
     },
+  }
+}
+
+// Render in a dedicated WASM worker. Closing the instance kills even an
+// orchestra that stalls inside an opcode. No real-time playback is started.
+async function renderReturn(context, config, score, signal) {
+  const { Csound } = await import('@csound/browser')
+  signal.throwIfAborted()
+  let runtime, timer, abort, disposed = false
+  async function run() {
+    runtime = await Csound({ useWorker: true, useSAB: false, autoConnect: false })
+    if (disposed) return runtime.terminateInstance()
+    await runtime.setOption('-m0d')
+    await runtime.setOption('--sample-accurate')
+    await runtime.setOption('-Wf')
+    await runtime.setOption('-ophase.wav')
+    if (await runtime.compileOrc(orchestra(context.sampleRate) + config.orchestra))
+      throw Error('Csound rejected this orchestra. Check the instrument code.')
+    if (await runtime.readScore(score)) throw Error('Csound rejected the score.')
+    const end = new Promise(resolve => runtime.once('renderEnded', resolve))
+    if (await runtime.start()) throw Error('Could not start the Csound render.')
+    await end
+    await runtime.cleanup()
+    const wav = await runtime.fs.readFile('phase.wav')
+    return context.decodeAudioData(wav.buffer)
+  }
+  try {
+    return await Promise.race([
+      run(),
+      new Promise((_, reject) => {
+        abort = () => reject(signal.reason)
+        signal.addEventListener('abort', abort, { once: true })
+        timer = setTimeout(() => reject(Error('Csound rendering timed out. Try a shorter range.')), 30000)
+      }),
+    ])
+  } finally {
+    disposed = true
+    clearTimeout(timer)
+    signal.removeEventListener('abort', abort)
+    await runtime?.terminateInstance()
+  }
+}
+
+export async function renderCsound(context, graph, config, batches, signal) {
+  const tracks = new Map()
+  for (const events of batches) {
+    for (const event of events) {
+      if (!event.csound) continue
+      const line = scoreLine(event, event.start)
+      if (!line) continue
+      if (!tracks.has(event.trackId)) tracks.set(event.trackId, [])
+      tracks.get(event.trackId).push(line)
+    }
+  }
+  if (context.length * tracks.size * 8 > 256 * 1024 ** 2)
+    throw Error('Shorten the range or use fewer Csound tracks to keep stereo returns under 256 MiB.')
+  for (const [id, lines] of tracks) {
+    signal.throwIfAborted()
+    lines.push('e ' + context.length / context.sampleRate, '')
+    const buffer = await renderReturn(context, config, lines.join('\n'), signal)
+    signal.throwIfAborted()
+    const voice = context.createBufferSource()
+    voice.buffer = buffer
+    voice.connect(graph.track(id))
+    voice.start(0)
   }
 }

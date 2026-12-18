@@ -49,7 +49,8 @@ export function sampleEntries(map, resolve, meta) {
       for (const [note, value] of Object.entries(spec)) if (!note.startsWith('_')) add(value, note)
     } else add(spec)
     if (!zones.length) throw Error('Missing sample zones for ' + name)
-    entries.push({ ...meta, name: sampleKey(name), original:name, zones })
+    const wavetable = map._wave?.kind === 'table' && meta?.sourceId?.startsWith('folder:')
+    entries.push({ ...meta, ...(wavetable && { wavetable:true }), name: sampleKey(name), original:name, zones })
   }
   if (!entries.length) throw Error('Sample map contains no sounds.')
   return entries

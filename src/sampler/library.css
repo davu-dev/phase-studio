@@ -150,3 +150,11 @@
 .pin-review .pack-form { margin: 0 }
 .pack-form { flex-wrap: wrap }
 .pack-form > input { flex: 1 }
+
+.pack-import { margin: 12px 0; border: 1px solid var(--border); padding: 12px; border-radius: 8px }
+.pack-import summary { cursor: pointer; font-weight: 550 }
+.pack-import select { flex: 1 1 160px; min-width: 0; max-width: 100% }
+.pack-import .pack-form { margin: 14px 0 6px }
+.pack-import select { height: 34px; background: #191a1d; border: 1px solid #3e4046; padding: 0 10px; border-radius: 6px; color: inherit; font: inherit }
+.pack-import summary { font-family: inherit; font-size: 13px }
+.orchestra-review { max-height: 40vh; overflow: auto; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 var(--mono); padding: 12px; background: #111215; border-radius: 6px }

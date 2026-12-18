@@ -1,3 +1,4 @@
+import presets from './dsp/presets.json' with { type: 'json' }
 import { cdn, manifests } from './defaultSamples.js'
 import { aliasBanks, sampleEntries, sampleKey, selectSample } from './sampleRegistry.js'
 
@@ -71,7 +72,11 @@ export function mapEntries({sourceId,revision,map}, base, folder) {
   const root = base || map?._base
   const directory = root ? sampleURL(root,true,parent) : parent
   const trusted = manifests.some(([path,dir,digest])=>cdn+path===sourceId && directory===cdn+dir && digest===revision)
-  const [attribution, license] = (trusted ? licenses.get(sourceId) : null) ?? [folder?.name ??
+  const program = folder && map._soundfont?.download
+  const downloaded = Number.isInteger(program) && presets[program]
+  const [attribution, license] = downloaded
+    ? ['https://felixroos.github.io/webaudiofontdata/sound/' + downloaded + '.js', unknown]
+    : (trusted ? licenses.get(sourceId) : null) ?? [folder?.name ??
     (url || directory || 'Inline sample map'), folder ? 'Local file' : unknown]
   return sampleEntries(map, (path, override) => {
     if (folder) {

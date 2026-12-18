@@ -1365,9 +1365,11 @@ effects on its existing transport. Each track has its own audio controller,
 voice budget, analyser taps, summed orbits and mixer destination. The node
 pool and context singleton have been replaced. Room filtering and ducking
 are scheduled without a second audio clock. Worklets include their FFT,
-overlap-add and distortion helpers. Executable ByteBeat, user worklet
-loading, sample downloads and external wavetable registration are omitted.
-GM names were extracted by program number. No SoundFont samples are included.
+overlap-add and distortion helpers. The host provides selected impulse
+buffers, named wavetable samples and opt-in cross-track bus connections.
+Executable ByteBeat and user worklet loading are omitted.
+GM names and preset identifiers were extracted by program number from
+the pinned GM table. No SoundFont samples are included.
 The source hashes are listed in src/strudel/dsp/manifest.json.
 
 Adapted reverb impulse generation, copyright 2014 Alan deLespinasse.

@@ -11,7 +11,13 @@ test('OSC bridge packets use approved destinations and preserve control order an
     value: { note: 'a4', roomsize: 0.2, unit: 'c', speed: 2, '^gain': [2, 0.1] },
   }
   const [bus, msg] = oscMessages(event, 2000, { kind: 'superdirt' }, 57120)
-  assert.deepEqual(bus, { oschost: '127.0.0.1', oscport: 57110, address: '/c_set', args: [2, 0.1], timestamp: 2000 })
+  assert.deepEqual(bus, {
+    oschost: '127.0.0.1',
+    oscport: 57110,
+    address: '/c_set',
+    args: [2, 0.1],
+    timestamp: 2000,
+  })
   assert.equal(msg.address, '/dirt/play')
   assert.equal(msg.oscport, 57120)
   assert.equal(msg.timestamp, 2000)
@@ -118,7 +124,9 @@ test('a pending grant is retired by disconnect and old serial timers cannot reac
         requestPort: async () => ({
           open: async () => {},
           close: async () => {},
-          writable: { getWriter: () => ({ desiredSize: 1, write: (bytes) => serial.push(bytes), releaseLock() {} }) },
+          writable: {
+            getWriter: () => ({ desiredSize: 1, write: (bytes) => serial.push(bytes), releaseLock() {} }),
+          },
         }),
       },
     },
@@ -184,4 +192,43 @@ test('motion and gamepad values are temporary, normalized and released on Stop',
   assert.equal(pads[0].toggles[0], 1)
   host.stop()
   assert.equal(host.inputs(), undefined)
+})
+
+test('sensor calibration centers the current pose and clamps out-of-range readings until reset', async () => {
+  const env = new EventTarget()
+  env.DeviceOrientationEvent = {}
+  const host = createDevices(env)
+  await host.open('motion')
+  const tilt = (gamma) => env.dispatchEvent(Object.assign(new Event('deviceorientation'), { gamma }))
+  tilt(45)
+  host.calibrate('motion')
+  assert.equal(host.inputs()._devices.motion.orientationGamma, 0.5)
+  tilt(90)
+  assert.equal(host.inputs()._devices.motion.orientationGamma, 0.75)
+  tilt(-120)
+  assert.equal(host.inputs()._devices.motion.orientationGamma, 0)
+  host.calibrate('motion', true)
+  tilt(45)
+  assert.equal(host.inputs()._devices.motion.orientationGamma, 0.75)
+  host.stop()
+})
+
+test('gamepad centering ignores idle drift without losing stick range and resets on disconnect', async () => {
+  const pad = { axes: [0.14], buttons: [] }
+  const host = createDevices({ navigator: { getGamepads: () => [pad] } })
+  await host.open('pads')
+  host.calibrate('pads')
+  const axis = () => host.inputs()._devices.pads[0].axes[0]
+  assert.equal(axis(), 0.5)
+  pad.axes[0] = 0.15
+  assert.equal(axis(), 0.5)
+  pad.axes[0] = 1
+  assert.equal(axis(), 1)
+  pad.axes[0] = -1
+  assert.equal(axis(), 0)
+  host.stop()
+  pad.axes[0] = 0.2
+  await host.open('pads')
+  assert.equal(axis(), 0.6)
+  host.stop()
 })

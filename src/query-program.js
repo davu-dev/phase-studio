@@ -49,15 +49,16 @@ export function queryProgram({ core,layers,cps,tempoFileId,logTarget,host,sample
       for (const hap of haps) {
         if (!hap.hasOnset() && !(resume && hap.whole && Number(hap.part.begin) === 0)) continue
         const held = hap.whole.begin < from
-        if (hap.context.csound || hap.context.external)
-          throw Error('Csound and device outputs require Strudel Live. Import a recording into Arrange.')
+        if (hap.context.external)
+          throw Error('Device outputs require Strudel Live. Import a recording into Arrange.')
         if (hap.context.onSchedule)
           throw Error('External scheduling and system speech cannot be captured here. Use a Shabda speech sample for audio export.')
         hap.ensureObjectValue()
         const e = hap.value
+        const { csound } = hap.context
         const key = soundKey(e.s ?? e.sound)
-        const remote = held && host?.registry?.has(sampleKey(key, e.bank))
-        if (held && (!resume || (!remote && !canResume(e, slugs)))) continue
+        const remote = held && !csound && host?.registry?.has(sampleKey(key, e.bank))
+        if (held && (!resume || (!csound && !remote && !canResume(e, slugs)))) continue
         if (hap.value.cps != null && Number(hap.value.cps) !== cps) {
           throw new Error('Use setcpm or setcps for a single project tempo.')
         }
@@ -67,7 +68,7 @@ export function queryProgram({ core,layers,cps,tempoFileId,logTarget,host,sample
         const elapsed = held ? Number(start.sub(hap.whole.begin)) / cps : 0
         let duration = held ? hap.endClipped.sub(start) : hap.duration
         let sampleGate
-        if (held && (remote || samplers?.has(key))) {
+        if (held && !csound && (remote || samplers?.has(key))) {
           sampleGate = Number(hap.duration) / cps
           if (remote) {
             // Only the host knows decoded duration and the root chosen for
@@ -83,6 +84,7 @@ export function queryProgram({ core,layers,cps,tempoFileId,logTarget,host,sample
         }
         if ((sampleGate == null && !(duration > 0)) || !Number.isFinite(Number(duration))) continue
         addWindowEvent(events, { fileId, value: e, start, duration,
+          ...(csound && { csound, silent:true, cps, gate:Number(hap.duration) / cps }),
           ...(held && { elapsed }), ...(sampleGate != null && { sampleGate }), locations: hap.context.locations ?? [],
           ...(hap.context.layer && {layer:hap.context.layer}) })
       }

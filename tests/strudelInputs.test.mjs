@@ -11,10 +11,10 @@ async function start(t, ...sources) {
     run: 23,
     song: { profile: 'strudel', runtimePin, bpm: 120, mode: 'live', patterns },
   })
-  const read = async (inputs) =>
+  const read = async (inputs, seconds = 0.2) =>
     (
       await session.request({
-        timing: { reset: { cycle: 0, seconds: 0, cps: 0.5 }, seconds: 0.2, live: true, inputs },
+        timing: { reset: { cycle: 0, seconds: 0, cps: 0.5 }, seconds, live: true, inputs },
       })
     ).events
   return { interactive, read }
@@ -109,4 +109,93 @@ test('gestures replay on the same clock without saving unrelated controls or lea
   assert.equal(heard.uiKey_0, 1)
   assert.equal(replay(1), false)
   assert.deepEqual(heard, { mousex: 0.8, mousey: 0.1, uiKey_0: 0, uiSlider_0: 0.6 })
+})
+
+test('64-step beat masks keep both halves editable, including the sign bits', async (t) => {
+  const { interactive, read } = await start(t, 's("bd").beat("0,31,32,63",64)')
+  const [beat] = interactive.widgets
+  assert.deepEqual(Object.values(initialInputs(interactive)), [2147483649, 2147483649])
+  assert.equal((await read({ [beat.id]: 0 })).length, 0)
+  assert.equal((await read({ [beat.id]: 3 })).length, 2)
+  const events = await read({ [beat.id]: 0, [beat.id + '_hi']: 2147483648 }, 2)
+  assert.deepEqual(
+    events.map((e) => e.cycle),
+    [63 / 64],
+  )
+})
+
+test('flat binary and rest structures become editable without flattening nested patterns', async (t) => {
+  const { interactive, read } = await start(
+    t,
+    '$: s("bd").struct("x ~ x ~")\n$: s("sd").struct("0 1 0 1")\n$: s("hh").struct("[x x] ~")',
+  )
+  assert.deepEqual(
+    interactive.widgets.map((w) => [w.type, w.value]),
+    [
+      ['struct', 5],
+      ['struct', 10],
+    ],
+  )
+  const [kick, snare] = interactive.widgets
+  assert.deepEqual(
+    (await read()).map((e) => e.value.s),
+    ['bd', 'hh'],
+  )
+  assert.deepEqual(
+    (await read({ [kick.id]: 0, [snare.id]: 1 })).map((e) => e.value.s),
+    ['sd', 'hh'],
+  )
+})
+
+test('computed slider defaults are live controls but preserve their source expression', async (t) => {
+  const { interactive, read } = await start(t, 'const gainBase = .3; note(60).gain(slider(gainBase * 2))')
+  const [slider] = interactive.widgets
+  assert.equal(slider.runtimeOnly, true)
+  assert.equal((await read({ [slider.id]: 0.2 }))[0].value.gain, 0.2)
+})
+
+test('microphone bands and peak default to zero and sample the granted input', async (t) => {
+  const { read } = await start(t, 'note(60).gain(micBand(1)).pan(micPeak)')
+  assert.equal((await read())[0].value.gain, 0)
+  const [e] = await read({ _devices: { micBands: [0.2, 0.8], micPeak: 0.7 } })
+  assert.equal(e.value.gain, 0.8)
+  assert.equal(e.value.pan, 0.7)
+})
+
+import * as inputs from '../src/platform/controlInputs.js'
+
+test('saved gestures remap edited source offsets, excluding unrelated control and device payloads', () => {
+  const spec = {
+    pointer: true,
+    keys: [{ id: 'uiKey_0', key: 'Shift' }],
+    widgets: [{ id: 'uiSlider_0_20', type: 'slider', min: 0, max: 1, value: 0.1 }],
+  }
+  const recorder = captureInputs(initialInputs(spec), 10)
+  recorder.sample(10, { _devices: { midi: [] }, uiSlider_0_20: 0.3 })
+  recorder.sample(10.5, { mousey: 0.7, uiSlider_0_20: 1 })
+  const take = inputs.saveGesture('Sweep', spec, recorder.changes, 1)
+  const changed = structuredClone(spec)
+  changed.widgets[0].id = 'uiSlider_0_24'
+  const restored = inputs.loadGesture(JSON.parse(JSON.stringify(take)), changed)
+  assert.deepEqual(restored.changes[0].patch, { mousex: 0, mousey: 0, uiKey_0: 0, uiSlider_0_24: 0.3 })
+  assert.deepEqual(restored.changes[1].patch, { mousey: 0.7, uiSlider_0_24: 1 })
+  assert.equal(restored.duration, 1)
+  changed.widgets[0].max = 2
+  assert.throws(() => inputs.loadGesture(take, changed), /controls/)
+  assert.throws(() => inputs.loadGesture({ ...take, changes: [{ offset: 0, patch: { _devices: 1 } }] }, spec))
+  assert.throws(() => inputs.loadGesture({ ...take, changes: [{ offset: -1, patch: {} }] }, spec))
+})
+
+test('gamepad combinations require all named buttons and support aliases', async (t) => {
+  const { read } = await start(t, "note(60).gain(gamepad().combo('A', 'lb'))")
+  const pad = (buttons) => ({ _devices: { pads: [{ buttons }] } })
+  assert.equal((await read(pad([1, 0, 0, 0, 0])))[0].value.gain, 0)
+  assert.equal((await read(pad([1, 0, 0, 0, 1])))[0].value.gain, 1)
+  assert.equal((await read())[0].value.gain, 0)
+})
+
+test('explicit mini calls can be used as structures without creating an editor widget', async (t) => {
+  const { interactive, read } = await start(t, "s('bd').struct(m('1 0 1 0'))")
+  assert.equal(interactive, undefined)
+  assert.equal((await read()).length, 1)
 })

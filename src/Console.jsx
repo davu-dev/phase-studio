@@ -20,10 +20,11 @@ import {
   ListMusic,
   Infinity as Live,
 } from 'lucide-react'
-import { getAnalyser, getTick, getPosition, getLiveBpm, getActiveEvents } from './engine'
+import { getAnalyser, getTick, getPosition, getLiveBpm } from './engine'
 import { secondsAt, ticksPerCycle, ticksPerBeat } from './studio/time'
-import { clamp, mixLevel } from './project'
+import { clamp } from './project'
 import { IconButton, Range, Select } from './ui'
+import Mixer from './mix/Mixer.jsx'
 import HydraSurface from './strudel/HydraSurface.jsx'
 import { VisualSurface, useControls, Gestures } from './strudel/VisualSurface.jsx'
 
@@ -274,57 +275,15 @@ export function Transport({
     </section>
   )
 }
-function Mixer({ files, onMix, playing }) {
-  const container = useRef(null)
-  useEffect(() => {
-    if (!playing) return
-    const timer = setInterval(() => {
-      const events = getActiveEvents()
-      for (const el of container.current.querySelectorAll('[data-track]')) {
-        el.classList.toggle(
-          'lit',
-          events.some((event) => event.trackId === el.dataset.track),
-        )
-      }
-    }, 50)
-    return () => clearInterval(timer)
-  }, [playing])
-  return (
-    <div className="mixer" ref={container}>
-      {files.map((f) => (
-        <div className="channel" key={f.id} style={{ '--track': f.color }}>
-          <span title={f.name}>
-            <i data-track={f.id} className={playing && mixLevel(f, files) ? '' : 'off'} />
-            {f.name}
-          </span>
-          <button
-            title={'Mute ' + f.name}
-            aria-pressed={f.muted}
-            onClick={() => onMix(f, { muted: !f.muted, solo: false })}
-          >
-            M
-          </button>
-          <button
-            title={'Solo ' + f.name}
-            aria-pressed={f.solo}
-            onClick={() => onMix(f, { solo: !f.solo, muted: false })}
-          >
-            S
-          </button>
-          <Range title={f.name + ' level'} value={f.volume} onChange={(volume) => onMix(f, { volume })} />
-          <small>{Math.round(f.volume * 100)}%</small>
-        </div>
-      ))}
-    </div>
-  )
-}
 export default function Bottom({
+  projectId,
   panel,
   setPanel,
   logs,
   clear,
   files,
   tracks,
+  strudel,
   onMix,
   playing,
   expanded,
@@ -369,7 +328,7 @@ export default function Bottom({
           </button>
         ))}
         <div className="spacer" />
-        {run && !!Object.keys(run.defaults).length && <Gestures key={run.id} run={run} />}
+        {run && !!Object.keys(run.defaults).length && <Gestures key={projectId + run.id} run={run} projectId={projectId} />}
         {panel === 'Visualizer' && (
           <Select
             className="wave-mode"
@@ -406,7 +365,7 @@ export default function Bottom({
         {playing && <HydraSurface/>}
         {visible==='Code' ? <VisualSurface spec={run.spec}/> : <Visualizer mode={mode} playing={playing} />}
       </div>}
-      {panel === 'Mixer' && <Mixer files={tracks} onMix={onMix} playing={playing} />}
+      {panel === 'Mixer' && <Mixer strudel={strudel} files={tracks} onMix={onMix} playing={playing} />}
       {panel === 'Console' && (
         <div className="log-list" ref={logList}>
           {logs.length === 0 && <p>No messages</p>}

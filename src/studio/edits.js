@@ -1,6 +1,7 @@
 import { runtimePin } from '../strudel/profile.js'
 import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkTempo, checkTrack, validateSong } from './references.js'
 
+const mixFields = ['muted', 'solo', 'volume', 'pan', 'reverbSend', 'delaySend', 'duckFrom', 'duckDepth', 'busFrom']
 const controls = [
   'oscA', 'oscB', 'filter', 'cutoff', 'resonance', 'envAmount', 'attack', 'decay', 'sustain',
   'release', 'lfoShape', 'lfoRate', 'lfoAmount', 'lfoTarget', 'drive', 'delay', 'reverb', 'width', 'volume',
@@ -65,7 +66,7 @@ function add(song, payload) {
   }
   fields(payload, ['pattern', 'track'], ['track'])
   const { pattern, track } = payload
-  fields(track, ['id', 'name', 'color', 'outputId', 'volume', 'pan', 'solo', 'muted'])
+  fields(track, ['id', 'name', 'color', 'outputId', ...mixFields])
   checkTrack(track)
   song.tracks = [...song.tracks, track]
   if (!('pattern' in payload)) return
@@ -75,6 +76,15 @@ function add(song, payload) {
   checkPattern(pattern)
   checkName(pattern.name)
   song.patterns = [...song.patterns, pattern]
+}
+
+function removeTrack(song, id) {
+  song.tracks = song.tracks.filter(t => t.id !== id).map(track => {
+    if (track.duckFrom === id) track = { ...track, duckFrom: null }
+    if (track.busFrom === id) track = { ...track, busFrom: null }
+    return track
+  })
+  song.lanes = song.lanes.filter(l => l.targetId !== id)
 }
 
 function remove(song, pattern, patch) {
@@ -89,8 +99,7 @@ function remove(song, pattern, patch) {
     throw Error('Remove or move the arrangement clips using this pattern or track first.')
   song.patterns = song.patterns.filter(p => p !== pattern)
   if (!song.patterns.some(p => p.homeTrackId === pattern.homeTrackId)) {
-    song.tracks = song.tracks.filter(t => t.id !== pattern.homeTrackId)
-    song.lanes = song.lanes.filter(l => l.targetId !== pattern.homeTrackId)
+    removeTrack(song, pattern.homeTrackId)
   }
   song.open = song.open.filter(id => id !== pattern.id)
   if (song.active === pattern.id) song.active = song.open.at(-1) ?? null
@@ -143,8 +152,7 @@ function apply(song, { type, targetId, payload }) {
       if (asset) return void (song.assets = song.assets.filter(a => a !== asset))
       if (track && !song.patterns.some(p => p.homeTrackId === track.id)) {
         if (song.clips.some(c => c.trackId === track.id)) throw Error('Move or remove this track’s clips first.')
-        song.tracks = song.tracks.filter(t => t !== track)
-        song.lanes = song.lanes.filter(l => l.targetId !== track.id)
+        removeTrack(song, track.id)
         return
       }
       if (clip) return void (song.clips = song.clips.filter(c => c !== clip))
@@ -222,7 +230,7 @@ function apply(song, { type, targetId, payload }) {
       return
     case 'mix': {
       if (!track) break
-      fields(payload, ['muted', 'solo', 'volume', 'pan'])
+      fields(payload, mixFields)
       const next = { ...track, ...payload }
       checkTrack(next)
       replace('tracks', next)

@@ -22,6 +22,7 @@ export function connect(worker, signal, samples, code) {
   function send(data) {
     signal.throwIfAborted()
     return new Promise((resolve, reject) => {
+      let approvedOrchestra
       let remaining = 8000,
         started,
         timeout,
@@ -47,7 +48,7 @@ export function connect(worker, signal, samples, code) {
       worker.onerror = (e) => finish(reject, new Error(e.message || 'Unable to load the Strudel engine.'))
       port.onmessage = async ({ data }) => {
         if (data.sampleRequest) {
-          const { run, id, spec, base, reset } = data.sampleRequest
+          const { run, id, spec, base, reset, orchestra } = data.sampleRequest
           if (!samples || samples.generation !== run) {
             port.postMessage({ sampleResponse: { run, id, error: 'A matching sample host is required.' } })
             return
@@ -59,7 +60,10 @@ export function connect(worker, signal, samples, code) {
           }
           let error
           try {
-            if (reset) samples.resetLoadedSounds()
+            if (orchestra) {
+              if (!samples.loadOrc) throw Error('This session cannot review remote orchestras.')
+              approvedOrchestra = await samples.loadOrc(spec)
+            } else if (reset) samples.resetLoadedSounds()
             else await samples.registerSamples(spec, base)
           } catch (cause) {
             error = cause.message
@@ -75,6 +79,14 @@ export function connect(worker, signal, samples, code) {
             Object.assign(new Error(data.error), { fileId: data.fileId, line: data.line, diagnostic: data.diagnostic }),
           )
         } else {
+          // Grant only this compilation the reviewed bytes. The language
+          // worker receives a success flag and cannot inspect or alter them.
+          const config = data.result?.csound
+          if (config && approvedOrchestra) {
+            config.orchestra = approvedOrchestra + '\n' + config.orchestra
+            if (new TextEncoder().encode(config.orchestra.trimEnd()).length > 65536)
+              return finish(reject, Error('Keep all Csound orchestra text within 64 KiB.'))
+          }
           finish(resolve, data.result)
         }
       }

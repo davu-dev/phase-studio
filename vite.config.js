@@ -1,5 +1,6 @@
 import { build, defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { offlineStudio } from './build/offline.js'
 // The pinned graph (including Tidal's two WASMs) needs to load in an
 // opaque-origin worker, without any imports back into the host origin.
 function isolatedLanguage() {
@@ -25,7 +26,7 @@ function isolatedLanguage() {
 }
 
 export default defineConfig({
-  plugins: [react(), isolatedLanguage()],
+  plugins: [react(), isolatedLanguage(), offlineStudio()],
   base: './',
   optimizeDeps: {
     include: [

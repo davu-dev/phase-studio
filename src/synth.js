@@ -196,7 +196,7 @@ function impulse(ctx) {
 
 // One room per file, and one echo line per timing setting. Bound the number
 // of delay lines even for a continuously changing .delaytime() pattern.
-function effects(ctx, master) {
+export function effects(ctx, master) {
   const lines = new Map()
   let room
   function reverb() {

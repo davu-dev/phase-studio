@@ -74,7 +74,8 @@ export function createDevices(env) {
     try {
       let client
       if (kind === 'midi') client = await connectMidi(env.navigator, changed)
-      else if (bridges.includes(kind)) client = await openBridge(env, kind, address, option, signal, lost, notice)
+      else if (bridges.includes(kind))
+        client = await openBridge(env, kind, address, option, signal, lost, notice)
       else client = await openSensor(env, kind, signal, lost)
       if (signal.aborted) {
         client.close?.()
@@ -109,7 +110,8 @@ export function createDevices(env) {
     for (const kind of ['midi', 'socket', ...sensors]) {
       try {
         const value = ports.get(kind)?.client?.read(consume)
-        if (value !== undefined) data[kind] = value
+        if (kind === 'micLevel') Object.assign(data, value)
+        else if (value !== undefined) data[kind] = value
       } catch (error) {
         close(kind)
         notice(error.message)
@@ -124,7 +126,8 @@ export function createDevices(env) {
     const kind = route.kind === 'superdirt' ? 'osc' : route.kind
     if (!['midi', 'osc', 'serial', 'mqtt'].includes(kind)) return
     const client = ports.get(kind)?.client
-    const unarmed = 'Select a ' + (kind === 'midi' ? 'MIDI output' : kind + ' connection') + ' to send live events.'
+    const unarmed =
+      'Select a ' + (kind === 'midi' ? 'MIDI output' : kind + ' connection') + ' to send live events.'
     if (!client) return notice(unarmed)
     if (kind === 'midi') {
       if (!client.send(event, performance.now() + delay, route)) notice(unarmed)
@@ -132,7 +135,8 @@ export function createDevices(env) {
     }
     if (timers.size >= 2048) return notice('Too many pending messages. Reduce event density.')
     const offset = kind === 'mqtt' ? Number(route.latency ?? 0) * 1000 : 0
-    if (!Number.isFinite(offset) || Math.abs(offset) > 1000) return notice('MQTT latency must be within one second.')
+    if (!Number.isFinite(offset) || Math.abs(offset) > 1000)
+      return notice('MQTT latency must be within one second.')
     const timestamp = Date.now() + delay + offset
     const timer = setTimeout(
       async () => {
@@ -165,9 +169,13 @@ export function createDevices(env) {
     }
   }
   function commit(session, events, now) {
-    if (!session.plan.dynamic || session.offline || session.control?.signal.aborted || env.document?.hidden) return
+    if (!session.plan.dynamic || session.offline || session.control?.signal.aborted || env.document?.hidden)
+      return
     const { origin, plan, until } = session
-    const run = (session.devices ??= { generation: session.program.generation, signal: session.control?.signal })
+    const run = (session.devices ??= {
+      generation: session.program.generation,
+      signal: session.control?.signal,
+    })
     let count = 0
     run.send = (event) => {
       if (
@@ -205,6 +213,16 @@ export function createDevices(env) {
     close,
     disconnect,
     inputs,
+    micBands: () => ports.get('micLevel')?.client?.bands(),
+    calibrate(kind, reset = false) {
+      try {
+        ports.get(kind)?.client?.calibrate?.(reset)
+        message = ''
+        changed()
+      } catch (error) {
+        notice(error.message)
+      }
+    },
     select,
     stop,
     commit,
@@ -223,7 +241,12 @@ export function createDevices(env) {
 }
 
 export const devices = createDevices(globalThis)
-export const { commit: commitDevices, stop: stopDevices, inputs: deviceInputs, disconnect: disconnectDevices } = devices
+export const {
+  commit: commitDevices,
+  stop: stopDevices,
+  inputs: deviceInputs,
+  disconnect: disconnectDevices,
+} = devices
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) disconnectDevices()

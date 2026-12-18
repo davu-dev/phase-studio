@@ -7,13 +7,12 @@ function instrumentField(name) {
   return '"' + name + '"'
 }
 
-export function installCsound(core, currentFile) {
-  let config
+export function installCsound(core, currentFile, host) {
+  let config, remote = false
+  // Orchestra definitions are shared like the rest of the Strudel scope.
+  // Playback opens independent stereo returns only for files with voices.
   function request() {
-    const fileId = currentFile()
-    config ??= { fileId, orchestra: '' }
-    if (fileId !== config.fileId) throw Error('Keep Csound instruments in a single file for track routing.')
-    return config
+    return config ??= { fileIds: new Set(), orchestra: '' }
   }
   function load(code = '') {
     const setup = request()
@@ -23,14 +22,14 @@ export function installCsound(core, currentFile) {
     setup.orchestra += code + '\n'
   }
   function apply(pat, instrument, midi) {
-    request()
+    request().fileIds.add(currentFile())
     if (core.isPattern(instrument)) return instrument.fmap((i) => route(pat, i, midi)).innerJoin()
     return route(pat, instrument, midi)
   }
   function route(pat, instrument, midi) {
     instrumentField(instrument)
     if (
-      !config.orchestra.trim() &&
+      !remote && !config.orchestra.trim() &&
       typeof instrument === 'string' &&
       !['organ', 'triangle', 'pad', 'bow', 'Meta'].includes(instrument)
     )
@@ -55,16 +54,30 @@ export function installCsound(core, currentFile) {
     loadCSound: load,
     loadCsound: load,
     loadcsound: load,
-    loadOrc: () => {
-      throw Error('Remote orchestras are disabled. Paste trusted orchestra text into loadCsound().')
+    setCsoundLatency(ms) {
+      if (!Number.isFinite(ms) || ms < 0 || ms > 80) throw Error('Choose a Csound return latency from 0 to 80 ms.')
+      request().latencyMs = ms
+    },
+    loadOrc(url) {
+      if (!host?.loadOrc) throw Error('This session cannot review remote orchestras.')
+      if (typeof url !== 'string' || url.length > 4096) throw Error('Choose one HTTPS orchestra URL.')
+      remote = true
+      return host.loadOrc(url)
     },
   })
-  return () => config
+  return () => config?.fileIds.size ? { ...config, fileIds: [...config.fileIds] } : undefined
 }
 
-export function scoreLine({ csound: { instrument, frequency, midi }, value, gate, cps }, offset) {
+// Compensate the inter-context media stream on live returns only. The
+// default is an estimate. Late scheduling can't recover a missed onset.
+export function liveOffset(offset, { latencyMs = 20 }) {
+  return Math.max(0, offset - latencyMs / 1000)
+}
+
+export function scoreLine({ csound: { instrument, frequency, midi }, value, gate, cps, elapsed = 0, gateLimit = Infinity }, offset) {
   const p1 = instrumentField(instrument)
-  const p3 = gate * cps
+  const p3 = Math.min(gate * cps - elapsed, gateLimit)
+  if (elapsed > 0 && p3 <= 0) return null
   const p4 = midi ? 60 + 12 * Math.log2(frequency / 261.62558) : Math.round(frequency)
   const p5 = midi ? 127 * ((value.gain ?? 1) * (value.velocity ?? 0.9)) : (value.gain ?? 0.8) * 0.2
   if (![offset, p3, p4, p5].every(Number.isFinite) || frequency <= 0 || p3 <= 0)
@@ -75,4 +88,12 @@ export function scoreLine({ csound: { instrument, frequency, midi }, value, gate
     .replace(/["\\\x00-\x1f]/g, '')
     .slice(0, 2048)
   return ['i', p1, Math.max(0, offset), p3, p4, p5, '"' + fields + '"'].join(' ')
+}
+
+// A tagged template keeps an imported orchestra readable. Escape both JS
+// delimiters and interpolation so only the reviewed text reaches Csound.
+export function orchestraSource(text) {
+  if (!text.trim() || text.includes('\0') || new TextEncoder().encode(text).length > 65536)
+    throw Error('Choose a plain text .orc file up to 64 KiB.')
+  return 'loadCsound`' + text.replace(/[\\`]|\$\{/g, '\\$&') + '`\n'
 }

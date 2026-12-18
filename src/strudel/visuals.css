@@ -23,6 +23,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
+  max-width: min(456px, 100%);
   padding: 4px 0 8px 4px;
 }
 .phase-editor .cm-strudel-steps button {
@@ -87,4 +89,57 @@
 
 .viz iframe[data-feed='active'] ~ [data-strudel-visual] {
   opacity: 0;
+}
+
+.gesture-library {
+  display: grid;
+  gap: 14px;
+}
+.gesture-library form,
+.gesture-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.gesture-library form {
+  align-items: end;
+}
+.gesture-library .field,
+.gesture-item span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gesture-library input:not([hidden]) {
+  width: 100%;
+}
+.gesture-library [role='alert'] {
+  color: var(--danger);
+}
+.gesture-item {
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.gesture-item strong {
+  font-size: 14px;
+  font-weight: 560;
+}
+
+.hydra-media {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 2;
+  left: 12px;
+  bottom: 12px;
+  max-width: calc(100% - 24px);
+  font-size: 13px;
+  background: #141519e8;
+  border-radius: 8px;
+  padding-right: 8px;
+}
+.hydra-media button {
+  flex-shrink: 0;
 }

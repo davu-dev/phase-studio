@@ -167,7 +167,7 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
     line,
     labeled = false
   const hydra = installHydra(core)
-  const csound = installCsound(core, ()=>file.id)
+  const csound = installCsound(core, ()=>file.id, host)
   const owners = new Map()
   function mark(i, n) {
     if (file !== files[i]) labeled = false

@@ -3,10 +3,31 @@ import { BookOpen, Copy, Download, FilePlus2, LibraryBig, Link, Plus, Trash2, Up
 import { Modal } from '../ui'
 import { baseName, download } from '../project.js'
 import { examples } from './examples.js'
-import { readClips, saveClip, sharedCode } from './workspace.js'
+import { readClips, saveClip, sharedCode, patternMetadata, strudelLink, readStrudelLink } from './workspace.js'
 import './workspace.css'
 
 const key = 'phase.strudel.clips.1'
+
+function LayerPreview({ item }) {
+  const [active, select] = useState(0)
+  const files = [item, ...item.layers]
+  return (
+    <>
+      <div className="preview-layers" role="group" aria-label="Review each file">
+        {files.map((layer, i) => (
+          <button key={layer.name} aria-pressed={active === i} onClick={() => select(i)}>
+            {layer.name}
+          </button>
+        ))}
+      </div>
+      {files.map((layer, i) => (
+        <pre key={layer.name} tabIndex={0} hidden={i !== active}>
+          {layer.code}
+        </pre>
+      ))}
+    </>
+  )
+}
 
 export default function Workspace({ file, shared, close, open, insert }) {
   const [tab, change] = useState(shared ? 'Shared pattern' : 'Examples')
@@ -15,7 +36,16 @@ export default function Workspace({ file, shared, close, open, insert }) {
   const [selected, select] = useState(0)
   const [prebake, setPrebake] = useState(null)
   const helper = clips.includes(prebake) ? prebake : null
-  const [title, setTitle] = useState(file ? baseName(file.name) : '')
+  const meta = patternMetadata(file?.code)
+  const [title, setTitle] = useState(meta.title || (file ? baseName(file.name) : ''))
+  const [credits, setCredits] = useState({
+    by: meta.by ?? '',
+    tags: meta.tags ?? '',
+    license: meta.license ?? '',
+  })
+  const [link, setLink] = useState('')
+  const [imported, setImported] = useState(null)
+  const paste = tab === 'From link'
   const [group, setGroup] = useState('Favorites')
   const [message, tell] = useState('')
   const [error, fail] = useState('')
@@ -29,6 +59,7 @@ export default function Workspace({ file, shared, close, open, insert }) {
   function switchTo(next) {
     reset()
     change(next)
+    setImported(null)
     search('')
     select(0)
   }
@@ -73,28 +104,42 @@ export default function Workspace({ file, shared, close, open, insert }) {
   const saved = tab === 'Collections'
   const browse = saved || tab === 'Examples'
   const rows = (saved ? clips : examples).filter((row) =>
-    [row.title, row.group, row.code].some((s) => s.toLowerCase().includes(query.toLowerCase().trim())),
+    [
+      row.title,
+      row.group,
+      row.code,
+      row.tags,
+      row.by,
+      row.license,
+      ...(row.layers ?? []).map((layer) => layer.code),
+    ]
+      .filter(Boolean)
+      .some((s) => s.toLowerCase().includes(query.toLowerCase().trim())),
   )
   const item = current
-    ? { title, group, code: file?.code }
+    ? { title, group, ...credits, code: file?.code }
     : browse
       ? rows[selected]
-      : { title: 'Shared pattern', code: shared }
+      : paste
+        ? imported
+        : { title: 'Shared pattern', ...patternMetadata(shared), code: shared }
   return (
     <Modal title="Strudel workspace" width={750} onClose={close}>
       <div className="pattern-shelf">
         <div className="switcher">
-          {['Examples', 'Collections', 'Current file', ...(shared ? ['Shared pattern'] : [])].map((name) => (
-            <button
-              key={name}
-              aria-pressed={name === tab}
-              className={name === tab ? 'active' : ''}
-              disabled={name === 'Current file' && (!file || file.kind)}
-              onClick={() => switchTo(name)}
-            >
-              {name}
-            </button>
-          ))}
+          {['Examples', 'Collections', 'Current file', 'From link', ...(shared ? ['Shared pattern'] : [])].map(
+            (name) => (
+              <button
+                key={name}
+                aria-pressed={name === tab}
+                className={name === tab ? 'active' : ''}
+                disabled={name === 'Current file' && (!file || file.kind)}
+                onClick={() => switchTo(name)}
+              >
+                {name}
+              </button>
+            ),
+          )}
         </div>
         <div className={'shelf-body' + (browse ? ' browse' : '')}>
           {browse && (
@@ -134,6 +179,33 @@ export default function Workspace({ file, shared, close, open, insert }) {
             </section>
           )}
           <section>
+            {paste && (
+              <form
+                className="shelf-actions link-reader"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  attempt(() => {
+                    const code = readStrudelLink(link.trim())
+                    setImported({ title: 'Shared pattern', ...patternMetadata(code), code })
+                  })
+                }}
+              >
+                <input
+                  aria-label="Strudel URL"
+                  placeholder="https://strudel.cc/#…"
+                  value={link}
+                  onChange={(e) => {
+                    reset()
+                    setLink(e.target.value)
+                    setImported(null)
+                  }}
+                />
+                <button className="secondary" disabled={!link.trim()}>
+                  Read link
+                </button>
+                <small>Phase reads the source locally. Opening a set keeps playback stopped.</small>
+              </form>
+            )}
             {current && (
               <div className="shelf-fields">
                 <label className="field">
@@ -149,6 +221,16 @@ export default function Workspace({ file, shared, close, open, insert }) {
                     onChange={(e) => setGroup(e.target.value)}
                   />
                 </label>
+                {Object.entries({ by: 'Author', license: 'License', tags: 'Tags' }).map(([field, label]) => (
+                  <label key={field} className="field">
+                    {label}
+                    <input
+                      value={credits[field]}
+                      maxLength={{ by: 120, license: 80, tags: 200 }[field]}
+                      onChange={(e) => setCredits({ ...credits, [field]: e.target.value })}
+                    />
+                  </label>
+                ))}
                 <datalist id="clip-groups">
                   {[...new Set(clips.map((x) => x.group))].map((g) => (
                     <option key={g}>{g}</option>
@@ -159,7 +241,16 @@ export default function Workspace({ file, shared, close, open, insert }) {
             {item && (
               <>
                 {!current && <h3>{item.title}</h3>}
-                <pre tabIndex={0}>{item.code}</pre>
+                {!current && (
+                  <small>
+                    {[item.by && 'By ' + item.by, item.license, item.tags].filter(Boolean).join(' · ')}
+                  </small>
+                )}
+                {item.layers ? (
+                  <LayerPreview item={item} key={item.title} />
+                ) : (
+                  <pre tabIndex={0}>{item.code}</pre>
+                )}
                 {current ? (
                   <div className="shelf-actions">
                     <button
@@ -174,6 +265,9 @@ export default function Workspace({ file, shared, close, open, insert }) {
                     >
                       <Link /> Review link
                     </button>
+                    <button className="secondary" onClick={() => attempt(() => setUrl(strudelLink(item.code)))}>
+                      <Link /> Strudel link
+                    </button>
                   </div>
                 ) : (
                   <small>Opens a new project. Review the code before you run it.</small>
@@ -181,11 +275,19 @@ export default function Workspace({ file, shared, close, open, insert }) {
                 {url && (
                   <>
                     <p>
-                      Anyone with the link can read this file, including comments, keys and URLs in the code. Check
-                      the source above before copying. Other files, sample data and device settings stay here.
+                      {url.startsWith('https://strudel.cc/#') &&
+                        'This link opens strudel.cc. Only open trusted code there. '}
+                      Anyone with the link can read this file, including comments, keys and URLs in the code.
+                      Check the source above before copying. Other files, sample data and device settings stay
+                      here.
                     </p>
                     <div className="shelf-actions">
-                      <input aria-label="Pattern link" readOnly value={url} onFocus={(e) => e.target.select()} />
+                      <input
+                        aria-label="Pattern link"
+                        readOnly
+                        value={url}
+                        onFocus={(e) => e.target.select()}
+                      />
                       <button
                         className="primary"
                         onClick={async () => {

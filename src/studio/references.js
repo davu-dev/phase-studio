@@ -153,6 +153,7 @@ function checkSampler(p, asset, selector, recording) {
 export function checkTrack(track) {
   checkName(track.name)
   if (!bounded(track.volume, 0, 1) || !bounded(track.pan, -1, 1) ||
+      ['reverbSend', 'delaySend', 'duckDepth'].some(k => k in track && !bounded(track[k], 0, 1)) ||
       typeof track.muted !== 'boolean' || typeof track.solo !== 'boolean' || typeof track.color !== 'string')
     throw Error('Invalid track mix.')
 }
@@ -222,7 +223,24 @@ function inspectSong(song, newId) {
   }
 
   for (const patch of song.patches) checkPatch(patch)
-  for (const track of song.tracks) checkTrack(track)
+  const routes = new Map()
+  for (const track of song.tracks) {
+    checkTrack(track)
+    for (const key of ['duckFrom', 'busFrom']) {
+      if (track[key] != null) link(track, key, 'tracks')
+    }
+    if (track.duckFrom === track.id) throw Error('Choose a different track for the ducking key.')
+    if (track.busFrom != null) routes.set(track.id, track.busFrom)
+  }
+  // Duck detectors tap before attenuation, so only audio buses can feed back.
+  for (const id of routes.keys()) {
+    const path = new Set()
+    for (let at = id; routes.has(at); at = routes.get(at)) {
+      if (path.has(at)) throw Error('Avoid a cycle between Strudel buses.')
+      path.add(at)
+    }
+    for (const at of path) routes.delete(at)
+  }
   if (song.active != null) link(song, 'active', 'patterns')
   if (!Array.isArray(song.open)) throw Error('Invalid open tabs.')
   for (let i = 0; i < song.open.length; i++) link(song.open, i, 'patterns')

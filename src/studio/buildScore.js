@@ -117,6 +117,7 @@ export async function buildScore(song, logTarget, samples, compileSources) {
         const durationTicks = Math.min(clipEnd - tick, Number(event.duration.mul(ticksPerCycle)))
         addWindowEvent(result, {
           trackId: clip.trackId, ...(!live && { clipId: clip.id }), fileId: event.fileId,
+          ...(event.csound && { csound:event.csound, silent:true, cps:event.cps, gate:event.gate }),
           tick, durationTicks, ...(event.layer && {layer:event.layer}), ...(event.elapsed && { elapsed: event.elapsed }),
           ...(event.sampleGate != null && { sampleGate:event.sampleGate }), value: event.value, locations: event.locations,
         })

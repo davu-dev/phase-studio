@@ -45,12 +45,12 @@ export function planSample(event, registry, clock = {}) {
   const sampleRate = clock.sampleRate ?? p.sampleRate
   const seconds = frames / sampleRate
   const targetHz = clock.targetHz ?? p.targetHz ?? eventFrequency({ ...e, speed:1, n:undefined }, p.rootHz)
-  const rate = Math.abs(speed) * sampleRateRatio(targetHz, p.rootHz, p.fineCents) * (e.unit === 'c' ? seconds : 1)
+  const rate = Math.abs(speed) * (p.wavetable ? targetHz * seconds : sampleRateRatio(targetHz, p.rootHz, p.fineCents)) * (e.unit === 'c' ? seconds : 1)
   if (!(seconds > 0 && Number.isFinite(seconds) && rate > 0 && Number.isFinite(rate))) throw Error('Invalid sample playback rate.')
   const begin = control(e.begin, 0), end = control(e.end, 1)
   if (begin < 0) throw Error('Invalid sample start. Use a non-negative position.')
   const font = p.soundfont
-  const loop = e.loop == null ? p.mode === 'sustain' || !!font?.end : !!e.loop
+  const loop = e.loop == null ? p.wavetable || p.mode === 'sustain' || !!font?.end : !!e.loop
   let loopStart = 0, loopEnd = 0
   if (loop) {
     const { from, to, fade } = editedLoop(p, frames, speed < 0)

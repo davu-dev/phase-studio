@@ -23,7 +23,9 @@ function Midi({ midi, clock }) {
         <div>
           <strong>Web MIDI</strong>
           <small>
-            {midi?.ready ? 'Choose a port to use it for live sets.' : 'Grant browser access before choosing a port.'}
+            {midi?.ready
+              ? 'Choose a port to use it for live sets.'
+              : 'Grant browser access before choosing a port.'}
           </small>
         </div>
         <Toggle kind="midi" row={midi} label="Enable MIDI" enable={() => devices.open('midi')} />
@@ -57,8 +59,8 @@ function Midi({ midi, clock }) {
       <div className="port-example">
         <code>note("c4 e4 g4").midichan(1).midi()</code>
         <small>
-          Send notes to the selected output. For input, use the selected keyboard with <code>await midikeys()</code> or
-          controllers with <code>await midin()</code>.
+          Send notes to the selected output. For input, use the selected keyboard with{' '}
+          <code>await midikeys()</code> or controllers with <code>await midin()</code>.
         </small>
       </div>
       <small>
@@ -162,14 +164,30 @@ function Sensors({ connections }) {
   return (
     <>
       {[
-        ['pads', 'Gamepad', 'Press any button, then use gamepad().x1 or gamepad().a.'],
+        ['pads', 'Gamepad', "Press a button, then try gamepad().x1 or gamepad().combo('a','lb')."],
         ['motion', 'Motion and orientation', 'Use accX, gravY, rotZ or oriB to read sensor values.'],
-        ['micLevel', 'Microphone level', 'micLevel measures loudness. Monitoring and recording are off.'],
+        [
+          'micLevel',
+          'Microphone level',
+          'Use micLevel, micPeak or micBand(0) to micBand(7), bass to treble. No monitoring or recording.',
+        ],
       ].map(([kind, name, help]) => (
         <div key={kind} className="port-title">
           <div>
             <strong>{name}</strong>
             <small>{help}</small>
+            {kind !== 'micLevel' && connections[kind]?.ready && (
+              <button
+                className="secondary"
+                onClick={() => devices.calibrate(kind, connections[kind].calibrated)}
+              >
+                {connections[kind].calibrated
+                  ? 'Reset calibration'
+                  : kind === 'pads'
+                    ? 'Center sticks'
+                    : 'Center current pose'}
+              </button>
+            )}
           </div>
           <Toggle kind={kind} row={connections[kind]} label="Enable" enable={() => devices.open(kind)} />
         </div>
@@ -222,10 +240,15 @@ export default function Connections({ onClose }) {
           </small>
         )}
         <small className="port-note">
-          Strudel Live only. Connections stay in this tab until you switch projects, hide the tab or disconnect.
+          Strudel Live only. Connections stay in this tab until you switch projects, hide the tab or
+          disconnect.
         </small>
         <footer>
-          <button className="secondary" onClick={devices.disconnect} disabled={!Object.keys(connections).length}>
+          <button
+            className="secondary"
+            onClick={devices.disconnect}
+            disabled={!Object.keys(connections).length}
+          >
             Disconnect all
           </button>
           <button className="primary" onClick={onClose}>

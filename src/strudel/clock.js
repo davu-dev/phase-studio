@@ -136,6 +136,7 @@ export function createClock(language, song, host, generation) {
 
   // Reconstruct only still-active gates. A one-shot may outlast its gate.
   function held(event, at) {
+    if (event.csound) return event.gate * event.cps > at - event.seconds
     if (event.silent) return false
     const key = soundKey(event.value.s ?? event.value.sound)
     const sample =

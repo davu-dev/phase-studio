@@ -1,3 +1,5 @@
+import { orchestraLoader } from './orchestras.js'
+import presets from '../strudel/dsp/presets.json' with { type: 'json' }
 import { sampleVoice } from '../sampler/voice.js'
 import { liveContext, releaseAudio, startTransport } from '../liveAudio.js'
 import { sha256, maxWavBytes } from './media.js'
@@ -32,10 +34,11 @@ async function readResponse(response, url, json) {
       (response.url && response.url !== url)) throw Error('Sample redirect refused. Use the final address.')
   if (!response.ok || response.type === 'opaque' || !response.body) throw Error('Sample request failed (HTTP ' + response.status + ').')
   const type = response.headers.get('content-type')?.split(';')[0].toLowerCase()
-  if (type && type !== 'application/octet-stream' && !(json ? ['application/json','text/json','text/plain'].includes(type)
+  const font = json === 'font'
+  if (type && type !== 'application/octet-stream' && !(font ? ['text/javascript','application/javascript','text/plain'].includes(type) : json ? ['application/json','text/json','text/plain'].includes(type)
     : type.startsWith('audio/') || type === 'video/mp4' || type === 'application/ogg'))
     throw Error('Invalid sample response type ' + type)
-  const limit = json ? 4*MiB : maxWavBytes
+  const limit = font ? 16*MiB : json ? 4*MiB : maxWavBytes
   const large = () => Error('Sample response exceeds ' + limit / MiB + ' MiB.')
   if (Number(response.headers.get('content-length')) > limit) throw large()
   const reader = response.body.getReader()
@@ -157,6 +160,12 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
           throw cause
         }
       }, 20000, 'Sample request timed out at ' + origin)
+    }
+    async function downloadFont(program) {
+      if (!Number.isInteger(program) || !presets[program]) throw Error('Choose a General MIDI instrument.')
+      const file = presets[program] + '.js'
+      const bytes = await request('https://felixroos.github.io/webaudiofontdata/sound/' + file, 'font')
+      return new File([bytes],file)
     }
     async function source(spec, expected, folder) {
       const remote = typeof spec === 'string'
@@ -281,6 +290,10 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       signal.throwIfAborted()
       const entry = registry.get(sampleKey(selector,bank))
       if (!entry) return
+      if (entry.wavetable && pitch?.wt != null) {
+        if (!Number.isFinite(+pitch.wt)) throw Error('Use a wavetable position between 0 and 1.')
+        index = Math.round(Math.max(0, Math.min(1, +pitch.wt)) * (entry.zones[0].urls.length - 1))
+      }
       const hit = selectSample(entry,selector,bank,index,pitch)
       if ((Number.isFinite(index) || typeof index==='string' && index.length<=128 && !/[\x00-\x1f]/.test(index))
           && index!==hit.index) hit.variant = index
@@ -293,6 +306,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
       if (hits.size > 4096) throw Error('Too many sample choices. Split this performance.')
       // Keep loop metadata in the pinned manifest instead of duplicating
       // it in the portable hit schema. Return a separate playback copy.
+      if (entry.wavetable) return { ...hit, wavetable:true }
       if (entry.zones[0].soundfont) {
         const zone = entry.zones.find(z => z.urls.includes(hit.url))
         return { ...hit, soundfont:zone.soundfont }
@@ -359,7 +373,8 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
     // Include registrations made by code, without retaining the maps or
     // copying decoded audio into the Live capture log.
     const mapSignature = () => JSON.stringify(order.map(r=>[r.sourceId,r.base,r.role,sources.get(r.sourceId).revision]))
-    return { generation, registry, buffers, registerSamples, resolveSample, resetLoadedSounds, setup, commit, attach, snapshot, verifyRegistry, mapSignature }
+    const loadOrc = orchestraLoader({ ask, fetch: get, signal })
+    return { generation, registry, buffers, loadOrc, downloadFont, registerSamples, resolveSample, resetLoadedSounds, setup, commit, attach, snapshot, verifyRegistry, mapSignature }
   }
   function snapshot(options) {
     if (!active) throw Error('Play or load samples first.')
@@ -373,7 +388,7 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
   async function reconnectFolder(song, id, selected, signal) {
     const generation = serial
     const saved = song.samplePacks?.folders.find(f=>f.id===id)
-    const {folder,handles} = saved?.map._soundfont ? selected : sampleFolder(selected,id)
+    const {folder,handles} = (saved?.map._soundfont || saved?.map._wave) ? selected : sampleFolder(selected,id)
     if (!saved || saved.name!==folder.name || JSON.stringify(saved.map)!==JSON.stringify(folder.map))
       throw Error('Sample folder changed. Select the original folder with the same sounds and variant order.')
     if (projectId && projectId!==song.id) throw Error('Sample host belongs to a different project.')
@@ -424,7 +439,7 @@ export async function previewPack(host, song, entry, zone, index, readAsset, vol
     run.attach(ctx)
     const [hit] = await Promise.all([run.resolveSample(entry.name,'',index,zone.root), startTransport(ctx,signal)])
     signal.throwIfAborted()
-    voice = sampleVoice(ctx, run.buffers.get(hit.assetId), hit, hit.soundfont ? { duration:1.5 } : {})
+    voice = sampleVoice(ctx, run.buffers.get(hit.assetId), hit, (hit.soundfont || hit.wavetable) ? { duration:1.5 } : {})
     voice.output.connect(gain).connect(ctx.destination)
     gain.gain.value = volume
     await bounded(signal, () => new Promise(resolve => {

@@ -101,13 +101,52 @@ function drawWheel(ctx, w, h, view, now, rows) {
   }
 }
 
-function drawAudio(ctx, w, h, { id, type, options: o }, data) {
+function drawAudio(ctx, w, h, { id, type, options: o }, data, trace) {
   const analyser = getAnalyser(id) ?? getAnalyser()
   if (!analyser) return
   ctx.fillStyle = ctx.strokeStyle = o.color || o.stroke || '#82e0c7'
   ctx.lineWidth = limit(+o.lineWidth || 1.5, 0.5, 12)
   const scale = Number.isFinite(o.scale) ? o.scale : 1
-  if (type === 'scope') {
+  if (type === 'meter') {
+    analyser.getByteTimeDomainData(data)
+    let sum = 0,
+      peak = 0
+    const count = Math.min(analyser.fftSize, data.length)
+    for (let i = 0; i < count; i++) {
+      const sample = Math.abs(data[i] - 128) / 128
+      sum += sample * sample
+      peak = Math.max(peak, sample)
+    }
+    const level = (value) => limit(1 + Math.log10(Math.max(1e-4, value * scale)) / 3, 0, 1) * w
+    ctx.fillRect(0, h * 0.25, level(Math.sqrt(sum / count)), h * 0.5)
+    if (peak > 0) {
+      ctx.fillStyle = peak >= 0.99 ? '#ff758c' : '#ffd079'
+      ctx.fillRect(Math.min(w - 2, level(peak)), h * 0.2, 2, h * 0.6)
+    }
+  } else if (type === 'spectrogram') {
+    // Fixed-resolution history bounds GPU memory regardless of panel size.
+    if (!trace.history) {
+      const canvas = document.createElement('canvas')
+      canvas.width = 320
+      canvas.height = 96
+      trace.history = canvas.getContext('2d')
+      if (!trace.history) return
+    }
+    const history = trace.history
+    history.drawImage(history.canvas, -1, 0)
+    history.clearRect(319, 0, 1, 96)
+    analyser.getByteFrequencyData(data)
+    const count = Math.min(analyser.frequencyBinCount, data.length)
+    for (let i = 0; i < 96; i++) {
+      const bin = Math.floor(count ** (i / 96)) - 1
+      const intensity = limit((data[bin] * scale) / 255, 0, 1)
+      history.fillStyle = o.color || (intensity > 0.8 ? '#ffc760' : '#82e0c7')
+      history.globalAlpha = intensity
+      history.fillRect(319, 95 - i, 1, 1)
+    }
+    history.globalAlpha = 1
+    ctx.drawImage(history.canvas, 0, 0, w, h)
+  } else if (type === 'scope') {
     analyser.getByteTimeDomainData(data)
     const count = Math.min(analyser.fftSize, data.length)
     ctx.beginPath()
@@ -169,7 +208,7 @@ export function attachVisual(canvas, spec, views) {
         seen.add(e)
         for (const mark of e.visuals) {
           const trace = traces.get(mark.id)
-          if (!trace || ['scope', 'spectrum'].includes(trace.view.type)) continue
+          if (!trace || ['scope', 'spectrum', 'meter', 'spectrogram'].includes(trace.view.type)) continue
           const row = note(e, mark)
           if (trace.view.type === 'print') {
             try {
@@ -192,9 +231,11 @@ export function attachVisual(canvas, spec, views) {
         ctx.fillRect(0, 0, width, height)
       }
       switch (view.type) {
+        case 'meter':
+        case 'spectrogram':
         case 'scope':
         case 'spectrum':
-          drawAudio(ctx, width, height, view, data)
+          drawAudio(ctx, width, height, view, data, traces.get(view.id))
           break
         case 'pitchwheel':
         case 'spiral':

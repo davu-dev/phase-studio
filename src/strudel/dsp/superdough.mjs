@@ -510,7 +510,7 @@ export const superdough = (value, t, hapDuration, cps = 0.5, cycle = 0.5, prepar
     }
     // reverb
     if (key !== 'main' && fx.room > 0) {
-      let roomIR;
+      const roomIR = fx.ir;
       const dry = gainNode(1);
       const reverbNode = createReverb(ac,
         fx.roomsize,
@@ -556,10 +556,10 @@ export const superdough = (value, t, hapDuration, cps = 0.5, cycle = 0.5, prepar
   }
   // reverb
   if (room > 0) {
-    let roomIR;
+    const roomIR = ir;
     const roomNode = orbitBus.getReverb(roomsize, roomfade, roomlp, roomdim, roomIR, irspeed, irbegin);
     nodes.main['room'] = [roomNode];
-    const reverbSend = orbitBus.sendReverb(post, room);
+    const reverbSend = orbitBus.sendReverb(post, room, roomNode);
     nodes.main['room_mix'] = [reverbSend];
     chain.audioNodes.push(reverbSend);
   }

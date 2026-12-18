@@ -1,3 +1,4 @@
+import { impulseLibrary } from '../strudel/impulses.js'
 import { voices } from '../strudel/instruments.js'
 import { localSelectors } from '../strudel/profile.js'
 import { modeledKit } from '../synthDrums.js'
@@ -60,6 +61,7 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
     }
     return buffers.get(id)
   }
+  const impulses = impulseLibrary(ctx, samples, instruments, load, reserve)
   samples?.attach(ctx, reserve)
   function plan(event, atEntry = false) {
     const sample = event.sample ?? instruments.get(soundKey(event.value.s ?? event.value.sound))
@@ -82,6 +84,10 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
         await load(value.assetId)
         signal.throwIfAborted()
         continue
+      }
+      if (song.profile === 'strudel' && (value.ir != null || value.FX)) {
+        try { await impulses.preload(value) }
+        catch (error) { throw Object.assign(error, {fileId:event.fileId}) }
       }
       const sound = value.s ?? value.sound
       if (sound == null || Number(value.speed) === 0) continue
@@ -123,5 +129,5 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
       }
     }
   }
-  return { instruments, buffers, packBuffers:samples?.buffers, preload, load, groups, plan }
+  return { instruments, buffers, packBuffers:samples?.buffers, impulses, preload, load, groups, plan }
 }

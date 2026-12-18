@@ -34,22 +34,31 @@ export function installHydra(core, scope = globalThis) {
     })
   scope.initHydra = async (options = {}) => {
     clear()
-    if (options.detectAudio) throw Error('Hydra microphone analysis is unavailable. Use H(pattern) for modulation.')
+    if (options.detectAudio && ![true, 'mix', 'mic'].includes(options.detectAudio))
+      throw Error('Choose mix or mic for Hydra audio analysis.')
     if (options.src) throw Error('Use the bundled Hydra runtime without a remote script.')
     const scene = (api.scene = { outputs: {}, display: 0, feed: !!options.feedStrudel })
     const synth = {}
+    if (options.detectAudio) {
+      scene.audio = options.detectAudio === 'mic' ? 'mic' : 'mix'
+      synth.a = { fft: Array.from({ length: 8 }, (_, band) => ({ band })) }
+    }
+    function localMedia(index, kind) {
+      if (index !== 0 || scene.feed || scene.media) throw Error('Use one media input on s0 or feedStrudel.')
+      scene.media = kind
+    }
     const media = () => {
-      throw Error('Hydra media inputs are unavailable. Use feedStrudel for the local visual canvas.')
+      throw Error('Remote media is disabled. Use s0.initCam(), s0.initScreen() or feedStrudel.')
     }
     for (let i = 0; i < 4; i++) {
       synth['o' + i] = { ref: 'o' + i }
       synth['s' + i] = {
         ref: 's' + i,
         init: media,
-        initCam: media,
+        initCam: () => localMedia(i, 'camera'),
         initVideo: media,
         initImage: media,
-        initScreen: media,
+        initScreen: () => localMedia(i, 'screen'),
       }
     }
     const output = (o) => {
@@ -62,6 +71,8 @@ export function installHydra(core, scope = globalThis) {
     function argument(value) {
       if (typeof value === 'function')
         throw Error('Use H(pattern) for Hydra modulation. JavaScript callbacks are unavailable.')
+      if (scene.audio && Number.isInteger(value?.band) && value.band >= 0 && value.band < 8)
+        return { band: value.band }
       if (value?.ref) return { ref: value.ref }
       if (value?.chain) return { chain: value.chain }
       if (value == null || Number.isFinite(value) || Number.isInteger(value.uniform)) return value

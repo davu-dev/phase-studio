@@ -1,0 +1,156 @@
+import { test, expect } from '@playwright/test'
+
+test('shared sends stay on their orbit pair and post-fader keys duck only while audible', async ({ page }) => {
+  await page.goto('/')
+  const pcm = await page.evaluate(async () => {
+    const { createStrudelSet, newFile } = await import('/src/project.js')
+    const { renderSong } = await import('/src/engine.js')
+    const song = createStrudelSet('Routing', [
+      newFile('key', 's("sin ~ ~ ~").note("a3").clip(.4).orbit(1)'),
+      newFile('lead', 's("sin").note("a4").orbit(0)'),
+    ])
+    const [key, lead] = song.tracks
+    const render = async () => {
+      const wav = await renderSong(song, { channels: 4, normalize: false, range: { start:0, end:3840 } })
+      const data = new Int16Array(await wav.arrayBuffer(), 44)
+      function rms(ch, start, end) {
+        let energy = 0
+        for (let i = Math.round(start*44100); i < Math.round(end*44100); i++) energy += data[4*i+ch]**2
+        return Math.sqrt(energy / ((end-start)*44100))
+      }
+      return { lead:rms(0,.1,.17), late:rms(0,.7,.8), key:rms(2,.1,.17), tail:rms(2,.35,.55) }
+    }
+    const dry = await render()
+    Object.assign(lead, { duckFrom:key.id, duckDepth:1 })
+    const duck = await render()
+    key.delaySend = .9
+    const delay = await render()
+    key.delaySend = 0
+    key.reverbSend = .9
+    const room = await render()
+    key.muted = true
+    const mute = await render()
+    key.muted = false
+    lead.solo = true
+    return {dry, duck, delay, room, mute, solo:await render()}
+  })
+  expect(pcm.dry.key).toBeGreaterThan(100)
+  expect(pcm.dry.tail).toBe(0)
+  expect(pcm.duck.lead).toBeLessThan(pcm.dry.lead * .7)
+  expect(pcm.duck.late).toBeCloseTo(pcm.dry.late, 1)
+  for (const wet of [pcm.delay, pcm.room]) {
+    expect(wet.tail).toBeGreaterThan(1)
+    expect(wet.late).toBeCloseTo(pcm.dry.late, 1)
+  }
+  for (const quiet of [pcm.solo, pcm.mute]) expect(quiet).toEqual({...pcm.dry, key:0})
+})
+
+test('Strudel bus receivers listen to another file only when routed, with sender and receiver faders', async ({ page }) => {
+  await page.goto('/')
+  const peaks = await page.evaluate(async () => {
+    const { createStrudelSet, newFile } = await import('/src/project.js')
+    const { renderSong } = await import('/src/engine.js')
+    const song = createStrudelSet('Send', [
+      newFile('source', 's("sin").note("a4").bus(5).dry(0)'),
+      newFile('return', 's("bus:5").orbit(1)'),
+      newFile('control', 's("sin").note("c3").orbit(0)'),
+    ])
+    const [source, receiver] = song.tracks
+    const peak = async () => {
+      const wav = await renderSong(song, { channels:4, normalize:false, range:{ start:0, end:3840 } })
+      const data = new Int16Array(await wav.arrayBuffer(), 44)
+      return data.reduce((max,v,i) => i%4===2 ? Math.max(Math.abs(v),max) : max,0)
+    }
+    const local = await peak()
+    receiver.busFrom = source.id
+    const shared = await peak()
+    source.volume /= 2
+    const half = await peak()
+    receiver.volume /= 2
+    const quarter = await peak()
+    source.muted = true
+    return {local,shared,half,quarter,muted:await peak()}
+  })
+  expect(peaks.local).toBe(0)
+  expect(peaks.shared).toBeGreaterThan(100)
+  expect(peaks.half / peaks.shared).toBeCloseTo(.5, 2)
+  expect(peaks.quarter / peaks.shared).toBeCloseTo(.25, 2)
+  expect(peaks.muted).toBe(0)
+})
+
+test('edit FX during playback, undo a routing change and reopen the saved mix', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('.run').click()
+  await expect(page.locator('.readiness')).toHaveText('Playing')
+  await page.getByText('Mixer', { exact:true }).click()
+  const fx = page.getByTitle('Sends and routing for piano.strudel')
+  await fx.click()
+  const send = page.getByLabel('piano.strudel reverb send')
+  await send.press('End')
+  await expect(send).toHaveValue('1')
+  const key = page.getByLabel('piano.strudel duck from')
+  await key.selectOption({ index:1 })
+  await expect(page.getByLabel('piano.strudel duck depth')).toBeEnabled()
+  await expect(page.locator('.readiness')).toHaveText('Playing')
+  await page.keyboard.press('Control+z')
+  await expect(key).toHaveValue('')
+  await page.locator('.stop').click()
+  await page.keyboard.press('Control+s')
+  await expect(page.getByText('Saved in this browser', { exact:true })).toBeVisible()
+  await page.reload()
+  await page.getByText('Mixer', { exact:true }).click()
+  await fx.click()
+  await expect(send).toHaveValue('1')
+})
+
+test('live bus routing and sender mute change sounding voices without restarting the transport', async ({page}) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('/')
+  const played = await page.evaluate(async () => {
+    const { createStrudelSet, newFile } = await import('/src/project.js')
+    const { playSong, setMix, getAnalyser, stop } = await import('/src/engine.js')
+    const song = createStrudelSet('Live', [
+      newFile('source', 's("sin").note("a4").bus(5).dry(0)'),
+      newFile('return', 's("bus:5")'),
+    ])
+    const [key, target] = song.tracks
+    try {
+      await playSong(song)
+      const tap = getAnalyser()
+      const samples = new Float32Array(tap.fftSize)
+      async function mix(on, level) {
+        const levels = { [key.id]:level, [target.id]:1 }
+        setMix(levels, [key, { ...target, busFrom:on ? key.id : null }])
+        const deadline = performance.now() + 1500
+        do {
+          await new Promise(resolve => setTimeout(resolve, 50))
+          tap.getFloatTimeDomainData(samples)
+          const audible = samples.some(value => Math.abs(value) > .001)
+          if (audible === Boolean(on && level)) return audible
+        } while (performance.now() < deadline)
+        throw Error('Live bus output did not settle.')
+      }
+      return [await mix(true,1), await mix(true,0), await mix(true,1), await mix(false,1), await mix(true,1)]
+    } finally { stop() }
+  })
+  expect(played).toEqual([true,false,true,false,true])
+  await page.waitForTimeout(130)
+  expect(errors).toEqual([])
+})
+
+test('a narrow Strudel mixer exposes routed buses without allowing feedback', async ({page}) => {
+  await page.goto('/')
+  await page.locator('.project-selector').click()
+  await page.locator('.popover button').filter({hasText:'Runtime · Phase'}).click()
+  await page.getByRole('button', { name:'Strudel', exact:true }).click()
+  await page.setViewportSize({ width:375, height:740 })
+  await page.getByText('Mixer', {exact:true}).click()
+  await page.getByTitle('Sends and routing for piano.strudel').click()
+  const source = page.getByLabel('piano.strudel receive buses from')
+  await source.selectOption({ label:'main.strudel' })
+  expect(await page.locator('.mixer').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.getByTitle('Sends and routing for main.strudel').click()
+  const disabled = page.getByLabel('main.strudel receive buses from').locator('option').filter({hasText:'piano.strudel'})
+  await expect(disabled).toBeDisabled()
+})

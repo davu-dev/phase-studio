@@ -132,3 +132,25 @@
 .pattern-shelf select {
   max-width: 60%;
 }
+.pattern-shelf .link-reader { margin-bottom: 12px }
+.pattern-shelf .link-reader input { flex: 1; min-width: 120px }
+.pattern-shelf .link-reader small { flex-basis: 100% }
+.pattern-shelf .shelf-fields .field:last-of-type { grid-column: 1 / -1 }
+.preview-layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 12px;
+}
+.preview-layers button {
+  color: #bbbfc8;
+  padding: 0 8px;
+  font-size: 12px;
+  height: 28px;
+  border-radius: 6px;
+}
+.preview-layers button[aria-pressed='true'] {
+  color: var(--gold);
+  background: #ffca6114;
+}
+.preview-layers ~ pre { margin-top: 8px; max-height: min(30vh, 280px) }
