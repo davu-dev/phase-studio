@@ -266,3 +266,70 @@ test('measure live Csound against a Web Audio impulse across starts and sample r
   expect(readings.map(r => r.sampleRate)).toEqual([44100,44100,48000,48000])
   for (const r of readings) expect(Math.abs(r.errorFrames)).toBeLessThanOrEqual(1)
 })
+
+test('after a real seek the Csound impulse stays aligned and its release survives a muted capture', async ({page}) => {
+  await page.goto('/')
+  const readings = await page.evaluate(async () => {
+    const engine = await import('/src/engine.js')
+    const {liveContext} = await import('/src/liveAudio.js')
+    const {createStrudelSet,newFile,uid} = await import('/src/project.js')
+    const {newClip} = await import('/src/arrange/placements.js')
+    const {encodeStereo} = await import('/src/engine-encoding.js')
+    const {ingestWav} = await import('/src/platform/media.js')
+    const {createSampleHost} = await import('/src/platform/sampleSources.js')
+    const song = createStrudelSet('Impulse', [newFile('left','silence'),newFile('right','silence')])
+    song.mode = 'arrange'
+    song.bpm = 120
+    // Schedule an independent reference in the right channel. Start the
+    // recording 100 ms before the pulse to keep it away from any edge fade.
+    const rate = liveContext('transport').sampleRate
+    const right = new Float32Array(rate)
+    right.fill(.8, rate/10, rate/10+128)
+    const wav = encodeStereo({data:[new Float32Array(rate),right], rate, format:'wav',normalize:false},()=>{})
+    const {asset,bytes} = await ingestWav(await wav.arrayBuffer(),'reference.wav')
+    song.assets.push(asset)
+    const orchestra = 'instr LeftHit\nxtratim .4\naHit mpulse .6,0\naTone oscili .2,440\nouts aHit+aTone,aTone*0\nendin\n'
+    function clip(start, length, volume) {
+      const event = {seconds:0,cps:.5,duration:.25,gate:.5,csound:{instrument:'LeftHit',frequency:440,midi:false},
+        value:{note:'a4'},whole:['0','1'],part:['0','1']}
+      const performance = {version:1,seconds:1,orchestra,events:[event],tempoHistory:[{seconds:0,cycle:0,cps:.5}],
+        mix:[{seconds:0,volume}],inputs:[],revisions:[]}
+      return {...newClip(uid(),song.patterns[0].id,song.tracks[0].id,start,length),performance}
+    }
+    song.clips = [clip(1920,480,1),clip(2400,1920,0),{id:uid(),assetId:asset.id,trackId:song.tracks[1].id,
+      start:1728,length:1920,offset:0,clock:'local',muted:false}]
+    const sampleHost = createSampleHost({ask:async request => request.text === orchestra})
+    const options = {sampleHost,readAsset:()=>bytes}
+    async function inspect(blob) {
+      const pcm = new Int16Array(await blob.arrayBuffer(),44)
+      const left = pcm.findIndex((x,i)=>i%2===0 && Math.abs(x)>400)/2
+      const reference = (pcm.findIndex((x,i)=>i%2===1 && Math.abs(x)>400)-1)/2
+      function rms(seconds) {
+        const first = left + Math.round(rate * seconds)
+        let energy = 0
+        for (let i=0;i<1024;i++) energy += pcm[2*(first+i)] ** 2
+        return Math.sqrt(energy / 1024)
+      }
+      return {left,reference,tail:rms(.34),note:rms(.1)}
+    }
+    let live
+    try {
+      await engine.playSong(song,options)
+      await engine.seek(960)
+      const take = await engine.recordMix()
+      await new Promise(r=>setTimeout(r,1250))
+      engine.stop()
+      live = await inspect(await take.result)
+    } finally { engine.stop() }
+    const offline = await inspect(await engine.renderSong(song,{...options,rate,normalize:false,range:{start:960,end:4320}}))
+    return {live,offline}
+  })
+  for (const {left,reference,tail,note} of Object.values(readings)) {
+    expect(left).toBeGreaterThan(0)
+    expect(reference).toBeGreaterThan(0)
+    expect(Math.abs(left-reference)).toBeLessThanOrEqual(1)
+    expect(note).toBeGreaterThan(100)
+    expect(tail).toBeGreaterThan(note * .9)
+  }
+  expect(readings.live.tail / readings.live.note).toBeCloseTo(readings.offline.tail / readings.offline.note,1)
+})

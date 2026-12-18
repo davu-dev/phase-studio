@@ -110,9 +110,11 @@ async function openReturn(context, config, signal) {
     input = bridge.input
     input.port.onmessage = () => { late = true }
     if (await runtime.compileOrc(orchestra(audio.sampleRate) + dispatcher)) throw Error('Could not load Csound instruments.')
-    if (await runtime.start()) throw Error('Could not start Csound.')
+    // start() resolves on the first audio block. Connect the silent sender
+    // first so browsers that suspend disconnected nodes can render it.
     const node = await runtime.getNode()
     node.connect(bridge.sender)
+    if (await runtime.start()) throw Error('Could not start Csound.')
     if (config.latencyMs == null) {
       try { latency = await calibrate(context, runtime, input, signal) ?? latency }
       catch { signal.throwIfAborted() }

@@ -588,6 +588,7 @@
     "strudelCsound": [
       "calibrate live returns on restart and seek",
       "measure live Csound against a Web Audio impulse",
+      "after a real seek the Csound impulse stays aligned",
       "offline Csound follows track mute"
     ],
     "mixer": [

@@ -63,7 +63,9 @@ export async function configureCaptures(metadata, clips, review) {
       if (await review?.(orchestra) !== true) throw Error('Csound orchestra permission denied.')
       approved.add(orchestra)
     }
-    captures.set(id, { trackId, orchestra, start, length })
+    const volume = performance.mix[0].volume
+    const fixedVolume = performance.mix.every(p => p.volume === volume) ? volume : null
+    captures.set(id, { trackId, orchestra, start, length, fixedVolume })
   }
   if (captures.size) {
     metadata.csound ??= { fileIds: [], orchestra: '' }
@@ -71,16 +73,17 @@ export async function configureCaptures(metadata, clips, review) {
   }
 }
 
-// Allocate in timeline order. Compatible clips may reuse a stereo stream
-// as soon as the previous placement ends, including across a loop wrap.
+// A custom instrument can keep sounding after its placement ends. Share
+// only a constant gain, so later automation cannot change an earlier tail.
 export function returnSlots(captures = new Map()) {
   const slots = new Map()
   const active = []
-  for (const [id, { trackId, orchestra, start, length }] of [...captures].sort((a,b) => a[1].start - b[1].start)) {
-    let slot = active.find(s => s.trackId === trackId && s.orchestra === orchestra && s.end <= start)
+  for (const [id, { trackId, orchestra, start, length, fixedVolume }] of [...captures].sort((a,b) => a[1].start - b[1].start)) {
+    let slot = fixedVolume == null ? undefined : active.find(s => s.trackId === trackId &&
+      s.orchestra === orchestra && s.fixedVolume === fixedVolume && s.end <= start)
     if (!slot) {
       if (active.length === 8) throw Error('Use up to eight simultaneous Csound track returns.')
-      slot = { id, trackId, orchestra }
+      slot = { id, trackId, orchestra, fixedVolume }
       active.push(slot)
     }
     slot.end = start + length

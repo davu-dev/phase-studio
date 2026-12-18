@@ -107,13 +107,16 @@ test('captured Csound edits preserve p-fields, gate duration and timing after re
 
 test('sequential Csound placements reuse a stream, isolating overlaps, tracks and orchestras', async () => {
   const { returnSlots } = await import('../src/arrange/csoundNotes.js')
-  const row = {trackId:'one', orchestra:'lead', length:960}
+  const row = {trackId:'one', orchestra:'lead', length:960, fixedVolume:.75}
   const captures = new Map(Array.from({length:9}, (_, i) => ['clip'+i, {...row, start:i*960}]).reverse())
   captures.set('overlap', {...row,start:480})
   captures.set('other track', {...row,start:1920,trackId:'two'})
   captures.set('other code', {...row,start:2880,orchestra:'pad'})
+  captures.set('muted', {...row,start:9600,fixedVolume:0})
+  captures.set('automated', {...row,start:10560,fixedVolume:null})
+  captures.set('automated again', {...row,start:11520,fixedVolume:null})
   const slots = returnSlots(captures)
   for (let i = 0; i < 9; i++) assert.equal(slots.get('clip'+i), 'clip0')
-  assert.equal(new Set(slots.values()).size, 4)
+  assert.equal(new Set(slots.values()).size, 7)
   assert.throws(() => returnSlots(new Map([...captures.keys()].map(id => [id, {...row,start:0}]))), /eight/)
 })
