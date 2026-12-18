@@ -17,7 +17,7 @@
   outline: none;
 }
 .phase-editor .cm-scroller {
-  font-family: var(--mono, 'JetBrains Mono Variable', monospace);
+  font-family: var(--code-font, var(--mono, monospace));
   line-height: 1.68;
   font-variant-ligatures: none;
   overflow: auto;
@@ -27,14 +27,14 @@
 }
 .phase-editor .cm-editor .cm-content {
   padding: 22px 0 48px;
-  caret-color: var(--accent);
+  caret-color: var(--code-caret, var(--accent));
 }
 .phase-editor .cm-line {
   padding: 0 24px 0 3px;
 }
 .phase-editor .cm-editor .cm-gutters {
-  background-color: var(--bg);
-  color: #778193;
+  background-color: var(--code-gutter, var(--bg));
+  color: var(--code-numbers, #778193);
   border: 0;
 }
 .phase-editor .cm-lineNumbers .cm-gutterElement {
@@ -61,14 +61,14 @@
 }
 .phase-editor .cm-editor .cm-activeLine,
 .phase-editor .cm-editor .cm-activeLineGutter {
-  background: #d0dbff09;
+  background: var(--code-active, #d0dbff09);
 }
 .phase-editor .cm-editor .cm-activeLineGutter {
   color: #b4b6bf;
 }
 .phase-editor .cm-editor .cm-cursor,
 .phase-editor .cm-editor .cm-dropCursor {
-  border-left-color: var(--accent);
+  border-left-color: var(--code-caret, var(--accent));
 }
 .phase-editor .cm-editor .cm-selectionLayer .cm-selectionBackground {
   background: #343844;
@@ -201,3 +201,27 @@
 .phase-editor[data-numbers='false'] .cm-gutters { display: none }
 .phase-editor[data-numbers='false'] .cm-editor .cm-content { padding-left: 16px }
 .phase-editor[data-active-line='false'] .cm-editor :is(.cm-activeLine, .cm-activeLineGutter) { background: transparent }
+.repl-settings summary {
+  padding: 12px 0;
+  font-size: .875rem;
+  color: var(--accent);
+  cursor: pointer;
+}
+.repl-hint {
+  padding: 10px 12px;
+  width: min(360px, 68vw);
+  max-height: 35vh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+.repl-hint strong {
+  display: block;
+  color: var(--accent);
+  margin-bottom: 5px;
+}
+.repl-hint pre {
+  white-space: pre-wrap;
+  font: inherit;
+  color: #8ce6c9;
+}

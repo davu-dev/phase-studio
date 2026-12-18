@@ -1,8 +1,12 @@
 import { commitWindow } from '../strudel/hooks.js'
 import { cycleAt, timeAt } from '../strudel/clock.js'
 import { connectMidi } from './midi.js'
-import { openBridge } from './bridges.js'
+import { incomingClock } from './midiClock.js'
+import { openBridge, socketURL } from './bridges.js'
+import { midiMapURL } from '../strudel/midiMaps.js'
+import { downloadMidiMaps } from './midiMaps.js'
 import { openSensor } from './sensors.js'
+import { listReturnInputs, recordReturn } from './audioReturn.js'
 
 const sensors = ['pads', 'motion', 'micLevel']
 const bridges = ['osc', 'serial', 'mqtt', 'socket']
@@ -12,8 +16,10 @@ const bridges = ['osc', 'serial', 'mqtt', 'socket']
 export function createDevices(env) {
   const ports = new Map(),
     timers = new Map(),
-    listeners = new Set()
+    listeners = new Set(),
+    transport = new Set()
   let snapshot,
+    follower,
     message = '',
     clock = false,
     clockStarted = false
@@ -23,7 +29,7 @@ export function createDevices(env) {
       const { client, address, option } = row
       connections[kind] = { ready: !!client, address, option, ...client?.snapshot?.() }
     }
-    snapshot = { connections, message, clock }
+    snapshot = { connections, message, clock, following: !!follower, midiBpm: follower?.bpm() }
     for (const notify of listeners) notify()
   }
   changed()
@@ -46,7 +52,11 @@ export function createDevices(env) {
     ports.delete(kind)
     cancel(kind)
     row.control.abort()
-    if (kind === 'midi') clock = clockStarted = false
+    if (kind === 'midi') {
+      close('midiMap')
+      clock = clockStarted = false
+      followClock(false)
+    }
     try {
       row.client?.close?.()
       row.client?.dispose?.()
@@ -59,7 +69,24 @@ export function createDevices(env) {
     for (const kind of ports.keys()) close(kind)
     notice('')
   }
-  async function open(kind, address, option) {
+  async function open(kind, address, option, credentials) {
+    // Do not publish an unvalidated URL (possibly with inline credentials)
+    // or authentication data even in a pending connection snapshot.
+    try {
+      if (bridges.includes(kind) && kind !== 'serial') socketURL(address, kind === 'osc')
+      if (kind === 'mqtt' && typeof option !== 'string') throw Error('Enter one MQTT topic.')
+      if (kind === 'audioReturn') {
+        if (ports.has(kind)) throw Error('Save or discard the previous return first.')
+        const inputs = ports.get('returnInputs')?.client?.snapshot().choices
+        if (!inputs?.some((row) => row.id === option)) throw Error('Choose an audio input for the return.')
+      }
+      if (kind === 'midiMap') {
+        if (!midi()) throw Error('Enable MIDI before loading a controller map.')
+        midiMapURL(address)
+      }
+    } catch (error) {
+      return notice(error.message)
+    }
     close(kind)
     message = ''
     const row = { control: new AbortController(), address, option }
@@ -73,9 +100,22 @@ export function createDevices(env) {
     }
     try {
       let client
-      if (kind === 'midi') client = await connectMidi(env.navigator, changed)
+      if (kind === 'midi') client = await connectMidi(env.navigator, changed, {
+        sysex: option?.sysex === true,
+        signal,
+        receiveClock: (data, timestamp) => follower?.receive(data, timestamp),
+        revoked: lost,
+        disconnected(kind, primary) {
+          if (primary && kind === 'input') followClock(false)
+          if (primary && kind === 'output') clock = clockStarted = false
+          notice('MIDI ' + kind + ' disconnected. Select the port again to reconnect.')
+        },
+      })
+      else if (kind === 'returnInputs') client = await listReturnInputs(env, signal)
+      else if (kind === 'audioReturn') client = await recordReturn(env, option, signal, changed, lost, notice)
+      else if (kind === 'midiMap') client = await downloadMidiMaps(env, address, signal)
       else if (bridges.includes(kind))
-        client = await openBridge(env, kind, address, option, signal, lost, notice)
+        client = await openBridge(env, kind, address, option, signal, lost, notice, credentials)
       else client = await openSensor(env, kind, signal, lost)
       if (signal.aborted) {
         client.close?.()
@@ -89,8 +129,27 @@ export function createDevices(env) {
     }
   }
   const midi = () => ports.get('midi')?.client
+  function followClock(enabled) {
+    if (!!enabled === !!follower) return
+    if (enabled && !midi()?.snapshot().input) return notice('Choose a MIDI input to follow.')
+    if (enabled) {
+      midi().panic()
+      clock = clockStarted = false
+      message = ''
+      follower = incomingClock({
+        command: (command) => { for (const run of transport) run(command) },
+        changed, notice,
+      })
+    } else {
+      const previous = follower
+      follower = undefined
+      previous?.halt()
+    }
+    changed()
+  }
   function select(kind, id) {
     message = ''
+    if (kind === 'input') followClock(false)
     if (kind === 'output') clock = clockStarted = false
     try {
       midi()?.select(kind, id)
@@ -100,14 +159,16 @@ export function createDevices(env) {
   }
   function stop() {
     cancel()
+    follower?.stop()
+    ports.get('audioReturn')?.client?.finish()
     clockStarted = false
     midi()?.panic()
-    for (const kind of sensors) close(kind)
+    for (const [kind, row] of ports) if (!row.client || sensors.includes(kind)) close(kind)
   }
   function inputs(consume = false) {
     if (!ports.size) return
     const data = {}
-    for (const kind of ['midi', 'socket', ...sensors]) {
+    for (const kind of ['midi', 'midiMap', 'socket', ...sensors]) {
       try {
         const value = ports.get(kind)?.client?.read(consume)
         if (kind === 'micLevel') Object.assign(data, value)
@@ -130,6 +191,10 @@ export function createDevices(env) {
       'Select a ' + (kind === 'midi' ? 'MIDI output' : kind + ' connection') + ' to send live events.'
     if (!client) return notice(unarmed)
     if (kind === 'midi') {
+      if (route.missingMap || (route.mapVersion != null && route.mapVersion !== ports.get('midiMap')?.client?.version))
+        return notice('Load the requested MIDI map in Connections before sending.')
+      if (follower && ['start', 'stop', 'continue', 'clock', 'midiClock'].includes(event.value.midicmd))
+        return notice('MIDI transport output is off while following a clock.')
       if (!client.send(event, performance.now() + delay, route)) notice(unarmed)
       return
     }
@@ -213,6 +278,21 @@ export function createDevices(env) {
     close,
     disconnect,
     inputs,
+    finishReturn: () => ports.get('audioReturn')?.client?.finish(),
+    returnFile: () => ports.get('audioReturn')?.client?.file(),
+    async saveReturn(importFile) {
+      const row = ports.get('audioReturn')
+      if (!row?.client?.file() || row.saving) return
+      row.saving = true
+      try {
+        await row.client.save(importFile)
+        if (ports.get('audioReturn') === row) close('audioReturn')
+      } catch (error) {
+        if (!row.control.signal.aborted) notice(error.message)
+      } finally {
+        row.saving = false
+      }
+    },
     micBands: () => ports.get('micLevel')?.client?.bands(),
     calibrate(kind, reset = false) {
       try {
@@ -224,9 +304,20 @@ export function createDevices(env) {
       }
     },
     select,
+    togglePort(kind, id, enabled) {
+      message = ''
+      try { midi()?.togglePort(kind, id, enabled) } catch (error) { notice(error.message) }
+    },
+    followClock,
+    midiClock: () => follower?.clock() ?? null,
+    onTransport(callback) {
+      transport.add(callback)
+      return () => transport.delete(callback)
+    },
     stop,
     commit,
     setClock(enabled) {
+      if (enabled) followClock(false)
       if (!enabled) midi()?.panic()
       clockStarted = false
       clock = enabled && !!midi()?.snapshot().output

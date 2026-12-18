@@ -1,6 +1,7 @@
+import { ReplSettings } from './strudel/ReplSettings.jsx'
 import { OfflineStatus } from './platform/OfflineStatus.jsx'
 import { recordingAccept } from './platform/recordingImport'
-import { liveRequirements } from './strudel/workspace.js'
+import { exportRequirements } from './strudel/requirements.js'
 import { conflicts } from './strudel/profile.js'
 import { SetWarning } from './strudel/TrustDialog'
 import { BundleDownloads, DependencyReport } from './sampler/Dependencies.jsx'
@@ -383,7 +384,7 @@ function AudioExport({ song, close, bpm, notify, selection, readAsset, sampleHos
               calculatedTempo(song, resolved?.tempoFileId) ? ' Calculated in code.' : ' Code can override tempo.'}
           </small>
         </div>
-        {runsPatterns(song) && liveRequirements(song).map(note=><p key={note}>{note}</p>)}
+        {exportRequirements(song).map(note=><p key={note}>{note}</p>)}
         <details className="render-settings">
           <summary>Output settings</summary>
           {!live && <small>Estimated memory for audio alone · {(seconds * rate * channels * 4 / 1e6).toFixed(1)} MB</small>}
@@ -670,6 +671,8 @@ function PerformanceReview({ dialog, close, createTake, discardTake }) {
       <strong>{take.played.seconds.toFixed(2)} s · {versions} played {versions===1?'version':'versions'}</strong>
       <p>Build an arrangement from what you played. Captured clips keep the timing, mix changes and notes you heard, even if you edit the original code.</p>
       <p>Replay uses your starting sounds and skips external callbacks. Pin samples before capture to keep the same versions.</p>
+      {take.played.events.some(e=>e.csound) && <p>In Arrange, select the clip and choose Edit Csound notes to change its pitch, timing or instrument.
+        {take.played.orchestra && ' This take includes custom orchestra code. You’ll review it again before playback or export.'}</p>}
       {!available && <p className="failure">No notes or hits were captured. Unmute a track and play a longer section.</p>}
       <small>Review take reopens this recording until you reload the tab.</small>
       {linkable && <button className="secondary" title="Rerun the original code. Random values may change."
@@ -730,7 +733,7 @@ function Composition({ song, project, selection, close, readAsset, setDialog }) 
         <select value={pass} onChange={e => setPass(+e.target.value)}>
           {passes.map(p => <option key={p} value={p}>Pass {p + 1}</option>)}
         </select></label>}
-      {liveRequirements(song).map(note=><p key={note}>{note}</p>)}
+      {exportRequirements(song,true).map(note=><p key={note}>{note}</p>)}
       <p>Export this range as a repeating Strudel pattern. Random choices stay fixed. Use a project backup to keep your mix, effects, automation and sounds.</p>
       {!report && !error && <p role="status">Checking timing and notes…</p>}
       {error && <p className="failure" role="alert">{error}</p>}
@@ -876,7 +879,7 @@ export default function Dialogs(props) {
               value={prefs.font}
               onChange={(e) => setPrefs({ ...prefs, preset:'custom', font: +e.target.value })}
             >
-              {[12, 13, 14, 15, 16, 17, 18, 20, 22].map((n) => (
+              {[10, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40].map((n) => (
                 <option key={n} value={n}>
                   {n} px
                 </option>
@@ -894,6 +897,7 @@ export default function Dialogs(props) {
               />
             </label>
           ))}
+          <ReplSettings prefs={prefs} setPrefs={setPrefs} />
           <h3>Storage</h3>
           <p>Phase saves changes in this browser. Choose Export → Project backup to move your work to another device.</p>
           <OfflineStatus />

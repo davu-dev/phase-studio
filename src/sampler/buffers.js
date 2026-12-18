@@ -1,4 +1,6 @@
 import { impulseLibrary } from '../strudel/impulses.js'
+import { extensionLibrary } from '../strudel/extensions/audio.js'
+import { hasExtension } from '../strudel/extensions/metadata.js'
 import { voices } from '../strudel/instruments.js'
 import { localSelectors } from '../strudel/profile.js'
 import { modeledKit } from '../synthDrums.js'
@@ -63,6 +65,7 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
     return buffers.get(id)
   }
   const impulses = impulseLibrary(ctx, samples, instruments, load, reserve)
+  const prepareExtension = extensionLibrary(ctx,signal,reserve)
   samples?.attach(ctx, reserve)
   function plan(event, atEntry = false) {
     const sample = event.sample ?? instruments.get(soundKey(event.value.s ?? event.value.sound))
@@ -94,6 +97,11 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
       if (value.ir != null || value.FX) {
         try { await impulses.preload(value) }
         catch (error) { throw Object.assign(error, {fileId:event.fileId}) }
+      }
+      if (hasExtension(value)) {
+        try { await prepareExtension(event) }
+        catch (error) { throw Object.assign(error, {fileId:event.fileId}) }
+        if (value._phaseExtension) continue
       }
       const sound = value.s ?? value.sound
       if (sound == null || Number(value.speed) === 0) continue

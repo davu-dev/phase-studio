@@ -1,15 +1,30 @@
 import React, { useState } from 'react'
 import { Modal } from '../ui'
 import { conflicts } from './profile.js'
+import { extensionNamesFor } from './extensions/review.js'
 
 export function SetWarning({ song }) {
   const names = conflicts(song)
+  const extensions = extensionNamesFor(song)
   return (
     <>
       <div className="script-warning" role="note" aria-label="Code safety">
         <strong>Only run code you trust.</strong>
         Strudel runs JavaScript in file order. Even muted or unplaced files can contact the network
         and control connected devices.
+        {!!extensions.length && (
+          <p>{extensions.join(' · ')}. Custom sounds use a limited audio graph. Include library
+            source in this project. Phase will reject remote worklet and library imports.</p>
+        )}
+        <details>
+          <summary>Review project source</summary>
+          {song.patterns.filter(p => p.kind === 'code' && p.source.trim()).map(p => (
+            <details key={p.id}>
+              <summary>{p.name}</summary>
+              <pre style={{overflow:'auto', maxHeight:220, whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{p.source}</pre>
+            </details>
+          ))}
+        </details>
       </div>
       {!!names.length && (
         <p className="failure">

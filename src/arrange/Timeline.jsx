@@ -3,6 +3,7 @@ import {
   AudioLines, ScanLine, Copy, Flag, Link2, Plus, Redo2, Repeat2, Scissors, Trash2,
   Undo2, Unlink, VolumeX, X, ListMusic, Repeat, MousePointer2, Pencil, Scan,
 } from 'lucide-react'
+import { CsoundNotes } from './CsoundNotes.jsx'
 import ZoomControls from '../ZoomControls.jsx'
 import RegionEditor, { ClipWaveform, SampleStrip, sampleDrop, useOverviews } from '../sampler/RegionEditor'
 import { PatternIcon } from '../visual/CodePreview'
@@ -457,6 +458,7 @@ export default function Timeline({
             <IconButton title="Close clip settings" onClick={closeClipSettings}><X /></IconButton>
           </div>
           <div className="clip-fields clip-values" key={current.id}>
+            {current.performance?.events.some(e=>e.csound) && <CsoundNotes clip={current} apply={apply} />}
             <Position name="Start" tick={current.start} onChange={start => edit({ start })} />
             <NumberField name="Length in beats" label="Length (beats)" hint="Four beats make one bar" min={0.001} step={0.25} value={beats(current.length)}
               onChange={v => edit({ length: Math.round(v * beat) })} />

@@ -1,3 +1,5 @@
+import { gestureDevices, hasNotes, heldDevices } from './gestureDevices.js'
+
 // Only attach inputs requested by this played set. No raw key events or
 // pointer coordinates enter a song or share link. Only explicit gesture
 // takes include normalized control values.
@@ -71,18 +73,29 @@ export function initialInputs(spec) {
   return values
 }
 
-// Gesture recording is opt-in. Project state and permissioned
-// device payloads are never copied into them.
-export function captureInputs(defaults, start) {
+// Host values are excluded unless the musician explicitly chose a device take.
+export function captureInputs(defaults, start, devices) {
   const changes = []
   const previous = {}
+  let held, size = 0
   function sample(time, values) {
     const patch = {}
     for (const key of Object.keys(defaults)) {
       const value = values[key] ?? defaults[key]
       if (value !== previous[key]) patch[key] = previous[key] = value
     }
-    if (Object.keys(patch).length) changes.push({ offset: Math.max(0, time - start), patch })
+    const change = { offset: Math.max(0, time - start), patch }
+    if (devices?.length) {
+      const snapshot = gestureDevices(values._devices ?? {}, devices)
+      const state = JSON.stringify(heldDevices(snapshot))
+      if (held !== state || hasNotes(snapshot)) change.devices = snapshot
+      held = state
+    }
+    if (Object.keys(patch).length || change.devices) {
+      size += JSON.stringify(change).length + 1
+      if (size > 500_000) throw Error('Gesture take reached 500 KB. Save it and record a shorter take.')
+      changes.push(change)
+    }
     return changes.length < 4096
   }
   return { changes, sample }
@@ -110,13 +123,16 @@ function layout(spec) {
 
 export function saveGesture(name, spec, changes, duration) {
   const ids = Object.keys(initialInputs(spec))
+  const external = changes.some((change) => change.devices != null)
   const take = {
-    version: 1,
+    version: external ? 2 : 1,
+    ...(external && { devices: spec.devices }),
     name: name.trim(),
     controls: layout(spec),
     duration,
-    changes: changes.map(({ offset, patch }) => ({
+    changes: changes.map(({ offset, patch, devices }) => ({
       offset,
+      ...(devices && { devices }),
       patch: Object.fromEntries(Object.entries(patch).map(([key, value]) => [ids.indexOf(key), value])),
     })),
   }
@@ -125,9 +141,10 @@ export function saveGesture(name, spec, changes, duration) {
 }
 
 // Imported files can only address the active run's declared numeric controls.
-// No external device payloads, arbitrary control names, or code are accepted.
 export function loadGesture(take, spec) {
-  if (take?.version !== 1 || JSON.stringify(take.controls) !== JSON.stringify(layout(spec)))
+  const external = take?.version === 2
+  if ((!external && take?.version !== 1) || JSON.stringify(take.controls) !== JSON.stringify(layout(spec)) ||
+    (external && (!spec.devices?.length || JSON.stringify(take.devices) !== JSON.stringify(spec.devices))))
     throw Error('This take needs a different set of controls.')
   const { name, duration, changes } = take
   if (
@@ -154,13 +171,18 @@ export function loadGesture(take, spec) {
   return {
     name,
     duration,
-    changes: changes.map(({ offset, patch }, index) => {
+    changes: changes.map(({ offset, patch, devices }, index) => {
       if (
         !Number.isFinite(offset) ||
         offset < last ||
         offset > duration ||
+        (external && (offset === duration || (index && offset === last) ||
+          (index >= 128 && offset - changes[index - 128].offset < 1))) ||
         !patch ||
         typeof patch !== 'object' ||
+        Array.isArray(patch) ||
+        (devices != null && !external) ||
+        (external && !index && !devices) ||
         (!index && (offset !== 0 || Object.keys(patch).length !== ids.length))
       )
         throw Error('Invalid gesture timing or initial state.')
@@ -179,7 +201,7 @@ export function loadGesture(take, spec) {
           throw Error('Invalid gesture control value.')
         values[key] = value
       }
-      return { offset, patch: values }
+      return { offset, patch: values, ...(devices && { devices: gestureDevices(devices, spec.devices, true) }) }
     }),
   }
 }

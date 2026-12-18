@@ -91,13 +91,17 @@ export function createClock(language, song, host, generation) {
           const id = JSON.stringify([generation, fileId, layer, part[0], serial++])
           if (live && onSchedule) callbacks.keep(id, hap, cps)
           if (!dominantSchedule && hap.whole) hap.ensureObjectValue()
-          const value = hap.value && typeof hap.value === 'object' ? hap.value : { s: hap.value }
+          let value = hap.value && typeof hap.value === 'object' ? hap.value : { s: hap.value }
           const gate = hap.whole ? +hap.duration / cps : 0
           const silent =
             dominantSchedule ||
             !Number.isFinite(gate) ||
             gate <= 0 ||
             (value?.cps != null && !['note', 's', 'sound', 'freq', 'n'].some((key) => value[key] != null))
+          if (!silent && language.extend) {
+            try { value = language.extend(hap,value,gate,cps,target) }
+            catch (error) { throw Object.assign(Error(error.message), {fileId}) }
+          }
           events.push({
             id,
             generation,
@@ -138,6 +142,7 @@ export function createClock(language, song, host, generation) {
   function held(event, at) {
     if (event.csound) return event.gate * event.cps > at - event.seconds
     if (event.silent) return false
+    if (event.value._phaseExtension) return event.gate > at - event.seconds
     const key = soundKey(event.value.s ?? event.value.sound)
     const sample =
       host?.registry?.has(sampleKey(key, event.value.bank)) ||

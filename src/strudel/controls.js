@@ -1,4 +1,5 @@
 import { installDrawing } from './drawing.js'
+import { liveSequence, sequenceWidget } from './sequenceControls.js'
 
 // Worker-side bindings. Only serializable descriptors cross the port. Dynamic
 // input is sampled by the same query that creates the audible event.
@@ -39,11 +40,22 @@ function literal(node) {
   if (node?.callee?.name === 'm') return node.arguments[0]?.value
 }
 
+function deviceFamily(name) {
+  if (/^midi(?:n|keys)$/.test(name)) return 'midi'
+  if (/^mic(?:Level|Peak|Band)$/.test(name)) return 'mic'
+  if (name === 'gamepad') return 'pads'
+  if (name === 'websocket') return 'socket'
+  if (/^(?:(?:acceleration|acc|gravity|grav)[XYZ]|(?:rotation|rot|orientation|ori|absoluteOrientation|absOri)(?:[XYZABG]|Alpha|Beta|Gamma))$/.test(name))
+    return 'motion'
+}
+
 export function installControls(core, tools, files) {
   let inputs = {}
   const spec = { pointer: false, keys: [], widgets: [], global: [], sources: [] }
   const inline = new Map()
   const keyIds = new Map()
+  const constants = new Map()
+  const sequences = new Map()
   const aliases = (key) => core.keyAlias.get(key) ?? key
   const sliderId = (index, from) => 'uiSlider_' + index + '_' + from
 
@@ -53,7 +65,14 @@ export function installControls(core, tools, files) {
     return item
   }
   function instrument(node, index, call) {
+    if (node.type === 'VariableDeclaration' && node.kind === 'const')
+      for (const { id, init } of node.declarations)
+        if (id.type === 'Identifier') constants.set(id.name, init)
     if (node.type === 'Identifier' && /^mouse[xXyY]$/.test(node.name)) spec.pointer = true
+    if (node.type === 'Identifier') {
+      const family = deviceFamily(node.name)
+      if (family && !spec.devices?.includes(family)) (spec.devices ??= []).push(family)
+    }
     if (node.type !== 'CallExpression') return
     const name = node.callee.name ?? node.callee.property?.name
     const [first, second] = node.arguments
@@ -73,9 +92,20 @@ export function installControls(core, tools, files) {
         }
       }
     }
-    // Preserve the original mini pattern unless a control was actually
-    // touched. Do not rewrite nested, repeated or computed beat patterns.
-    if (!['beat', 'struct'].includes(name) || first?.callee?.name !== 'm' || !node.callee.property) return
+    if (!['beat', 'struct'].includes(name) || !node.callee.property || !first) return
+    // Flat lists have a compact literal edit. More complex expressions keep
+    // their original source and all timing outside the selected cells.
+    if (flat(node, index, call, name, first, second)) return
+    const file = files[index]
+    const sequence = sequenceWidget(core, constants, file, name, first, second)
+    if (!sequence) return
+    const { widget, original } = sequence
+    const id = 'uiBeat_' + index + '_' + widget.from
+    sequences.set(id, add(spec.widgets, { ...widget, id, fileId: file.id }))
+    node.arguments[0] = call('__phaseSequence', id, original)
+  }
+  function flat(node, index, call, name, first, second) {
+    if (first.callee?.name !== 'm') return
     const raw = literal(first)
     if (typeof raw !== 'string' || !Number.isInteger(first.arguments[1]?.value)) return
     const file = files[index]
@@ -111,6 +141,7 @@ export function installControls(core, tools, files) {
       ...(steps > 32 && { high: masks[1] }),
     })
     node.arguments[0] = call('__phaseBeat', id, first, steps, structure, ...masks)
+    return true
   }
   function record(index, widgets = []) {
     for (const widget of widgets) {
@@ -161,6 +192,7 @@ export function installControls(core, tools, files) {
     sliderWithID,
     slider: (value) => core.pure(value),
     __phaseBeat,
+    __phaseSequence: (id, original) => liveSequence(core, original, sequences.get(id), () => inputs),
     mousex,
     mousey,
     mouseX: mousex,
@@ -219,7 +251,7 @@ export function installControls(core, tools, files) {
       inputs = values
     },
     describe() {
-      if (!(spec.pointer || spec.keys.length || spec.widgets.length || spec.global.length)) return
+      if (!(spec.pointer || spec.keys.length || spec.widgets.length || spec.global.length || spec.devices)) return
       spec.sources = files
         .filter((f) => spec.widgets.some((w) => w.fileId === f.id))
         .map(({ id, code }) => ({ id, code }))

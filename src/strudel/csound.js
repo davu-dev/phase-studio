@@ -1,7 +1,8 @@
 // Worker bindings and score translation use the Strudel 507c85a Csound
 // p-field conventions. Only plain objects cross the scheduler boundary.
 const instrumentName = /^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/
-function instrumentField(name) {
+export const builtInInstruments = ['organ', 'triangle', 'pad', 'bow', 'Meta']
+export function instrumentField(name) {
   if (Number.isFinite(name) && name > 0) return name
   if (typeof name !== 'string' || !instrumentName.test(name)) throw Error('Invalid Csound instrument name.')
   return '"' + name + '"'
@@ -31,7 +32,7 @@ export function installCsound(core, currentFile, host) {
     if (
       !remote && !config.orchestra.trim() &&
       typeof instrument === 'string' &&
-      !['organ', 'triangle', 'pad', 'bow', 'Meta'].includes(instrument)
+      !builtInInstruments.includes(instrument)
     )
       throw Error('Unknown Csound instrument “' + instrument + '”. Use loadCsound() to define it first.')
     return pat.withHap((hap) =>
@@ -68,10 +69,17 @@ export function installCsound(core, currentFile, host) {
   return () => config?.fileIds.size ? { ...config, fileIds: [...config.fileIds] } : undefined
 }
 
-// Compensate the inter-context media stream on live returns only. The
-// default is an estimate. Late scheduling can't recover a missed onset.
-export function liveOffset(offset, { latencyMs = 20 }) {
-  return Math.max(0, offset - latencyMs / 1000)
+// Ignore impossible samples and use a median to reject warm-up outliers.
+export function measuredReturn(sampleRate, frames) {
+  const valid = frames.filter(n => Number.isSafeInteger(n) && n >= 0 && n <= sampleRate * .08).sort((a,b) => a-b)
+  if (valid.length < 2) return
+  return { sampleRate, latencyFrames: valid[Math.floor(valid.length / 2)] }
+}
+
+export function liveOffset(offset, { latencyFrames, sampleRate, latencyMs }) {
+  if (latencyMs == null && Number.isInteger(latencyFrames) && sampleRate > 0)
+    return Math.max(0, Math.round(offset * sampleRate) - latencyFrames) / sampleRate
+  return Math.max(0, offset - (latencyMs ?? 20) / 1000)
 }
 
 export function scoreLine({ csound: { instrument, frequency, midi }, value, gate, cps, elapsed = 0, gateLimit = Infinity }, offset) {

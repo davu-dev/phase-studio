@@ -208,7 +208,8 @@ export async function exportScore(song, range) {
   for (const c of candidates) {
     if (c.start >= range.end || c.start + c.length <= range.start) continue
     const track = tracks.get(c.trackId)
-    const reason = c.performance ? 'Timed performance requires audio export or the project backup.' :
+    const reason = c.performance?.events.some(e=>e.csound) ? 'Captured Csound score needs the project or an audio render.' :
+      c.performance ? 'Timed performance requires audio export or the project backup.' :
       c.assetId ? 'Recorded audio needs the project and media.' :
       c.muted || (track && mixLevel(track,channels) === 0) ? 'Muted or silent destination.' :
       reasons.get(c.patternId)

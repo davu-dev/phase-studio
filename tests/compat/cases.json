@@ -1,4 +1,9 @@
 {
+  "drumCorpus": {
+    "fixture": "drum-observations.json",
+    "source": "14f057bd0b2123414b0b763fcf861947de4aaa544a3803aa7eff8b1a3ec5377e",
+    "method": "SHA-256 of ordered whole and partial arc fractions, values and source offsets over [0,2), [1/4,1), [1,2) at 120 BPM. Repeat after reopening."
+  },
   "families": {
     "D1": {
       "feature": "Local samples and regions",
@@ -559,6 +564,35 @@
     "expected": "exact rational start, duration, value, location across two cycles"
   },
   "regressions": {
+    "strudelAcceptance": [
+      "a live WAV records the actual performance",
+      "multi-layer performance keeps a good revision"
+    ],
+    "strudelExtensions": [
+      "custom nodes, ByteBeat, Dough, Kabelsalat",
+      "extension source is visible",
+      "a played custom voice survives capture"
+    ],
+    "strudelDevices": [
+      "MIDI start asks for trust",
+      "SysEx, two outputs",
+      "MQTT uses sign-in only",
+      "a stereo audio return captures PCM"
+    ],
+    "strudelInteractions": [
+      "only an explicit device take",
+      "nested repeated and computed steps",
+      "Vim evaluation and stop",
+      "offline REPL examples"
+    ],
+    "strudelCsound": [
+      "calibrate live returns on restart and seek",
+      "offline Csound follows track mute"
+    ],
+    "mixer": [
+      "duckorbit crosses files",
+      "draw, save and clear a Strudel FX lane"
+    ],
     "audioRegions": [
       "split and seek preserve a recorded impulse"
     ],

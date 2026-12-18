@@ -51,7 +51,8 @@ async function run() {
   }
   const files = [...new Set(installed.map(c=>c.test))]
   const stems = [...new Set([...Object.keys(regressions), ...files.map(file=>file.slice(6,-9))])]
-  const node = spawnSync(process.execPath,['--test','--test-reporter=tap',...stems.map(s=>'tests/'+s+'.test.mjs')],{encoding:'utf8'})
+  const suites = stems.flatMap(s=>s==='strudelInteractions' ? ['strudelGestures','strudelSequences','strudelRepl'] : [s])
+  const node = spawnSync(process.execPath,['--test','--test-reporter=tap',...suites.map(s=>'tests/'+s+'.test.mjs')],{encoding:'utf8'})
   if (node.status!==0 || !/^# pass [1-9]/m.test(node.stdout) || /^# (?:skipped|todo) [1-9]/m.test(node.stdout)) {
     console.error(node.stderr,node.stdout)
     problems.push('Failed, empty or skipped Node suite')
@@ -134,11 +135,21 @@ async function run() {
   }
   const devices = [...new Set(cases.filter(c=>remaining.has(c.id)).map(c=>c.device).filter(Boolean))]
   console.log('Unverified device or endpoint requirements:',devices.join(', '))
+  const failures = new Set([...devicesGate.failures,...Object.values(reports).flatMap(r=>r.all.failures)])
+  const summary = {
+    inventory:entries.length, independentObservations:oracles.size,
+    withoutReference:cases.filter(c=>!oracles.has(c.id)).length,
+    failedComparisons:failures.size, unverified:remaining.size,
+    unverifiedDevices:devicesGate.unverified.length,
+    checks:Object.fromEntries(Object.entries(reports).map(([host,r])=>[host,r.tests.length])),
+  }
+  console.log('Independent observations',summary.independentObservations,'of',summary.inventory,
+    '· failed comparisons',summary.failedComparisons)
   const ready = strict && !problems.length && !remaining.size
   const verification = {upstream:lock.surface.sha256,manifest:lock.surface.casesSha256,
     cases:lock.surface.entriesSha256,node:process.version}
   mkdirSync('test-results',{recursive:true})
-  writeFileSync(path,json({candidate,reference:lock.commit,verification,ready,problems,devices,devicesGate,physical,reports,cases}))
+  writeFileSync(path,json({candidate,reference:lock.commit,verification,summary,ready,problems,devices,devicesGate,physical,reports,cases}))
   console.log('Full case definitions, evidence and remaining IDs in',path)
   console.log('Release',ready ? 'ready' : 'not certified')
   if (problems.length || (strict && !ready)) {

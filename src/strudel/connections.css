@@ -114,3 +114,34 @@
     flex-wrap: wrap;
   }
 }
+.connections .port-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.connections .port-example .port-actions {
+  margin-top: 10px;
+}
+.connections .port-actions input {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+.connections .dialog-line > input[type='checkbox'] {
+  flex-shrink: 0;
+}
+.connections .dialog-line select,
+.connections .dialog-line > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connections .dialog-line select {
+  width: 54%;
+}
+.return-recording {
+  color: var(--danger);
+}
+.return-ready {
+  color: var(--accent);
+}

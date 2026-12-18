@@ -1,3 +1,5 @@
+import { checkCapturedExtensions } from '../strudel/extensions/metadata.js'
+import { checkCsoundNote, checkOrchestra } from './csoundNotes.js'
 import { secondsAt, ticksAt } from '../studio/time.js'
 import { resolveVoice, soundKey } from '../synthVoices.js'
 
@@ -8,6 +10,7 @@ export function checkPlayed(record) {
     throw Error('Invalid captured performance.')
   }
   if (record?.version !== 1 || !Number.isFinite(record.seconds) || record.seconds <= 0) fail()
+  if ('orchestra' in record) checkOrchestra(record.orchestra)
   for (const key of ['tempoHistory', 'inputs', 'events', 'mix', 'revisions']) {
     const rows = record[key]
     if (!Array.isArray(rows) || rows.length > 65536) fail()
@@ -35,6 +38,8 @@ export function checkPlayed(record) {
         for (const key of ['elapsed', 'sampleGate']) {
           if (key in row && (!Number.isFinite(row[key]) || row[key] < 0)) fail()
         }
+        checkCapturedExtensions(row)
+        if ('csound' in row) checkCsoundNote(row, record)
         for (const span of [row.whole, row.part])
           if (!Array.isArray(span) || span.length !== 2 || span.some((v) => typeof v !== 'string')) fail()
       }
@@ -63,7 +68,7 @@ export function* playedEvents(clip, start, end, entering, bpm, samplers) {
     if (age) {
       if (!entering) continue
       const key = soundKey(row.value.s ?? row.value.sound)
-      if (!row.sampleId && !samplers.has(key) && (age >= row.duration || resolveVoice(row.value, key)?.drum)) continue
+      if (row.csound || row.value._phaseExtension ? age >= row.duration : !row.sampleId && !samplers.has(key) && (age >= row.duration || resolveVoice(row.value, key)?.drum)) continue
     }
     const tick = origin + ticksAt(row.seconds, bpm)
     const { value, cps, layer, whole, part, elapsed, sampleGate, sampleId } = row
@@ -77,6 +82,7 @@ export function* playedEvents(clip, start, end, entering, bpm, samplers) {
       elapsed,
       sampleGate,
       sampleId,
+      ...(row.csound && { csound: row.csound, gate: row.gate, silent: true }),
       tick: age ? start : tick,
       durationTicks: ticksAt(Math.max(0, row.duration - age), bpm),
       ...(age && { elapsed: (row.elapsed ?? 0) + age, sampleGate: row.sampleGate ?? row.duration }),

@@ -1,3 +1,4 @@
+import { chooseMidiPort } from '../strudel/midiPorts.js'
 import { isNote, noteToMidi } from '../strudel/upstream/pattern/util.mjs'
 
 function number(value, min, max, label) {
@@ -19,8 +20,21 @@ const commands = new Map([
   ['stop', 252],
 ])
 
+// Reject embedded status bytes. Only the host may supply the frame and the
+// separate grant, even if the pattern fabricates an entire route descriptor.
+function sysexPacket(id, data) {
+  const manufacturer = Array.isArray(id) ? id : [id]
+  const valid = (n) => Number.isInteger(n) && n >= 0 && n < 128
+  const validId = (manufacturer.length === 1 && manufacturer[0] !== 0) ||
+    (manufacturer.length === 3 && manufacturer[0] === 0)
+  if (!validId || ![...manufacturer].every(valid) ||
+      !Array.isArray(data) || data.length > 4096 || ![...data].every(valid))
+    throw Error('MIDI SysEx needs a manufacturer ID and up to 4,096 seven-bit data bytes.')
+  return [0xf0, ...manufacturer, ...data, 0xf7]
+}
+
 // Validate the complete event before submitting any bytes to the port.
-export function midiPackets({ value: v, gate }, config = {}) {
+export function midiPackets({ value: v, gate }, config = {}, allowSysex = false) {
   const channel = number(v.midichan ?? config.midichannel ?? 1, 1, 16, 'channel') - 1
   if (!Number.isInteger(channel)) throw Error('MIDI channels must be whole numbers.')
   const packets = []
@@ -29,7 +43,8 @@ export function midiPackets({ value: v, gate }, config = {}) {
   }
   const cc = (index, value) => send(176, byte(index), scaled(value))
   const cmd = v.midicmd
-  if (v.sysexid != null || v.sysexdata != null || cmd?.[0] === 'sysex')
+  const hasSysex = v.sysexid != null || v.sysexdata != null
+  if ((hasSysex || cmd?.[0] === 'sysex') && !allowSysex)
     throw Error('System-exclusive MIDI is disabled.')
   for (const [key, { ccn, min = 0, max = 1, exp = 1 }] of config.mapping ?? []) {
     if (v[key] != null) cc(ccn, Math.min(1, Math.max(0, (v[key] - min) / (max - min))) ** exp)
@@ -43,6 +58,7 @@ export function midiPackets({ value: v, gate }, config = {}) {
     packets.push([[128 + channel, note, 0], ms - offset])
   }
   if (v.progNum != null) send(192, byte(v.progNum))
+  if (hasSysex) packets.push([sysexPacket(v.sysexid, v.sysexdata), 0])
   if (v.ccn != null && v.ccv != null) cc(v.ccn, v.ccv)
   if (v.nrpnn != null && v.nrpv != null) {
     const [hi, lo] = Array.isArray(v.nrpnn) ? v.nrpnn : [v.nrpnn >> 7, v.nrpnn & 127]
@@ -60,115 +76,194 @@ export function midiPackets({ value: v, gate }, config = {}) {
   if (commands.has(cmd)) packets.push([[commands.get(cmd)], 0])
   else if (Array.isArray(cmd) && cmd[0] === 'progNum') send(192, byte(cmd[1]))
   else if (Array.isArray(cmd) && cmd[0] === 'cc') send(176, byte(cmd[1]), byte(cmd[2]))
+  else if (Array.isArray(cmd) && cmd[0] === 'sysex' && cmd.length === 3)
+    packets.push([sysexPacket(cmd[1], cmd[2]), 0])
   else if (cmd != null) throw Error('Unsupported MIDI command.')
   return packets
 }
 
-function available(ports) {
-  return [...ports.values()].filter((port) => port.state !== 'disconnected')
+function panicOutput(row) {
+  // clear() also drops future note-offs. Try each release independently
+  // so one disconnected port or unsupported message cannot strand another.
+  const { port, held, channels } = row
+  const send = (bytes) => {
+    try { port.send(bytes) } catch { /* Unplugged. */ }
+  }
+  try { port.clear?.() } catch { /* Try note-offs anyway. */ }
+  for (const key of held) send([128 + (key >> 7), key & 127, 0])
+  for (const channel of channels) {
+    send([176 + channel, 64, 0])
+    send([176 + channel, 123, 0])
+  }
+  if (row.transport) send([252])
+  held.clear()
+  channels.clear()
+  row.transport = false
 }
 
-export async function connectMidi(api, changed) {
+export async function connectMidi(api, changed, {
+  sysex = false, receiveClock, disconnected, revoked, signal,
+} = {}) {
   if (!api?.requestMIDIAccess) throw Error('Web MIDI is unavailable. Try a supported browser on HTTPS or localhost.')
-  const access = await api.requestMIDIAccess({ sysex: false })
-  let input,
-    output,
-    cc = {},
-    keys = [],
-    transport = false
-  const held = new Map()
-  const channels = new Set()
-  function receive({ data: [status, key, value] }) {
-    const channel = 1 + (status & 15)
-    if ((status & 240) === 176) cc[channel + '_' + key] = cc[key] = value / 127
-    if ((status & 240) === 144 && value > 0 && keys.length < 128) {
-      keys.push({ note: key, velocity: value / 127, midichan: channel })
+  const access = await api.requestMIDIAccess({ sysex })
+  if (sysex && access.sysexEnabled !== true) throw Error('System-exclusive MIDI access was denied.')
+  const armed = { input: new Map(), output: new Map() }
+  const primary = { input: '', output: '' }
+  const indexes = { input: new Map(), output: new Map() }
+  let closed = false, permission
+  function available(kind) {
+    const ids = indexes[kind]
+    const entries = []
+    for (const port of access[kind + 's'].values()) {
+      if (port.state === 'disconnected') continue
+      if (!ids.has(port.id)) ids.set(port.id, ids.size)
+      entries.push({ id: port.id, index: ids.get(port.id), name: port.name, armed: armed[kind].has(port.id) })
     }
+    return entries
+  }
+  for (const kind of Object.keys(armed)) available(kind)
+
+  function receive(row, { data, timeStamp }) {
+    if (armed.input.get(row.port.id) !== row || data?.length > 3 || !data?.length) return
+    const [status, key, value] = data
+    if (status >= 240) {
+      if (row.port.id === primary.input) receiveClock?.(data, timeStamp)
+      return
+    }
+    if (!Number.isInteger(key) || key < 0 || key >= 128 || !Number.isInteger(value) || value < 0 || value >= 128) return
+    const channel = 1 + (status & 15)
+    if ((status & 240) === 176) row.cc[channel + '_' + key] = row.cc[key] = value / 127
+    if ((status & 240) === 144 && value > 0 && row.keys.length < 128)
+      row.keys.push({ note: key, velocity: value / 127, midichan: channel })
+  }
+  function release(kind, id) {
+    const row = armed[kind].get(id)
+    if (!row) return
+    armed[kind].delete(id)
+    if (primary[kind] === id) primary[kind] = ''
+    if (kind === 'input') row.port.onmidimessage = null
+    else panicOutput(row)
+    try { row.port.close?.()?.catch(() => {}) } catch { /* Already gone. */ }
+  }
+  function arm(kind, id) {
+    const port = access[kind + 's'].get(id)
+    if (!port || port.state === 'disconnected') throw Error('MIDI device disconnected.')
+    if (armed[kind].has(id)) return
+    if (armed[kind].size >= 16) throw Error('Choose up to 16 MIDI ports in each direction.')
+    const row = { port, name: port.name, index: indexes[kind].get(id) }
+    if (kind === 'input') {
+      row.cc = {}
+      row.keys = []
+      port.onmidimessage = (e) => receive(row, e)
+    } else {
+      row.held = new Set()
+      row.channels = new Set()
+    }
+    armed[kind].set(id, row)
   }
   function panic() {
-    // clear() also removes future note-offs. Explicitly release each note
-    // and clear sustain on every channel used since the last Stop.
-    try {
-      output?.clear?.()
-      for (const { channel, note } of held.values()) output.send([128 + channel, note, 0])
-      for (const channel of channels) {
-        output.send([176 + channel, 64, 0])
-        output.send([176 + channel, 123, 0])
-      }
-      if (transport) output.send([252])
-    } catch {
-      /* The cable may have been unplugged. */
-    }
-    transport = false
-    held.clear()
-    channels.clear()
-    keys = []
+    for (const row of armed.output.values()) panicOutput(row)
+    for (const row of armed.input.values()) row.keys.length = 0
   }
   function select(kind, id) {
-    const port = id ? access[kind + 's'].get(id) : undefined
-    if (id && (!port || port.state === 'disconnected')) throw Error('MIDI device disconnected.')
-    if (kind === 'input') {
-      if (input) input.onmidimessage = null
-      input = port
-      cc = {}
-      keys = []
-      if (input) input.onmidimessage = receive
+    if (closed || !Object.hasOwn(armed, kind)) return
+    if (id) {
+      arm(kind, id)
+      if (primary[kind] !== id) release(kind, primary[kind])
+      primary[kind] = id
     } else {
-      panic()
-      output = port
+      for (const key of armed[kind].keys()) release(kind, key)
     }
     changed()
   }
-  access.onstatechange = () => {
-    if (input && !available(access.inputs).includes(input)) select('input', '')
-    if (output && !available(access.outputs).includes(output)) select('output', '')
+  function stateChange() {
+    if (closed) return
+    for (const kind of Object.keys(armed)) {
+      for (const [id, { port }] of armed[kind]) {
+        if (port.state !== 'disconnected' && access[kind + 's'].get(id) === port) continue
+        const wasPrimary = id === primary[kind]
+        release(kind, id)
+        disconnected?.(kind, wasPrimary)
+      }
+    }
     changed()
+  }
+  if (!signal?.aborted) {
+    access.onstatechange = stateChange
+    // Some Web MIDI implementations have no corresponding Permissions API.
+    // Port errors and state changes remain authoritative there.
+    if (api.permissions?.query) {
+      Promise.resolve().then(() => api.permissions.query({ name: 'midi', sysex })).then((status) => {
+        if (closed) return
+        permission = status
+        status.addEventListener('change', checkPermission)
+        checkPermission()
+      }).catch(() => {})
+    }
+  } else if (access.onstatechange == null) access.onstatechange = null
+  function checkPermission() {
+    if (permission.state !== 'denied' || closed) return
+    dispose()
+    revoked?.('MIDI permission was revoked.')
+  }
+  function dispose() {
+    if (closed) return
+    closed = true
+    if (access.onstatechange === stateChange) access.onstatechange = null
+    permission?.removeEventListener('change', checkPermission)
+    for (const kind of Object.keys(armed)) for (const id of armed[kind].keys()) release(kind, id)
   }
   return {
     select,
+    togglePort(kind, id, enabled) {
+      if (closed || !Object.hasOwn(armed, kind) || id === primary[kind]) return
+      if (enabled) arm(kind, id)
+      else release(kind, id)
+      changed()
+    },
     panic,
     snapshot() {
-      const idName = ({ id, name }) => ({ id, name })
-      return {
-        input: input?.id ?? '',
-        output: output?.id ?? '',
-        inputs: available(access.inputs).map(idName),
-        outputs: available(access.outputs).map(idName),
-      }
+      return { ...primary, sysex, inputs: available('input'), outputs: available('output') }
     },
     read(consume) {
-      if (!input) return
-      return { cc: { ...cc }, keys: consume ? keys.splice(0) : [] }
+      if (!armed.input.size) return
+      const ports = []
+      let cc = {}, keys = []
+      for (const row of armed.input.values()) {
+        const sample = {
+          name: row.name, index: row.index, cc: { ...row.cc }, keys: consume ? row.keys.splice(0) : [],
+        }
+        ports.push(sample)
+        if (row.port.id === primary.input) ({ cc, keys } = sample)
+      }
+      return { cc, keys, ports }
     },
     send(event, time, config = {}) {
-      if (!output) return false
-      const port = event.value.midiport ?? config.midiport
-      if (
-        port != null &&
-        (typeof port === 'number' ? available(access.outputs)[port] !== output : !output.name.includes(String(port)))
-      )
+      const request = event.value.midiport ?? config.midiport
+      const row = request == null
+        ? armed.output.get(primary.output)
+        : chooseMidiPort([...armed.output.values()], request)
+      if (!row) {
+        if (request == null) return false
         throw Error('Select the requested MIDI output in Connections.')
-      const packets = midiPackets(event, config)
-      for (const [bytes, delay] of packets) {
-        output.send(bytes, time + delay)
-        const status = bytes[0],
-          channel = status & 15
-        if (status < 240) channels.add(channel)
-        if ((status & 240) === 144) {
-          // Retain one record per channel and key until panic, including
-          // those whose note-off may have been cleared by the browser.
-          held.set(channel * 128 + bytes[1], { channel, note: bytes[1] })
+      }
+      if (row.port.state === 'disconnected') throw Error('MIDI device disconnected.')
+      const packets = midiPackets(event, config, sysex)
+      try {
+        for (const [bytes, delay] of packets) {
+          row.port.send(bytes, time + delay)
+          const status = bytes[0], channel = status & 15
+          if (status < 240) row.channels.add(channel)
+          if ((status & 240) === 144) row.held.add(channel * 128 + bytes[1])
+          if ([248, 250, 251].includes(status)) row.transport = true
+          if (status === 252) row.transport = false
         }
-        if ([248, 250, 251].includes(status)) transport = true
-        if (status === 252) transport = false
+      } catch {
+        panicOutput(row)
+        throw Error('MIDI send failed. Check the port and permissions.')
       }
       return true
     },
-    dispose() {
-      access.onstatechange = null
-      panic()
-      if (input) input.onmidimessage = null
-      input = output = undefined
-    },
+    dispose,
   }
 }

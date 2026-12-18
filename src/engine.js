@@ -1,6 +1,7 @@
 import { encodeAudio } from './platform/encode.js'
-import { commitDevices, stopDevices } from './platform/devices.js'
+import { devices, commitDevices, stopDevices } from './platform/devices.js'
 import { renderOptions } from './strudel/workspace.js'
+import { configureCaptures } from './arrange/csoundNotes.js'
 import { capturedWindows } from './arrange/played.js'
 import { checkpointAt, commitHistory } from './strudel/history.js'
 import { joinClock } from './platform/tabClock.js'
@@ -18,6 +19,8 @@ import { drumNames } from './synthDrums.js'
 import { createSynth, supportsSound } from './synth.js'
 import { regionAt, scheduleRegion } from './sampler/regions.js'
 import { mixLevel, mixTracks } from './project.js'
+import { orbitGroup } from './mix/orbits.js'
+import { fxReader } from './mix/automation.js'
 import { createMixGraph } from './mix/graph.js'
 import { performanceTrace } from './visual/capture.js'
 import { patternCode } from './visual/code.js'
@@ -44,6 +47,7 @@ function openProgram(signal, samples) {
       await samples.setup()
       session = await startLanguage(signal,samples)
       const metadata = await request({ song: scoreInput(song), run: samples.generation })
+      if (captured?.length) await configureCaptures(metadata, captured, samples.reviewOrchestra)
       samples.verifyRegistry()
       // After the last awaited samples() call, tell the worker which
       // selectors can outlast their step. No URLs, grants or bytes cross.
@@ -122,7 +126,7 @@ function pruneResumedSamples(events) {
 
 function checkStrudelSound(song, media, event, file) {
   // The sampler skips speed-zero hits without resolving or downloading them.
-  if (event.silent || event.sample || Number(event.value.speed) === 0) return
+  if (event.silent || event.value._phaseExtension || event.sample || Number(event.value.speed) === 0) return
   const sound = event.value.s ?? event.value.sound
   if (!sound) return
   const key = soundKey(sound)
@@ -142,6 +146,8 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
   bus.connect(destination)
   const tracks = new Map()
   const channels = mixTracks(song)
+  const automate = fxReader(song.lanes)
+  const orbits = orbitGroup()
   const clips = new Map(song.clips?.map(clip => [clip.id, clip]))
   const assets = new Map(song.assets?.map(asset => [asset.id, asset]))
   const regions = new Map()
@@ -151,14 +157,15 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
     // Explicit Sound Lab patches keep their own signal path. Every resolved
     // sample, stock oscillator or kit hit uses one SuperDough effects chain.
     const soundLab = createSynth(context, channel, patches, media)
-    const audio = createAudioHost(context, channel, media, options)
+    const audio = createAudioHost(context, channel, media, { ...options, orbits })
     return {
       tap: audio.tap,
       buses: audio.buses,
       trigger(event, onset, cps) {
         const key = soundKey(event.value.s ?? event.value.sound)
-        if (event.sample || media.instruments.has(key) || (!patchesByName.has(key) &&
+        if (event.value._phaseExtension || event.sample || media.instruments.has(key) || (!patchesByName.has(key) &&
             (!key || voices.has(key) || Object.hasOwn(drumNames, key)))) {
+          if (!event.replayed) event.value = automate(event.trackId, event.tick, event.value)
           return audio.trigger(event, onset, cps)
         }
         return soundLab.trigger(event.value, onset, event.duration, cps, undefined,
@@ -177,8 +184,16 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
   }
   const routing = createMixGraph(context, bus, tracks, options)
   routing.mix(levels, channels, true)
+  function capturedRack(clipId, trackId) {
+    if (!captured.has(clipId)) {
+      const gain = context.createGain()
+      gain.connect(tracks.get(trackId).channel)
+      captured.set(clipId, { gain, synth:rack(gain) })
+    }
+    return captured.get(clipId)
+  }
   return {
-    track(id) { return tracks.get(id)?.channel },
+    track(id, clipId) { return clipId == null ? tracks.get(id)?.channel : capturedRack(clipId, id).gain },
     tap(id) {
       for (const group of [tracks, captured]) {
         for (const { synth } of group.values()) {
@@ -192,17 +207,16 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
       const cps = bpm / 240
       if (events.some(e => e.elapsed && 'samplePlan' in e)) pruneResumedSamples(events)
       for (const event of events) {
-        if (event.silent) continue
+        if (event.silent) {
+          if (event.csound && event.start + origin >= context.currentTime - .06)
+            trace?.queue(event, event.start + origin, event.pass)
+          continue
+        }
         const { synth:instrument, channel } = tracks.get(event.trackId)
         let synth = instrument
         const time = origin + event.start
         if (event.captured) {
-          if (!captured.has(event.clipId)) {
-            const gain = context.createGain()
-            gain.connect(channel)
-            captured.set(event.clipId,{gain,synth:rack(gain)})
-          }
-          const replay = captured.get(event.clipId)
+          const replay = capturedRack(event.clipId, event.trackId)
           if (event.volume != null) {
             if (event.initial) replay.gain.gain.setValueAtTime(event.volume,time)
             else replay.gain.gain.setTargetAtTime(event.volume,time,.008)
@@ -299,6 +313,10 @@ function enterSession(session, tick, now = session.origin) {
   recording.start ??= tick
   recording.bpm ??= song.bpm
   enterPerformance(recording,session,now)
+  if (session.csound) {
+    recording.played.requiresCapture = true
+    if (session.csound.orchestra.trim()) recording.played.orchestra = session.csound.orchestra
+  }
   recording.sampleMap ??= session.sampleMap
   recording.changes.push({ tick, song, tracks, seconds:now-recording.origin })
 }
@@ -337,7 +355,6 @@ function advanceTrace() {
 
 export function beginPerformance() {
   if (current && !current.plan.dynamic) throw Error('Switch to Live before capturing a performance.')
-  if (current?.csound) throw Error('Use Export → Record live mix for Csound.')
   advanceTrace()
   stoppedTake = undefined
   // A queued handoff was scheduled before capture rules applied. Its
@@ -502,12 +519,12 @@ export function getActiveEvents() {
   if (!current) return []
   const session = displaySession()
   const now = context.currentTime - session.origin
-  return session.events.filter(e => !e.silent && e.volume == null && e.start <= now && e.start + activeDuration(e) > now)
+  return session.events.filter(e => (!e.silent || e.csound && e.played) && e.volume == null && e.start <= now && e.start + activeDuration(e) > now)
 }
 
 export function getInteractive() {
   const s = current && displaySession()
-  return s?.plan.dynamic && s.interactive ? {spec:s.interactive, events:s.events, inputs:s.inputs} : null
+  return s?.plan.dynamic && s.interactive ? {spec:s.interactive, events:s.events, inputs:s.inputs, plan:s.plan} : null
 }
 
 // Draw in the trusted set's own worker. Only pixels and numeric uniforms
@@ -581,6 +598,7 @@ export function setMix(levels, tracks) {
 
 function retire(session, when) {
   if (!session) return
+  session.plan?.gestures?.stop()
   clearInterval(session.timer)
   session.detach()
   session.control.abort()
@@ -641,11 +659,11 @@ export function stop() {
 const tails = new Set()
 
 function commitHooks(session, events) {
-  commitHistory(session,events)
   const { program, origin, control, until } = session
   const now = context.currentTime
   commitDevices(session, events, now)
   session.csound?.schedule(events,origin,session.options)
+  commitHistory(session,events)
   const ids = []
   const run = session.hooks ??= { generation:program.generation, signal:control.signal }
   run.send = e => {
@@ -844,9 +862,12 @@ async function start(song, options, levels) {
     const dynamic = song.mode === 'live'
     let csound
     if (metadata.csound) {
-      if (recording) throw Error('Use Export → Record live mix for Csound.')
+      if (recording?.played && (recording.played.orchestra ?? '') !== metadata.csound.orchestra)
+        throw Error('Finish the current take before changing the Csound orchestra.')
       const { openCsound } = await import('./strudel/csoundHost.js')
       csound = await openCsound(context,metadata.csound,song,control.signal)
+      metadata.csound.returns = csound.latencies
+      if (csound.latencies.some(r => r.estimated)) options.onWarning?.(Error('Csound calibration unavailable. Using a 20 ms return estimate.'))
     }
     const { bpm } = metadata
     const sampleMap = samples.mapSignature()
@@ -910,7 +931,9 @@ async function start(song, options, levels) {
     }
     // A late query must not move a stale tick forward in audio time. Retry
     // once with a wider lead, keeping the previous performance on failure.
-    const sync = dynamic && options.sync ? await joinClock(control.signal) : null
+    const midiClock = dynamic && devices.midiClock()
+    if (midiClock && options.sync) throw Error('Turn off tab sync before following MIDI clock.')
+    const sync = midiClock || (dynamic && options.sync ? await joinClock(control.signal) : null)
     control.signal.throwIfAborted()
     const routes = dynamic && new Map(song.patterns.map(p => [p.id, p.homeTrackId]))
     const canReplay = e => routes.get(e.fileId) === e.trackId
@@ -1048,7 +1071,7 @@ async function start(song, options, levels) {
     transitions.push(session)
     current = session
     session.anchorWall=sync?.state?.wall
-    if (sync && (previous || !sync.state)) {
+    if (sync?.commit && (previous || !sync.state)) {
       session.anchorWall=Date.now()+1000*(origin-context.currentTime)
       sync.commit({wall:session.anchorWall,cycle:plan.tickAt(0)/ticksPerCycle,
         seconds:plan.offset,cps:plan.rateAt(0)})

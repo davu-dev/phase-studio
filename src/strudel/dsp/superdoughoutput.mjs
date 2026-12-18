@@ -46,6 +46,14 @@ export class Orbit {
   }
 
   getDjf(value, t = 0) {
+    if (this.group) {
+      this.group.djf = [value, t];
+      for (const member of this.group.members) if (member !== this) member.applyDjf(value, t);
+    }
+    return this.applyDjf(value, t);
+  }
+
+  applyDjf(value, t) {
     if (this.djfNode == null) {
       this.djfNode = getWorklet(this.audioContext, 'djf-processor', { value });
       this.summingNode.disconnect();
@@ -58,18 +66,31 @@ export class Orbit {
   }
 
   getDelay(delaytime = 0, feedback = 0.5, t) {
+    // Each track retains a separate tail, so muting it never mutes its peers.
+    for (const member of this.group?.members ?? [])
+      if (member !== this && member.delayNode) member.applyDelay(delaytime, feedback, t);
+    return this.applyDelay(delaytime, feedback, t);
+  }
+
+  applyDelay(delaytime, feedback, t) {
     feedback = clamp(feedback, 0, 0.98);
     if (this.delayNode == null) {
       this.delayNode = new FeedbackDelayNode(this.audioContext, 1, delaytime, feedback);
       this.delayNode.connect(this.summingNode);
       this.delayNode.start?.(t); // for some reason, this throws when audion extension is installed..
     }
-    this.delayNode.delayTime.value !== delaytime && this.delayNode.delayTime.setValueAtTime(delaytime, t);
-    this.delayNode.feedback.value !== feedback && this.delayNode.feedback.setValueAtTime(feedback, t);
+    this.delayNode.delayTime.setValueAtTime(delaytime, t);
+    this.delayNode.feedback.setValueAtTime(feedback, t);
     return this.delayNode;
   }
 
-  getReverb(duration, fade, lp, dim, ir, irspeed, irbegin) {
+  getReverb(...settings) {
+    if (!settings[4]) for (const member of this.group?.members ?? [])
+      if (member !== this && member.reverbNode) member.applyReverb(...settings);
+    return this.applyReverb(...settings);
+  }
+
+  applyReverb(duration, fade, lp, dim, ir, irspeed, irbegin) {
     // Convolver.buffer is immediate. Keep each scheduled impulse intact
     // when the next event in a lookahead window selects a different one.
     if (ir) {
@@ -141,7 +162,8 @@ export class SuperdoughAudioController {
   activeSoundSources = new Map();
   nextId = 0;
 
-  constructor(audioContext, output, { polyphony = 128, orbitChannels = false }) {
+  constructor(audioContext, output, { polyphony = 128, orbitChannels = false, orbits }) {
+    this.orbits = orbits;
     this.audioContext = audioContext;
     this.output = output;
     this.maxPolyphony = polyphony;
@@ -149,7 +171,10 @@ export class SuperdoughAudioController {
   }
 
   disconnect() {
-    Object.values(this.nodes).forEach(node => node.disconnect());
+    for (const node of Object.values(this.nodes)) {
+      this.orbits?.leave(node);
+      node.disconnect();
+    }
     Object.values(this.buses).forEach(bus => bus.disconnect());
     this.output.disconnect();
     this.nodes = Object.create(null);
@@ -166,7 +191,7 @@ export class SuperdoughAudioController {
     targetArr.forEach((target, idx) => {
       const orbit = this.nodes[target];
 
-      if (orbit == null) {
+      if (!this.orbits && orbit == null) {
         errorLogger(new Error(`duck target orbit ${target} does not exist`), 'superdough');
         return;
       }
@@ -174,7 +199,8 @@ export class SuperdoughAudioController {
       const attack = Math.max(attackArr[idx] ?? attackArr[0], 0.002);
       const depth = depthArr[idx] ?? depthArr[0];
 
-      orbit.duck(t, onset, attack, depth);
+      if (this.orbits) this.orbits.duck(target, t, onset, attack, depth);
+      else orbit.duck(t, onset, attack, depth);
     });
   }
 
@@ -182,6 +208,7 @@ export class SuperdoughAudioController {
     if (this.nodes[orbitNum] == null) {
       if (Object.keys(this.nodes).length >= 32) throw Error('Use at most 32 Strudel orbits per track.');
       this.nodes[orbitNum] = new Orbit(this.audioContext);
+      this.orbits?.join(orbitNum, this.nodes[orbitNum]);
       this.output.connectToDestination(this.nodes[orbitNum].output, channels);
     }
     return this.nodes[orbitNum];

@@ -99,6 +99,14 @@ export function loadSuite({review=false,readFixture=read}={}) {
   oracles.set(manifest.probe.id,{events})
   for (const {name,cps,levels,zeroCrossings} of samples.cases)
     oracles.set('marker:'+name+'@'+cps,{levels,crossings:zeroCrossings})
+  const { drumCorpus } = manifest
+  const drumInput = read('../../src/strudel/drumPatterns.mjs')
+  if (digest(drumInput) !== drumCorpus.source) throw Error('Bundled drum patterns differ from the reviewed reference')
+  const drumBytes = readFixture(drumCorpus.fixture)
+  const drums = JSON.parse(drumBytes)
+  const drumHash = digest(JSON.stringify([drumCorpus,digest(drumBytes),digest(readFixture('performance.mjs')),
+    digest(read('../../scripts/strudel-performance.mjs'))]))
+  if (Object.keys(drums).length !== reference.surface.drums.length) throw Error('Incomplete drum corpus')
   const files = new Map()
   const cases = entries.map(entry=>{
     const {actions,...row} = manifest.families[entry.family]
@@ -106,6 +114,12 @@ export function loadSuite({review=false,readFixture=read}={}) {
     const task = kind==='marker' ? 14 : entry.task ?? row.task
     let hash = entry.reference==='sample-observations.json' ? lock.observationsSha256 :
       lock.digests[entry.reference] ?? lock.surface.digests[entry.reference]
+    if (kind==='drum') {
+      if (!Object.hasOwn(drums,binding) || !(drums[binding].hits>0) || !/^[a-f0-9]{64}$/.test(drums[binding].sha256))
+        throw Error('Invalid independent observation for '+id)
+      oracles.set(id,drums[binding])
+      hash = drumHash
+    }
     if (kind==='measured') {
       if (!/^[\w-]+\.json$/.test(fixture)) throw Error('Invalid fixture file '+id)
       if (!files.has(fixture)) {

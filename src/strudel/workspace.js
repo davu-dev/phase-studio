@@ -1,3 +1,5 @@
+import { parser } from '@lezer/javascript'
+
 // Fragments carry only the source the musician has reviewed. No project IDs,
 // permission grants, device history, URL query parameters or stored samples.
 const prefix = '#phase='
@@ -45,7 +47,7 @@ export function readStrudelLink(input) {
       url.username ||
       url.password ||
       url.pathname !== '/' ||
-      url.search
+      (url.search && !/^\?instance=\d+$/.test(url.search))
     )
       throw Error()
     const binary = atob(decodeURIComponent(url.hash.slice(1)))
@@ -60,15 +62,15 @@ export function readStrudelLink(input) {
 const limits = { title: 80, by: 120, license: 80, tags: 200 }
 export function patternMetadata(code = '') {
   const fields = {}
-  const head = code.slice(0, 4096)
-  // Only read a leading comment block, never strings or pattern text.
-  const comments = /^\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)/
-  let rest = head
-  while (rest) {
-    const found = comments.exec(rest)
-    if (!found) break
-    rest = rest.slice(found[0].length)
-    const text = found[0]
+  const head = code.slice(0, maxSource)
+  // Read real JavaScript comments anywhere in the pattern, without treating
+  // quotes, URLs or embedded mini-notation as metadata or evaluating code.
+  const comments = []
+  parser.parse(head).iterate({ enter({ name, from, to }) {
+    if (name === 'LineComment' || name === 'BlockComment') comments.push(head.slice(from, to))
+  } })
+  for (const comment of comments) {
+    const text = comment
       .trim()
       .replace(/^\/[/*]|\*\/$/g, '')
       .replace(/^\s*\*\s?/gm, '')
@@ -113,6 +115,43 @@ export function saveClip(list, item) {
   return readClips(JSON.stringify([clip(item), ...list]))
 }
 
+export function matchesPattern(row, query) {
+  const text = query.toLowerCase().trim()
+  if (!text) return true
+  const qualified = /^(title|by|author|tag|tags|genre|license|collection|group|code):\s*(.*)$/.exec(text)
+  if (qualified) {
+    const key = { author: 'by', tag: 'tags', genre: 'tags', collection: 'group' }[qualified[1]] ?? qualified[1]
+    return (row[key] ?? '').toLowerCase().includes(qualified[2])
+  }
+  return [row.title, row.group, row.code, row.tags, row.by, row.license, row.detail,
+    ...(row.layers ?? []).map((layer) => layer.code)].some((s) => s?.toLowerCase().includes(text))
+}
+
+// Accept the pinned REPL's id-keyed user pattern archive, plus its plain
+// text imports. Rebuild each record with Phase's existing field allowlist.
+export function importPatterns(text, filename) {
+  if (text.length > 2_000_000) throw Error('Keep your pattern collection below 2 MB.')
+  const plain = /\.(txt|md|strudel)$/i.test(filename)
+  const data = plain ? { [filename.replace(/\.[^.]+$/, '')]: { code: text } } : JSON.parse(text)
+  if (Array.isArray(data)) return readClips(text)
+  if (!data || typeof data !== 'object' || Object.keys(data).length > 500)
+    throw Error('Choose a collection with up to 500 patterns.')
+  return Object.entries(data).map(([id, item]) => {
+    if (typeof item?.code !== 'string') throw Error('Each pattern needs source text.')
+    const meta = patternMetadata(item.code)
+    const title = item.title || meta.title || id.slice(0, 80)
+    return clip({ ...meta, ...item, title, group: item.group || 'Strudel' })
+  })
+}
+
+export function exportPatterns(rows) {
+  // Fresh ids avoid clobbering another user's collection on REPL import.
+  return JSON.stringify(Object.fromEntries(rows.map((row) => {
+    const id = crypto.randomUUID().replaceAll('-', '').slice(0, 12)
+    return [id, { id, collection: 'user', ...clip(row) }]
+  })))
+}
+
 export function renderOptions({ rate = 44100, format = 'wav', channels = 2, polyphony = 128 }, seconds) {
   if (!['wav', 'mp3'].includes(format)) throw Error('Choose WAV or MP3.')
   if (![44100, 48000, 96000].includes(rate) || ![1, 2, 4, 6, 8].includes(channels))
@@ -132,13 +171,13 @@ export function liveRequirements(song) {
   const text = song.patterns.map((p) => p.source ?? '').join('\n')
   const notes = []
   if (/\b(?:csoundm?|loadcsound|loadorc)\s*\(/i.test(text))
-    notes.push('Csound is included in audio exports. Use Record live mix to capture live gestures.')
+    notes.push('Csound is included in audio exports. Capture built-in Csound notes to edit them in Arrange.')
   if (
     /\b(?:midi|superdirt|mqtt|serial|robot)\s*\(|\.\s*osc\s*\(/i.test(text) ||
     (!/\binitHydra\s*\(/.test(text) && /\bosc\s*\(/.test(text))
   )
     notes.push(
-      'MIDI and external outputs are disabled during rendering. Record and import the external instrument’s audio separately.',
+      'MIDI and external outputs are disabled during rendering. Record the external instrument in Connections → Return and import its audio.',
     )
   if (
     /\b(?:slider|mouse[xy]|keyDown|whenKey|midin|midikeys|websocket|gamepad|micLevel|micPeak|micBand|enableMotion)\b/i.test(

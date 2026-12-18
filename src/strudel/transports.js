@@ -3,12 +3,12 @@ import { midiBindings } from './midi.js'
 // This module runs in the evaluation worker. Device grants, addresses,
 // credentials and browser objects never originate in a worker request.
 function route(pattern, describe) {
-  return pattern.withHap((hap) =>
-    hap.withContext((context) => ({
+  return pattern.withHaps((haps, state) =>
+    haps.map((hap) => hap.withContext((context) => ({
       ...context,
       dominantSchedule: true,
-      external: [...(context.external ?? []), describe(hap)],
-    })),
+      external: [...(context.external ?? []), describe(hap, state.controls)],
+    }))),
   )
 }
 
@@ -108,7 +108,7 @@ export function installConnections(core) {
   }
   Pattern.prototype.mqtt = function (user, password, topic, host, client, latency = 0, meta = true) {
     if (user != null || password != null)
-      throw Error('Keep credentials out of patterns. Use an anonymous local MQTT broker.')
+      throw Error('Keep credentials out of patterns. Enter your MQTT username and password in Connections.')
     return route(this, (hap) => ({
       kind: 'mqtt',
       topic,

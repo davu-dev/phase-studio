@@ -1,7 +1,8 @@
 import { orchestraSource } from './strudel/csound.js'
 import Workspace from './strudel/Workspace.jsx'
-import Connections from './strudel/Connections'
-import { disconnectDevices } from './platform/devices.js'
+import Connections, { ReturnIndicator } from './strudel/Connections'
+import { extensionReviewKey } from './strudel/extensions/review.js'
+import { devices, disconnectDevices } from './platform/devices.js'
 import { readSharedCode } from './strudel/workspace.js'
 import { conflicts } from './strudel/profile.js'
 import { TrustDialog } from './strudel/TrustDialog'
@@ -172,7 +173,7 @@ function Minimap({ code, go }) {
 }
 // A display name or live mixer adjustment never requires recompilation.
 const signature = (p, mediaRevision) => JSON.stringify([
-  mediaRevision, p.samplePacks, p.sampleLocks,
+  mediaRevision, p.samplePacks, p.sampleLocks, p.lanes,
   p.patterns.map(f => [f.id, f.homeTrackId, f.source ?? f.phrase]), p.bpm, p.tempoSource, p.patches.map(({ name, ...sound }) => sound),
   p.instruments.map(({ name, ...settings }) => settings),
   p.assets.map(a => [a.id, a.frames, a.sampleRate, a.channels]),
@@ -517,16 +518,26 @@ function StudioView({ initial, store }) {
     log(e.message, 'error', e)
     if (e.fileId) openFile(e.fileId, e.line)
   }
-  function requestTrust(callback) {
+  // An external Start must never approve source or bypass a pending review.
+  useEffect(() => devices.onTransport(command => {
+    if (command === 'stop') {
+      if (dialog?.kind === 'trust' && dialog.external) setDialog(null)
+      halt()
+    } else if (arrange || sync) notify('Use Live mode and turn off tab sync to follow MIDI.')
+    else if (pending || dialog) notify('Finish the current action before starting from MIDI.')
+    else if (!requestTrust(() => run(), true)) run()
+  }))
+
+  function requestTrust(callback, external = false) {
     const names = conflicts(project)
     // Keep one-click playback for the bundled music and generated phrases.
     // Check the actual source, never a project name or a persisted trust flag.
     const customCode = runsPatterns(project) && project.patterns.some(p =>
       p.kind === 'code' && p.source.trim() && !starterParts.some(([, code]) => code === p.source))
     if (!names.length && !customCode) return false
-    const key = JSON.stringify([project.id, names])
+    const key = JSON.stringify([project.id, names, extensionReviewKey(project)])
     if (trusted.current === key) return false
-    setDialog({kind:'trust', confirm() {
+    setDialog({kind:'trust', external, confirm() {
       trusted.current = key
       setDialog(null)
       callback()
@@ -540,6 +551,7 @@ function StudioView({ initial, store }) {
     const n = ++generation.current
     setPending(true)
     try {
+      ed.current?.flash?.()
       const result = await playSong(p, {
         sampleHost,
         readAsset: readMedia,
@@ -1185,7 +1197,7 @@ function StudioView({ initial, store }) {
           <Undo2 /> Previous versions
         </button>
       )}
-      <button onClick={() => openTool('connections')}><Cable /> Connections</button>
+      <button onClick={() => openTool('connections')}><Cable /> Connections <ReturnIndicator/></button>
       <hr />
       <button onClick={() => projectDialog('Rename')}>
         <Pencil /> Rename project
@@ -1390,7 +1402,7 @@ function StudioView({ initial, store }) {
                 <button title="Examples &amp; patterns" aria-label="Examples &amp; patterns" onClick={() => openTool('workspace')}>
                   <PanelsTopLeft/><span>Examples &amp; patterns</span><span className="compact-name">Examples</span>
                 </button>
-                <button onClick={() => openTool('connections')} title="Connections"><Cable/><span>Connections</span></button>
+                <button onClick={() => openTool('connections')} title="Connections"><Cable/><span>Connections</span><ReturnIndicator/></button>
                 <MenuButton title="Help and shortcuts" aria-label="Help and shortcuts" up menu={<>
                   <button onClick={() => openTool('reference')}><BookOpen /> Strudel reference</button>
                   <button onClick={() => openTool('shortcuts')}><Keyboard /> Keyboard shortcuts</button>
@@ -1513,6 +1525,7 @@ function StudioView({ initial, store }) {
                   patches={patches}
                   instruments={sampleSounds(project.instruments)}
                   packOptions={()=>sampleHost.list().length ? packOptions(new Map(sampleHost.list().map(e=>[e.name,e]))) : samples}
+                  preferences={prefs}
                   fontSize={prefs.font}
                   wrap={prefs.wrap}
                   lineNumbers={prefs.lineNumbers}
@@ -1562,6 +1575,8 @@ function StudioView({ initial, store }) {
               clear={() => setLogs([])}
               files={files}
               tracks={mixTracks(project)}
+              lanes={project.lanes}
+              saveLane={edit => update(undefined, [edit])}
               onMix={(track, changes) => update(undefined, [{ type: 'mix', targetId: track.id, payload: changes }])}
               playing={playing}
               goToFile={openFile}
@@ -1642,7 +1657,7 @@ function StudioView({ initial, store }) {
           setExpanded(false)
           setPanel(name)
         }}
-      /> : dialog?.kind === 'connections' ? <Connections onClose={()=>setDialog(null)}/> :
+      /> : dialog?.kind === 'connections' ? <Connections liveBusy={playing || pending} onImportReturn={(file, signal) => load([file], signal)} onClose={()=>setDialog(null)}/> :
       dialog?.kind === 'workspace' ? <Workspace file={file} shared={dialog.shared} close={()=>setDialog(null)}
         open={openPattern} insert={code=>{trusted.current=null; setDialog(null); insert(code)}}/> :
       dialog?.kind === 'make-instrument' ?

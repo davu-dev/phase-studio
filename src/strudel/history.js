@@ -1,3 +1,4 @@
+import { rememberReplay } from './gestureTimeline.js'
 import { cycleAt, cpsAt, timeAt } from './clock.js'
 import { ticksPerCycle } from '../studio/time.js'
 import { resolveVoice, soundKey } from '../synthVoices.js'
@@ -5,6 +6,7 @@ import { resolveVoice, soundKey } from '../synthVoices.js'
 // Store resolved onsets, never worker callbacks, audio buffers or sample
 // plans. Rewinding can visit a generation whose worker has already exited.
 function heldLength(e) {
+  if (e.csound) return e.gate * e.cps - (e.elapsed ?? 0)
   if (e.samplePlan) return e.samplePlan.remaining
   if (resolveVoice(e.value, soundKey(e.value.s ?? e.value.sound))?.drum) return 0
   return e.duration
@@ -47,6 +49,7 @@ export function commitHistory(session, events) {
       seconds,
       gate,
       durationTicks,
+      ...(e.csound && { csound:e.csound, silent:true }),
       replayed: true,
       expires: plan.offset + e.start + heldLength(e),
     }
@@ -70,7 +73,9 @@ export function checkpointAt(session, seconds, seekTick) {
   const tempo = plan.tempoHistory.filter((p) => p.seconds <= history.end)
   if (seekTick != null) seconds = timeAt(seekTick / ticksPerCycle, tempo)
   if (seconds < history.from - 1e-9) return
-  return { seconds, bpm: cpsAt(seconds, tempo) * 240, inputs: { ...inputs }, committed: history.end, tempo, history }
+  return rememberReplay({
+    seconds, bpm: cpsAt(seconds, tempo) * 240, inputs: { ...inputs }, committed: history.end, tempo, history,
+  }, plan)
 }
 
 // A pause may end inside already committed lookahead. Reuse that prefix
@@ -112,6 +117,7 @@ export function seedHeld(played, session, now) {
       duration: Math.max(0, (e.samplePlan?.length ?? e.duration) - age),
       elapsed: (e.elapsed ?? 0) + age,
       sampleGate: e.samplePlan?.gate ?? e.sampleGate ?? e.gate,
+      ...(e.csound && { csound:e.csound, gate:e.gate }),
       ...(e.sample && { sampleId: e.sample.assetId }),
     })
   }

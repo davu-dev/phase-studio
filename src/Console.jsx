@@ -287,6 +287,8 @@ export default function Bottom({
   clear,
   files,
   tracks,
+  lanes,
+  saveLane,
   onMix,
   playing,
   expanded,
@@ -335,7 +337,7 @@ export default function Bottom({
           </button>
         ))}
         <div className="spacer" />
-        {run && !!Object.keys(run.defaults).length && <Gestures key={projectId + run.id} run={run} projectId={projectId} />}
+        {run && (!!run.spec.devices?.length || !!Object.keys(run.defaults).length) && <Gestures key={projectId + run.id} run={run} projectId={projectId} />}
         {panel === 'Visualizer' && (
           <Select
             className="wave-mode"
@@ -372,7 +374,7 @@ export default function Bottom({
         {playing && <HydraSurface/>}
         {visible==='Code' ? <VisualSurface spec={run.spec}/> : <Visualizer mode={mode} playing={playing} />}
       </div>}
-      {panel === 'Mixer' && <Mixer files={tracks} onMix={onMix} playing={playing} />}
+      {panel === 'Mixer' && <Mixer files={tracks} onMix={onMix} playing={playing} lanes={lanes} saveLane={saveLane} />}
       {panel === 'Console' && (
         <div className="log-list" ref={logList}>
           {logs.length === 0 && <p className="console-empty">Messages and errors will appear here when you play a pattern.</p>}

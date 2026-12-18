@@ -67,3 +67,40 @@ test('remote orchestra requires URL approval followed by exact source review on 
   await assert.rejects(orchestraLoader({ ...host, fetch: async () => new Response('x'.repeat(65537)) })(url), /64 KiB/)
   assert.equal(actions.length, 5)
 })
+
+test('live return compensation uses measured frames at the active rate, with explicit override', async () => {
+  const { liveOffset, measuredReturn } = await import('../src/strudel/csound.js')
+  for (const sampleRate of [44100, 48000]) {
+    const calibration = measuredReturn(sampleRate, [901, 4000, 899, 900, -1])
+    assert.equal(calibration.latencyFrames, 900)
+    assert.equal(liveOffset(2300 / sampleRate, calibration), 1400 / sampleRate)
+    assert.equal(liveOffset(.001, calibration), 0)
+    assert.equal(liveOffset(.125, { ...calibration, latencyMs: 25 }), .1)
+  }
+  assert.equal(measuredReturn(44100, [NaN, -1, 9000]), undefined)
+})
+
+test('captured Csound edits preserve p-fields, gate duration and timing after restore', async () => {
+  const { editCsoundNote, configureCaptures } = await import('../src/arrange/csoundNotes.js')
+  const { checkPlayed, playedEvents } = await import('../src/arrange/played.js')
+  const row = { seconds: .1, cps: .5, duration: 1, gate: 2, csound: { frequency: 440, instrument: 'organ', midi: false },
+    value: { gain: .25, note: 'a4', cutoff: 880 }, whole:['0','1'], part:['0','1'] }
+  const performance = { version: 1, seconds: 2, events: [row, {...row, seconds:.5}], tempoHistory:[{seconds:0, cycle:0, cps:.5}],
+    mix:[{seconds:0,volume:.8}], inputs:[], revisions:[] }
+  const edited = editCsoundNote(performance, { index:0, seconds:.75, frequency:220, duration:.5, gain:.75, instrument:'triangle' })
+  assert.equal(row.csound.frequency, 440)
+  assert.equal(edited.events[1].value.cutoff, 880)
+  assert.equal(edited.events[0].seconds, .5)
+  const clip = { id: 'clip', trackId: 'track', patternId: 'pat', start:0, offset:0, performance:JSON.parse(JSON.stringify(edited)) }
+  checkPlayed(clip.performance)
+  const [,,note] = [...playedEvents(clip, 1920, 3840, true, 120, new Set())]
+  assert.equal(note.silent, true)
+  assert.match(scoreLine(note, 0), /^i "triangle" 0 0.25 220 0.15/)
+  for (const change of [{instrument:'bad"\n'}, {frequency:-1}, {duration:0}, {seconds:2}, {instrument:'Unknown'}])
+    assert.throws(() => editCsoundNote(performance, {index:0, ...change}))
+  const metadata = {}
+  clip.performance.orchestra = 'instr Lead\nendin'
+  await assert.rejects(configureCaptures(metadata, [clip], async () => false), /permission denied/)
+  await configureCaptures(metadata,[clip],async text => text === clip.performance.orchestra)
+  assert.equal(metadata.csound.captures.get('clip').orchestra, clip.performance.orchestra)
+})

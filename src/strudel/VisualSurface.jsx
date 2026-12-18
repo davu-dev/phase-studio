@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Circle, FolderOpen, Repeat2, Square } from 'lucide-react'
 import { getInteractive, getPosition, setLiveControls } from '../engine.js'
 import { bindControl, initialInputs, captureInputs, replayInputs } from '../platform/controlInputs.js'
+import { deviceLabels } from '../platform/gestureDevices.js'
+import { Modal } from '../ui'
 import { attachVisual } from './visuals.js'
 import GestureLibrary from './GestureLibrary.jsx'
 import './visuals.css'
@@ -25,10 +27,10 @@ export function useControls(playing) {
     let previous
     let serial = 0
     const read = () => {
-      const spec = getInteractive()?.spec
+      const { spec, plan } = getInteractive() ?? {}
       if (spec !== previous) {
         previous = spec
-        setRun(spec ? { spec, id: ++serial, defaults: initialInputs(spec) } : null)
+        setRun(spec ? { spec, plan, id: ++serial, defaults: initialInputs(spec) } : null)
       }
     }
     read()
@@ -56,9 +58,13 @@ function showGesture(patch) {
 
 export function Gestures({ run, projectId }) {
   const [library, setLibrary] = useState(false)
-  const { spec, defaults } = run
-  const [mode, setMode] = useState('idle')
-  const take = useRef()
+  const [choose, setChoose] = useState(false)
+  const { spec, defaults, plan } = run
+  const timeline = plan.gestures
+  const [mode, setMode] = useState(() => timeline.playing ? 'replay' : 'idle')
+  const take = useRef(timeline.playing?.take)
+  const capture = useRef()
+  const recording = mode === 'record' || mode === 'device'
   const [warning, setWarning] = useState('')
   const send = (values) => {
     if (getInteractive()?.spec !== spec) return
@@ -72,50 +78,75 @@ export function Gestures({ run, projectId }) {
   useEffect(() => {
     if (mode !== 'replay') return bindControl(spec, { send })
   }, [mode, spec])
+  const finish = () => {
+    if (mode === 'device') {
+      const result = capture.current.finish()
+      if (result?.changes.some((c) => Object.keys(c.devices ?? {}).length)) take.current = result
+      else setWarning('No device values received. Check Connections and record again.')
+      if (capture.current.error) setWarning(capture.current.error)
+    }
+    setMode('idle')
+  }
   useEffect(() => {
     if (mode === 'idle') return
+    setWarning('')
     const start = getPosition()
     let frame
+    if (mode === 'device') capture.current = timeline.record(spec)
     if (mode === 'record') {
       take.current = captureInputs(defaults, start)
       take.current.sample(start, getInteractive()?.inputs ?? {})
     }
     const replay = mode === 'replay' && replayInputs(take.current.changes, send)
+    const scheduled = replay && take.current.changes[0].devices &&
+      (timeline.playing ?? timeline.replay(take.current))
     function tick() {
       const active = getInteractive()
       if (!active || active.spec !== spec) return
       const now = getPosition()
-      if (!replay) take.current.duration = Math.min(3600, now - start)
-      const running = replay
-        ? replay(now - start) || now - start < take.current.duration
-        : take.current.duration < 3600 && take.current.sample(now, active.inputs)
+      let running
+      if (mode === 'device') running = !capture.current.finished
+      else if (replay) {
+        // Only mirror editor controls here. The scheduler replays the device
+        // take independently of animation frame rate and render throttling.
+        const elapsed = now - (scheduled ? scheduled.start ?? Infinity : start)
+        running = replay(elapsed) || elapsed < take.current.duration
+      } else {
+        take.current.duration = Math.min(3600, now - start)
+        try {
+          running = take.current.duration < 3600 && take.current.sample(now, active.inputs)
+        } catch (err) {
+          setWarning(err.message)
+        }
+      }
       if (running) frame = requestAnimationFrame(tick)
-      else setMode('idle')
+      else finish()
     }
     tick()
     return () => {
       cancelAnimationFrame(frame)
-      if (replay) send(Object.fromEntries(spec.keys.map((k) => [k.id, 0])))
+      timeline.stop()
+      if (replay && spec.keys.length) send(Object.fromEntries(spec.keys.map((k) => [k.id, 0])))
     }
   }, [mode, spec])
   return (
     <div className="strudel-gestures">
       {warning && (
-        <span role="status" title={warning}>
-          Input limit
+        <span role="status" title={warning} aria-label={warning}>
+          Check inputs
         </span>
       )}
       <button
-        aria-label={mode === 'record' ? 'Finish gestures' : 'Record gestures'}
-        title="Record mouse, key and widget gestures. Finish and save to the library before Stop or Update."
-        aria-pressed={mode === 'record'}
+        aria-label={recording ? 'Finish gestures' : 'Record gestures'}
+        title="Record declared controls. Finish and save to the library before Stop or Update."
+        aria-pressed={recording}
         disabled={mode === 'replay'}
-        onClick={() => setMode(mode === 'record' ? 'idle' : 'record')}
+        onClick={() => recording ? finish() : spec.devices?.length ? setChoose(true) : setMode('record')}
       >
-        {mode === 'record' ? <Square /> : <Circle />}
-        <span>{mode === 'record' ? 'Finish' : 'Gestures'}</span>
+        {recording ? <Square /> : <Circle />}
+        <span>{recording ? 'Finish' : 'Gestures'}</span>
       </button>
-      {take.current && mode !== 'record' && (
+      {take.current && !recording && (
         <button
           aria-label={mode === 'replay' ? 'Stop gesture replay' : 'Replay gestures'}
           title="Replay the last gestures from the current position"
@@ -133,6 +164,24 @@ export function Gestures({ run, projectId }) {
       >
         <FolderOpen />
       </button>
+      {choose && (
+        <Modal title="Record gestures" onClose={() => setChoose(false)} width={450}>
+          <p>This code uses {spec.devices.map((d) => deviceLabels[d]).join(', ')}.</p>
+          <p>Include these values from connected inputs in the take? A saved or exported take contains the values
+            and their timing. Recording and replay never request device access.</p>
+          {spec.devices.includes('midi') && <p>MIDI ports replay by number. Names and system messages stay private.</p>}
+          <footer>
+            {Object.keys(defaults).length > 0 && (
+              <button className="secondary" onClick={() => { setChoose(false); setMode('record') }}>
+                Editor controls only
+              </button>
+            )}
+            <button className="primary" onClick={() => { setChoose(false); setMode('device') }}>
+              Include device controls
+            </button>
+          </footer>
+        </Modal>
+      )}
       {library && (
         <GestureLibrary
           projectId={projectId}

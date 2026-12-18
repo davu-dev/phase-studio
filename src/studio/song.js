@@ -103,7 +103,7 @@ export function scoreInput({ profile, runtimePin, mode, bpm, tempoSource, patter
     })),
     clips: mode === 'live' ? [] : clips.map(({ id, trackId, patternId, assetId, start, length, offset, clock, muted, region, performance }) => ({
       id, trackId, patternId, assetId, start, length, offset,
-      ...(performance && {performance}),
+      ...(performance && {performance: performance.orchestra ? { ...performance, orchestra: undefined } : performance}),
       ...(assetId && region && { region: {
         version: region.version, loop: region.loop,
         trimFrames: { start: region.trimFrames.start, end: region.trimFrames.end },

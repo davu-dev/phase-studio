@@ -155,3 +155,47 @@ test('loadOrc waits for URL and source review and repeats consent on rerun', asy
   await page.getByRole('button', { name: 'Deny' }).click()
   expect(requests).toBe(1)
 })
+
+test('calibrate live returns on restart and seek, edit captured notes and render a reopened take', async ({ page }) => {
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const engine = await import('/src/engine.js')
+    const { newFile, createStrudelSet, uid, restoreLive, exportProject } = await import('/src/project.js')
+    const { applyBatch } = await import('/src/studio/edits.js')
+    const { recordPerformance } = await import('/src/arrange/performance.js')
+    const song = createStrudelSet('Take', [newFile('lead.strudel', "note('a4').csound('triangle')")])
+    const readings = []
+    let take
+    try {
+      for (const from of [0,480]) {
+        const metadata = await engine.playSong(song, {from})
+        readings.push(metadata.csound.returns[0])
+        engine.stop()
+      }
+      engine.beginPerformance()
+      const metadata = await engine.playSong(song)
+      readings.push(metadata.csound.returns[0])
+      await new Promise(r => setTimeout(r, 900))
+      take = engine.finishPerformance()
+    } finally { engine.stop() }
+    const base = structuredClone(song)
+    base.mode = 'arrange'
+    const edits = recordPerformance({ ...take, base, newId:uid }, take.changes)
+    const clip = edits.find(e => e.payload.clip).payload.clip
+    edits.push({ type:'csoundNote', targetId:clip.id, payload:{index:0, seconds:.15, frequency:220, duration:.25} })
+    const edited = applyBatch(base, {projectId:base.id, revision:base.revision, edits})
+    edited.patterns[0].source = 'throw Error("never execute the original file")'
+    const restored = restoreLive(JSON.parse(JSON.stringify(exportProject(edited))))
+    const blob = await engine.renderSong(restored, {rate:48000, normalize:false})
+    const ctx = new OfflineAudioContext(2, 48000, 48000)
+    const data = (await ctx.decodeAudioData(await blob.arrayBuffer())).getChannelData(0)
+    const tone = data.slice(9600,16800)
+    return {readings, frequency:restored.clips[0].performance.events[0].csound.frequency,
+      onset:data.findIndex(x=>Math.abs(x)>.001)/48000, cycles:tone.filter((x,i)=>x>0 && tone[i-1]<=0).length}
+  })
+  expect(result.readings).toHaveLength(3)
+  for (const r of result.readings) expect(r).toMatchObject({latencyFrames:expect.any(Number),sampleRate:expect.any(Number)})
+  expect(result.frequency).toEqual(220)
+  expect(result.onset).toBeCloseTo(.15, 2)
+  expect(Math.abs(result.cycles - 33)).toBeLessThanOrEqual(1)
+})

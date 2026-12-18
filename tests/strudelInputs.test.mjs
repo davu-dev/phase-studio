@@ -124,7 +124,7 @@ test('64-step beat masks keep both halves editable, including the sign bits', as
   )
 })
 
-test('flat binary and rest structures become editable without flattening nested patterns', async (t) => {
+test('flat binary, rest and nested structures are editable without flattening nested patterns', async (t) => {
   const { interactive, read } = await start(
     t,
     '$: s("bd").struct("x ~ x ~")\n$: s("sd").struct("0 1 0 1")\n$: s("hh").struct("[x x] ~")',
@@ -134,9 +134,12 @@ test('flat binary and rest structures become editable without flattening nested 
     [
       ['struct', 5],
       ['struct', 10],
+      ['struct', 3],
     ],
   )
-  const [kick, snare] = interactive.widgets
+  const [kick, snare, hats] = interactive.widgets
+  assert.equal(hats.original, '"[x x] ~"')
+  assert.deepEqual((await read({ [hats.id]: 2 })).map((e) => e.value.s), ['bd'])
   assert.deepEqual(
     (await read()).map((e) => e.value.s),
     ['bd', 'hh'],

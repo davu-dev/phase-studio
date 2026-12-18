@@ -121,7 +121,7 @@ class Chain {
   }
 }
 
-export const superdough = (value, t, hapDuration, cps = 0.5, cycle = 0.5, preparedSource) => {
+export const superdough = (value, t, hapDuration, cps = 0.5, cycle = 0.5, preparedSource, effect, budget) => {
   // mapping from main FX and numbered FX chains to nodes
   const nodes = { main: {} };
   // new: t is always expected to be the absolute target onset time
@@ -222,7 +222,11 @@ export const superdough = (value, t, hapDuration, cps = 0.5, cycle = 0.5, prepar
   if (!handle) return false;
   const sourceNode = handle.node;
   nodes.main = { ...nodes.main, ...handle.nodes };
-  activeSoundSources.set(chainID, { end: handle.end ?? endWithRelease + .01, stop: handle.stop });
+  const stop = budget ? (time) => {
+    budget.end = Math.min(time, budget.end);
+    handle.stop(time);
+  } : handle.stop;
+  activeSoundSources.set(chainID, { end: handle.end ?? endWithRelease + .01, stop });
 
   chain.connect(sourceNode);
 
@@ -252,6 +256,9 @@ export const superdough = (value, t, hapDuration, cps = 0.5, cycle = 0.5, prepar
     tremolodepth = applyGainCurve(tremolodepth);
     gain *= velocity; // velocity currently only multiplies with gain. it might do other things in the future
     delaytime = delaytime ?? cycleToSeconds(delaysync, cps);
+
+    // Pinned custom effects precede stretch, filters and the stage gain.
+    if (fx._phaseEffect) chain.connect(effect(fx._phaseEffect, t, end, endWithRelease));
 
     if (fx.stretch !== undefined) {
       const phaseVocoder = getWorklet(ac, 'phase-vocoder-processor', { pitchFactor: fx.stretch });

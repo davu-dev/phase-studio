@@ -4,6 +4,7 @@ import { SuperdoughAudioController } from './dsp/superdoughoutput.mjs'
 import { withController } from './dsp/audioContext.mjs'
 import { createOutputs } from './outputs.js'
 import { voices, validateVoice } from './instruments.js'
+import { extensionSource, extensionEffect, removeDoughControls, reserveExtensions } from './extensions/audio.js'
 import { wavetableVoice } from './wavetable.js'
 import { sampleVoice, onSampleEnded } from '../sampler/voice.js'
 import { drumBuffer, drumNames } from '../synthDrums.js'
@@ -87,22 +88,35 @@ export function createAudioHost(ctx, destination, media, options = {}) {
     if (controller.stopped || Number(event.value.speed) === 0) return false
     const s = soundKey(event.value.s ?? event.value.sound) || 'triangle'
     const sample = event.sample ?? media?.instruments.get(s)
-    const prepared = sample
-      ? sampleSource(ctx, media, event, sample, cps)
-      : Object.hasOwn(drumNames, s)
-        ? drumSource(ctx, event, s)
-        : null
+    const prepared = event.value._phaseExtension
+      ? extensionSource(ctx,event)
+      : sample
+        ? sampleSource(ctx, media, event, sample, cps)
+        : Object.hasOwn(drumNames, s)
+          ? drumSource(ctx, event, s)
+          : null
     if (!prepared && !voices.has(s)) throw Error('Unavailable Strudel sound “' + s + '”.')
     // Retain the original worker value for capture and replay. SuperDough
     // attaches duration and resolves modulator positions on its own copy.
     const value = { ...structuredClone(event.value), s }
     validateVoice(value, event.duration, media?.impulses)
+    if (value._phaseExtension?.kind === 'dough') removeDoughControls(value)
     for (const fx of [value, ...(value.FX ?? [])]) {
       if (fx.ir != null) fx.ir = media.impulses.get(fx)
     }
-    return withController(controller, () =>
+    const budget = reserveExtensions(ctx,event,onset)
+    if (!budget) return withController(controller, () =>
       superdough(value, onset, event.duration, cps, event.cycle ?? 0, prepared),
     )
+    const effect = (recipe,start,gateEnd,end) => extensionEffect(ctx,recipe,start,gateEnd,end,event.elapsed ?? 0)
+    try {
+      return withController(controller, () =>
+        superdough(value, onset, event.duration, cps, event.cycle ?? 0, prepared, effect, budget),
+      )
+    } catch (error) {
+      budget.end = 0
+      throw error
+    }
   }
   function stop(time = ctx.currentTime) {
     if (controller.stopped) return

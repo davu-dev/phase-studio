@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { getActiveEvents } from '../engine.js'
 import { mixLevel } from '../project.js'
+import { FxLane } from './FxLane.jsx'
 import { Range } from '../ui.jsx'
 import './mixer.css'
 
-function Routing({ track, files, onMix }) {
+function Routing({ track, files, onMix, lanes, saveLane }) {
   const panel = useRef(null)
   useEffect(() => {
     panel.current.scrollIntoView({ block:'nearest' })
@@ -47,11 +48,12 @@ function Routing({ track, files, onMix }) {
       {source('duckFrom', 'Duck from')}
       {level('duckDepth', 'Duck depth', .7, !buses.has(track.duckFrom))}
       {source('busFrom', 'Receive buses from')}
+      <FxLane track={track} lanes={lanes} save={saveLane} />
     </div>
   )
 }
 
-export default function Mixer({ files, onMix, playing }) {
+export default function Mixer({ files, onMix, playing, lanes = [], saveLane }) {
   const [expanded, setExpanded] = useState(null)
   const container = useRef(null)
   useEffect(() => {
@@ -103,7 +105,7 @@ export default function Mixer({ files, onMix, playing }) {
             <Range title={f.name + ' level'} value={f.volume} onChange={(volume) => onMix(f, { volume })} />
             <small>{Math.round(f.volume * 100)}%</small>
           </div>
-          {expanded === f.id && <Routing track={f} files={files} onMix={onMix} />}
+          {expanded === f.id && <Routing track={f} files={files} onMix={onMix} lanes={lanes} saveLane={saveLane} />}
         </div>
       ))}
     </div>

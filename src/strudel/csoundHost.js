@@ -1,4 +1,5 @@
 import presets from './presets.orc?raw'
+import { calibrate } from './csoundCalibration.js'
 import { scoreLine, liveOffset } from './csound.js'
 
 function orchestra(rate) {
@@ -12,21 +13,30 @@ export async function openCsound(context, config, song, signal) {
   const ids = new Set(song.mode === 'live'
     ? song.patterns.filter(p => files.has(p.id)).map(p => p.homeTrackId)
     : song.clips.filter(c => !c.muted && !c.performance && files.has(c.patternId)).map(c => c.trackId))
-  if (ids.size > 8) throw Error('Use up to eight simultaneous Csound track returns.')
+  const routes = new Map([...ids].map(trackId => [trackId, {trackId, ...config}]))
+  for (const [clipId, route] of config.captures ?? []) routes.set(clipId, {clipId, ...route})
+  if (routes.size > 8) throw Error('Use up to eight simultaneous Csound track returns.')
   const returns = new Map()
-  await Promise.all([...ids].map(async id => returns.set(id, await openReturn(context, config, signal))))
+  await Promise.all([...routes].map(async ([id, route]) => returns.set(id, await openReturn(context, route, signal))))
   return {
+    orchestra: config.orchestra,
+    latencies: [...returns].map(([id, input]) => ({id, ...input.latency})),
     connect(graph) {
-      for (const [id, input] of returns) input.connect(graph.track(id))
+      for (const [id, input] of returns) {
+        const route = routes.get(id)
+        input.connect(graph.track(route.trackId, route.clipId))
+      }
     },
     schedule(events, origin, options) {
       const now = context.currentTime
       for (const e of events) {
         if (!e.csound || e.carried || e.start + origin < now - 0.06) continue
-        if (e.seconds < (options.checkpoint?.committed ?? 0) - 1e-9) continue
-        const input = returns.get(e.trackId)
+        const input = returns.get(e.captured ? e.clipId : e.trackId)
         if (!input) throw Error('No Csound return for this track. Apply .csound() in the playing file.')
-        input.send(e, liveOffset(e.start + origin - now, config), options.onWarning)
+        if (input.send(e, liveOffset(e.start + origin - now, input.latency), options.onWarning)) {
+          e.played = true
+          e.duration = Math.min(e.gate * e.cps - (e.elapsed ?? 0), e.gateLimit ?? Infinity)
+        }
       }
     },
   }
@@ -40,6 +50,7 @@ async function openReturn(context, config, signal) {
   const audio = new AudioContext({ sampleRate: context.sampleRate })
   const output = audio.createMediaStreamDestination()
   const input = context.createMediaStreamSource(output.stream)
+  let latency = config.latencyMs == null ? {latencyMs:20, estimated:true} : {latencyMs:config.latencyMs}
   let runtime,
     disposed = false,
     timer
@@ -59,12 +70,18 @@ async function openReturn(context, config, signal) {
     await runtime.setOption('-m0d')
     await runtime.setOption('--sample-accurate')
     await runtime.setOption('-odac')
-    if (await runtime.compileOrc(orchestra(audio.sampleRate))) throw Error('Could not load Csound instruments.')
+    const probe = 'instr PhaseLatencyProbe\naHit mpulse 0.5, 0\nouts aHit, aHit\nendin\n'
+    if (await runtime.compileOrc(orchestra(audio.sampleRate) + probe)) throw Error('Could not load Csound instruments.')
     if (await runtime.start()) throw Error('Could not start Csound.')
-    if (config.orchestra.trim() && (await runtime.compileOrc(config.orchestra)))
-      throw Error('Csound rejected this orchestra. Check the instrument code.')
     const node = await runtime.getNode()
     node.connect(output)
+    if (config.latencyMs == null) {
+      try { latency = await calibrate(context, runtime, input, signal) ?? latency }
+      catch { signal.throwIfAborted() }
+    }
+    signal.throwIfAborted()
+    if (config.orchestra.trim() && (await runtime.compileOrc(config.orchestra)))
+      throw Error('Csound rejected this orchestra. Check the instrument code.')
   }
   try {
     await Promise.race([
@@ -81,6 +98,7 @@ async function openReturn(context, config, signal) {
     clearTimeout(timer)
   }
   return {
+    latency,
     connect(track) {
       input.connect(track)
     },
@@ -91,6 +109,7 @@ async function openReturn(context, config, signal) {
         if (line) runtime.inputMessage(line).catch((e) => {
           if (!disposed) warn?.(e)
         })
+        return !!line
       } catch (e) {
         warn?.(e)
       }
@@ -145,8 +164,9 @@ export async function renderCsound(context, graph, config, batches, signal) {
       if (!event.csound) continue
       const line = scoreLine(event, event.start)
       if (!line) continue
-      if (!tracks.has(event.trackId)) tracks.set(event.trackId, [])
-      tracks.get(event.trackId).push(line)
+      const id = event.captured ? event.clipId : event.trackId
+      if (!tracks.has(id)) tracks.set(id, [])
+      tracks.get(id).push(line)
     }
   }
   if (context.length * tracks.size * 8 > 256 * 1024 ** 2)
@@ -154,11 +174,12 @@ export async function renderCsound(context, graph, config, batches, signal) {
   for (const [id, lines] of tracks) {
     signal.throwIfAborted()
     lines.push('e ' + context.length / context.sampleRate, '')
-    const buffer = await renderReturn(context, config, lines.join('\n'), signal)
+    const capture = config.captures?.get(id)
+    const buffer = await renderReturn(context, capture ?? config, lines.join('\n'), signal)
     signal.throwIfAborted()
     const voice = context.createBufferSource()
     voice.buffer = buffer
-    voice.connect(graph.track(id))
+    voice.connect(capture ? graph.track(capture.trackId, id) : graph.track(id))
     voice.start(0)
   }
 }

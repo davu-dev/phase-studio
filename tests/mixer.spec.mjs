@@ -151,3 +151,67 @@ test('a narrow Strudel mixer exposes routed buses without allowing feedback', as
   const disabled = page.getByLabel('main.strudel receive buses from').locator('option').filter({hasText:'piano.strudel'})
   await expect(disabled).toBeDisabled()
 })
+
+test('duckorbit crosses files, keeps unrelated outputs separate and FX lanes alter rendered notes after seeking', async ({page}) => {
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const {createStrudelSet, newFile} = await import('/src/project.js')
+    const {renderSong} = await import('/src/engine.js')
+    const song = createStrudelSet('Shared orbits', [
+      newFile('trigger','note("a2").s("sine").orbit(1).duckorbit(0).duckattack(.45).duckdepth(1)'),
+      newFile('pad','note("a4*4").s("sine").orbit(0)'),
+    ])
+    async function render(start=0) {
+      const blob = await renderSong(song,{channels:4,normalize:false,range:{start,end:3840}})
+      const pcm = new Int16Array(await blob.arrayBuffer(),44)
+      function rms(ch, t) {
+        let energy = 0
+        for (let i = Math.round(t*44100); i < Math.round((t+.04)*44100); i++) energy += pcm[4*i+ch]**2
+        return Math.sqrt(energy/1764)
+      }
+      return {early:rms(0,.05), late:rms(0,.58), key:rms(2,.05)}
+    }
+    const ducked = await render()
+    song.patterns[0].source = 'note("a2").s("sine").orbit(1)'
+    const plain = await render()
+    song.lanes.push({id:'lane',targetId:song.tracks[1].id, parameter:'postgain',points:[
+      {tick:0,value:1,curve:'hold'},{tick:960,value:0,curve:'hold'},{tick:1920,value:1,curve:'hold'},
+    ]})
+    return {ducked, plain, automated:await render(), seek:await render(960)}
+  })
+  expect(result.plain.early).toBeGreaterThan(100)
+  expect(result.ducked.early).toBeLessThan(result.plain.early * .3)
+  expect(result.ducked.late).toBeCloseTo(result.plain.late, 0)
+  expect(result.ducked.key).toBeCloseTo(result.plain.key, 0)
+  expect(result.automated.late).toBeLessThan(5)
+  expect(result.seek.early).toBeLessThan(5)
+  expect(result.seek.late).toBeGreaterThan(100)
+})
+
+test('draw, save and clear a Strudel FX lane, including reload and undo', async ({page}) => {
+  await page.goto('/')
+  async function open() {
+    await page.getByText('Mixer',{exact:true}).click()
+    await page.getByTitle('Sends and routing for piano.strudel').click()
+    await page.getByText('Automate FX',{exact:true}).click()
+  }
+  await open()
+  const dialog = page.getByRole('dialog',{name:'Strudel FX automation'})
+  await dialog.getByLabel('Effect parameter').selectOption('room')
+  await dialog.getByText('Add point').click()
+  await dialog.getByLabel('Value',{exact:true}).fill('.8')
+  await dialog.getByText('Apply lane').click()
+  await expect(page.getByText('Automate FX · 1')).toBeVisible()
+  await page.keyboard.press('Control+s')
+  await expect(page.getByText('Saved in this browser',{exact:true})).toBeVisible()
+  await page.reload()
+  await page.getByText('Mixer',{exact:true}).click()
+  await page.getByTitle('Sends and routing for piano.strudel').click()
+  await page.getByText('Automate FX · 1').click()
+  await dialog.getByRole('combobox',{name:'Point',exact:true}).selectOption('1')
+  await expect(dialog.getByLabel('Value',{exact:true})).toHaveValue('0.8')
+  await dialog.getByText('Clear lane').click()
+  await expect(page.getByText('Automate FX',{exact:true})).toBeVisible()
+  await page.keyboard.press('Control+z')
+  await expect(page.getByText('Automate FX · 1')).toBeVisible()
+})

@@ -46,3 +46,21 @@ test('regular performance captures exclude raw mouse and key values', () => {
     [{ level: 0.3 }, { level: 0.4 }],
   )
 })
+
+test('standalone review identifies automation and captured engines and never silently substitutes their voices', async () => {
+  const { exportRequirements } = await import('../src/strudel/requirements.js')
+  const { performanceTrace, playedValue } = await import('../src/visual/capture.js')
+  const song = { mode:'arrange', patterns:[{kind:'code', source:'throw Error("must not execute")'}],
+    tracks:[{id:'t',delaySend:.3}], lanes:[{targetId:'t',parameter:'cutoff'}],
+    clips:[{performance:{orchestra:'instr Tone\nendin',events:[{csound:{}},{value:{_phaseExtension:{kind:'graph'}}}]}}] }
+  const report = exportRequirements(song,true).join(' ')
+  for (const term of ['Csound', 'orchestra','extension','Low-pass','routing']) assert.ok(report.includes(term),term)
+  const trace = performanceTrace()
+  trace.queue({fileId:'f',trackId:'t',value:{s:'sine',_phaseExtension:{kind:'graph'}}},0,0)
+  trace.queue({fileId:'f',trackId:'t',value:{note:'c4'},csound:{frequency:260}},1,0)
+  trace.advance(2,{t:1})
+  const [extension, csound] = trace.events()
+  assert.throws(()=>playedValue(extension.value),/extension/)
+  assert.throws(()=>playedValue(csound.value),/Csound/)
+  assert.equal(JSON.stringify(trace.events()).includes('frequency'),false)
+})

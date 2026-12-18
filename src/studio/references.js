@@ -1,3 +1,4 @@
+import { fxParameters, validateFx } from '../mix/automation.js'
 import { checkPlayed } from '../arrange/played.js'
 import { checkProfile, runtimePin } from '../strudel/profile.js'
 import { sampleContext } from '../visual/sample.js'
@@ -70,6 +71,11 @@ export function checkPerformanceLane(lane, song) {
   const patch = song.patches.find(p => p.id === lane.targetId)
   const track = song.tracks.find(t => t.id === lane.targetId)
   const { parameter, points } = lane
+  if (track && typeof parameter === 'string' && Object.hasOwn(fxParameters, parameter)) {
+    if (Object.keys(lane).length !== 4 || song.lanes.some(l => l.id !== lane.id && l.targetId === lane.targetId && l.parameter === parameter))
+      throw Error('Use one lane per Strudel effect.')
+    return validateFx(parameter, points)
+  }
   const valid = patch ? Object.hasOwn(knobValues(patch), parameter) : track && parameter === 'volume'
   if (!valid || typeof parameter !== 'string' || Object.keys(lane).length !== 4 ||
       !Array.isArray(points) || !points.length || points[0]?.tick !== 0)

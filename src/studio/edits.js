@@ -1,3 +1,5 @@
+import { fxParameters } from '../mix/automation.js'
+import { editCsoundNote } from '../arrange/csoundNotes.js'
 import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkTempo, checkTrack, validateSong } from './references.js'
 
 const mixFields = ['muted', 'solo', 'volume', 'pan', 'reverbSend', 'delaySend', 'duckFrom', 'duckDepth', 'busFrom']
@@ -167,6 +169,23 @@ function apply(song, { type, targetId, payload }) {
       if (payload !== null) fields(payload, ['start', 'end'], ['start', 'end'])
       song.loop = structuredClone(payload)
       return
+    case 'strudelFx': {
+      if (!track) break
+      fields(payload, ['parameter', 'id', 'points'], ['parameter','id','points'])
+      const { parameter, points, id } = payload
+      if (typeof parameter !== 'string' || !Object.hasOwn(fxParameters, parameter) || !Array.isArray(points))
+        throw Error('Choose a Strudel FX lane.')
+      const old = song.lanes.find(l => l.targetId === targetId && l.parameter === parameter)
+      const lane = { id:old?.id ?? id, targetId, parameter, points:structuredClone(points) }
+      if (points.length) checkPerformanceLane(lane, song)
+      song.lanes = song.lanes.filter(l => l !== old)
+      if (points.length) song.lanes.push(lane)
+      return
+    }
+    case 'csoundNote':
+      if (!clip?.performance) break
+      fields(payload, ['index', 'instrument', 'frequency', 'duration', 'seconds', 'gain', 'midi'], ['index'])
+      return replace('clips', { ...clip, performance: editCsoundNote(clip.performance, payload) })
     case 'clip':
       if (!clip) break
       if (clip.assetId != null) {

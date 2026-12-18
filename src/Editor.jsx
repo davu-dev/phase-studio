@@ -1,16 +1,17 @@
-import React, { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from 'react'
-import { basicSetup } from 'codemirror'
+import React, { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef } from 'react'
 import { Compartment, EditorState, Prec, StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView, keymap } from '@codemirror/view'
 import { javascript, javascriptLanguage } from '@codemirror/lang-javascript'
-import { indentUnit, HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
-import { indentWithTab, redo, toggleLineComment, undo } from '@codemirror/commands'
+import { indentUnit, HighlightStyle, syntaxTree } from '@codemirror/language'
+import { redo, toggleLineComment, undo } from '@codemirror/commands'
 import { closeCompletion, snippetCompletion } from '@codemirror/autocomplete'
 import { openSearchPanel, search } from '@codemirror/search'
 import { setDiagnostics } from '@codemirror/lint'
 import { tags } from '@lezer/highlight'
 import { builtInSounds } from './synth.js'
 import { bindWidgets, liveWidgets, mappedToken } from './strudel/Widgets.jsx'
+import { baseEditor, documentedCompletions, editorOptions, editorStyle } from './strudel/replEditor.js'
+import { replDefaults } from './strudel/ReplSettings.jsx'
 import './editor.css'
 
 const highlights = HighlightStyle.define([
@@ -143,15 +144,15 @@ function functions(entries) {
     }),
   )
 }
-const methods = functions(patterns)
-const topLevel = [
+const methods = documentedCompletions(functions(patterns), true)
+const topLevel = documentedCompletions([
   ...methods,
   ...functions(globals),
   ...['sine', 'saw', 'tri', 'square', 'rand', 'perlin', 'silence', 'mousex', 'mousey', 'mouseX', 'mouseY', 'micPeak', 'micLevel'].map((label) => ({
     label,
     type: 'constant',
   })),
-]
+])
 const sounds = builtInSounds.map((label) => ({ label, type: 'constant', detail: 'built-in' }))
 
 function completions(context, patches, packOptions) {
@@ -177,6 +178,7 @@ function completions(context, patches, packOptions) {
 
 const wrapMode = new Compartment()
 const indentMode = new Compartment()
+const replMode = new Compartment()
 function indentation(spaces = 2) {
   return [EditorState.tabSize.of(spaces), indentUnit.of(' '.repeat(spaces))]
 }
@@ -226,7 +228,7 @@ function watchNotes(view, latest) {
     }
     const widgets = bindWidgets(view,file,true)
     const ranges = new Map()
-    for (const event of getActiveEvents()) {
+    for (const event of latest.current.repl.highlightPattern ? getActiveEvents() : []) {
       if (!Array.isArray(event.locations)) continue
       for (const location of event.locations) {
         if ((location?.fileId ?? event.fileId) !== file.id) continue
@@ -297,13 +299,13 @@ function documentState(latest, selection, widgets) {
     s: () => latest.current.onSave?.(),
     '/': toggleLineComment,
     f: openSearchPanel,
-    k: () => latest.current.onQuickActions?.(),
   }
   const commands = Object.entries(bindings).flatMap(([key, action]) =>
     ['Ctrl-', 'Meta-'].map((prefix) => ({
       key: prefix + key,
       stopPropagation: true,
       run(view) {
+        if (['f', 's'].includes(key) && ['vscode', 'emacs'].includes(latest.current.repl.keybindings)) return false
         action(view)
         return true
       },
@@ -316,7 +318,7 @@ function documentState(latest, selection, widgets) {
       head:Math.min(latest.current.file.cursor.head, latest.current.file.code.replace(/\r\n/g,'\n').length),
     }),
     extensions: [
-      basicSetup,
+      baseEditor(latest),
       Prec.highest(EditorView.domEventHandlers({
         blur(event,view) {
           // Moving from typing to an inline control must not replace the
@@ -337,6 +339,13 @@ function documentState(latest, selection, widgets) {
           }
           if (!(event.ctrlKey || event.metaKey) || event.altKey) return false
           const key = event.key.toLowerCase()
+          // The VS Code map owns Mod-K as a chord prefix. Registering the
+          // same key as a standalone CM binding invalidates the entire map.
+          if (key === 'k' && !event.shiftKey && !['vscode', 'emacs'].includes(latest.current.repl.keybindings)) {
+            event.preventDefault()
+            latest.current.onQuickActions?.()
+            return true
+          }
           if (key !== 'z' && key !== 'y') return false
           const forward = key === 'y' || event.shiftKey
           event.preventDefault()
@@ -350,8 +359,7 @@ function documentState(latest, selection, widgets) {
       javascript(),
       indentMode.of(indentation(latest.current.spaces)),
       search({ top: true }),
-      EditorView.theme({}, { dark: true }),
-      syntaxHighlighting(highlights),
+      replMode.of(editorOptions(latest.current.repl, highlights)),
       liveNotes,
       widgets ? liveWidgets.init(()=>widgets) : liveWidgets,
       EditorView.contentAttributes.of({
@@ -363,7 +371,6 @@ function documentState(latest, selection, widgets) {
       javascriptLanguage.data.of({ autocomplete: (ctx) => completions(ctx, [...(latest.current.patches ?? []), ...(latest.current.instruments ?? [])],latest.current.packOptions) }),
       wrapMode.of(latest.current.wrap ? EditorView.lineWrapping : []),
       Prec.highest(keymap.of(commands)),
-      keymap.of([indentWithTab]),
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !update.transactions.some((t) => t.isUserEvent('input.external'))) {
           latest.current.onChange?.(update.state.doc.toString())
@@ -379,6 +386,7 @@ const Editor = forwardRef(function Editor(props, ref) {
   // without ever opening a generated expression as editable project text.
   const file = props.file?.kind || !props.file ? { id: null, code: '' } : props.file
   const { wrap = false, fontSize = 15, error, playing, getActiveEvents } = props
+  const repl = useMemo(() => ({ ...replDefaults, ...props.preferences?.repl }), [props.preferences?.repl])
   const container = useRef(null)
   const editor = useRef(null)
   const latest = useRef(props)
@@ -387,7 +395,7 @@ const Editor = forwardRef(function Editor(props, ref) {
   const wasDraft = useRef(false)
 
   useLayoutEffect(() => {
-    latest.current = { ...props, file }
+    latest.current = { ...props, file, repl }
   })
 
   useLayoutEffect(() => {
@@ -436,6 +444,12 @@ const Editor = forwardRef(function Editor(props, ref) {
   }, [file.id, wrap, props.spaces])
 
   useLayoutEffect(() => {
+    const view = editor.current
+    view.dispatch({ effects: replMode.reconfigure(editorOptions(repl, highlights)) })
+    view.requestMeasure()
+  }, [file.id, repl])
+
+  useLayoutEffect(() => {
     editor.current.requestMeasure()
   }, [fontSize, props.lineNumbers])
 
@@ -464,6 +478,13 @@ const Editor = forwardRef(function Editor(props, ref) {
     ref,
     () => ({
       focus: () => editor.current.focus(),
+      flash() {
+        if (!latest.current.repl.flash || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+        editor.current.contentDOM.animate?.(
+          [{ backgroundColor: 'rgba(255,225,148,.22)' }, { backgroundColor: 'transparent' }],
+          { duration: 240, easing: 'ease-out' },
+        )
+      },
       find: () => openSearchPanel(editor.current),
       insert(text) {
         const view = editor.current
@@ -483,7 +504,8 @@ const Editor = forwardRef(function Editor(props, ref) {
     [],
   )
 
-  return <div ref={container} className="phase-editor" data-numbers={props.lineNumbers} data-active-line={props.activeLine} style={{ '--code-size': fontSize + 'px' }} />
+  return <div ref={container} className="phase-editor" data-numbers={props.lineNumbers}
+    data-active-line={props.activeLine} data-keymap={repl.keybindings} style={editorStyle(repl, fontSize)} />
 })
 
 export default Editor

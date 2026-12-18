@@ -1,12 +1,41 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, Copy, Download, FilePlus2, LibraryBig, Link, Plus, Trash2, Upload } from 'lucide-react'
 import { Modal } from '../ui'
 import { baseName, download } from '../project.js'
 import { examples } from './examples.js'
-import { readClips, saveClip, sharedCode, patternMetadata, strudelLink, readStrudelLink } from './workspace.js'
+import { reference } from './replReference.js'
+import * as drums from './drumPatterns.mjs'
+import {
+  readClips, saveClip, sharedCode, patternMetadata, strudelLink, readStrudelLink,
+  matchesPattern, importPatterns, exportPatterns,
+} from './workspace.js'
 import './workspace.css'
 
 const key = 'phase.strudel.clips.1'
+const galleries = {
+  'Phase projects': examples,
+  'Strudel reference': reference.flatMap((entry) =>
+    entry.examples.map((code, i) => ({
+      title: entry.name + (entry.examples.length > 1 ? ' · ' + (i + 1) : ''),
+      by: 'Strudel contributors',
+      license: 'AGPL-3.0-or-later',
+      group: entry.tags.join(' · '),
+      tags: [...entry.tags, ...entry.aliases].join(', '),
+      detail: entry.detail,
+      code,
+    }))),
+  'Drum patterns': Object.entries(drums).map(([title, code]) => ({
+    title, code, by: 'lvm · tidal-drum-patterns', group: 'Strudel drums', license: 'GPL-3.0',
+  })),
+}
+const pageSize = 20
+function lastGallery() {
+  try {
+    const name = sessionStorage.getItem('phase.strudel.gallery')
+    if (Object.hasOwn(galleries, name)) return name
+  } catch { /* Browser storage can be disabled. */ }
+  return 'Phase projects'
+}
 
 function LayerPreview({ item }) {
   const [active, select] = useState(0)
@@ -32,11 +61,12 @@ function LayerPreview({ item }) {
 export default function Workspace({ file, shared, close, open, insert }) {
   const [tab, change] = useState(shared ? 'Shared pattern' : 'Examples')
   const [query, search] = useState('')
+  const [gallery, setGallery] = useState(lastGallery)
   const [clips, setClips] = useState([])
   const [selected, select] = useState(0)
   const [prebake, setPrebake] = useState(null)
   const helper = clips.includes(prebake) ? prebake : null
-  const meta = patternMetadata(file?.code)
+  const meta = useMemo(() => patternMetadata(file?.code), [file?.code])
   const [title, setTitle] = useState(meta.title || (file ? baseName(file.name) : ''))
   const [credits, setCredits] = useState({
     by: meta.by ?? '',
@@ -58,12 +88,14 @@ export default function Workspace({ file, shared, close, open, insert }) {
   }
   function switchTo(next) {
     reset()
+    if (next === 'Current file' || tab === 'Current file') setPrebake(null)
     change(next)
     setImported(null)
     search('')
     select(0)
   }
   function refresh() {
+    setUrl('')
     try {
       setClips(readClips(localStorage.getItem(key) ?? '[]'))
     } catch {
@@ -103,19 +135,8 @@ export default function Workspace({ file, shared, close, open, insert }) {
   const current = tab === 'Current file'
   const saved = tab === 'Collections'
   const browse = saved || tab === 'Examples'
-  const rows = (saved ? clips : examples).filter((row) =>
-    [
-      row.title,
-      row.group,
-      row.code,
-      row.tags,
-      row.by,
-      row.license,
-      ...(row.layers ?? []).map((layer) => layer.code),
-    ]
-      .filter(Boolean)
-      .some((s) => s.toLowerCase().includes(query.toLowerCase().trim())),
-  )
+  const rows = (saved ? clips : galleries[gallery]).filter((row) => matchesPattern(row, query))
+  const offset = Math.floor(selected / pageSize) * pageSize
   const item = current
     ? { title, group, ...credits, code: file?.code }
     : browse
@@ -123,6 +144,7 @@ export default function Workspace({ file, shared, close, open, insert }) {
       : paste
         ? imported
         : { title: 'Shared pattern', ...patternMetadata(shared), code: shared }
+  const share = current && helper ? helper.code + '\n' + item.code : item?.code
   return (
     <Modal title="Examples &amp; patterns" width={800} onClose={close}>
       <div className="pattern-shelf" role="region" aria-label="Examples &amp; patterns">
@@ -146,25 +168,37 @@ export default function Workspace({ file, shared, close, open, insert }) {
         <div className={'shelf-body' + (browse ? ' browse' : '')}>
           {browse && (
             <section>
+              {!saved && <select
+                className="example-source" aria-label="Example collection" value={gallery}
+                onChange={(e) => {
+                  const value = e.target.value
+                  setGallery(value)
+                  search('')
+                  select(0)
+                  try { sessionStorage.setItem('phase.strudel.gallery', value) } catch {}
+                }}>
+                {Object.keys(galleries).map((group) => <option key={group}>{group}</option>)}
+              </select>}
               <input
                 type="search"
                 placeholder={saved ? 'Search your collection' : 'Search examples'}
                 aria-label="Search patterns and collections"
+                title="Search all fields or limit by title, by, tag, license or group."
                 value={query}
                 onChange={(e) => {
                   search(e.target.value)
                   select(0)
                 }}
               />
-              <div className="shelf-list">
-                {rows.map((row, i) => (
+              <div className="shelf-list" key={gallery + ':' + offset}>
+                {rows.slice(offset, offset + pageSize).map((row, i) => (
                   <button
                     key={i}
                     onClick={() => {
                       reset()
-                      select(i)
+                      select(offset + i)
                     }}
-                    aria-pressed={selected === i}
+                    aria-pressed={selected === offset + i}
                   >
                     <strong>{row.title}</strong>
                     <small>{row.group}</small>
@@ -178,6 +212,13 @@ export default function Workspace({ file, shared, close, open, insert }) {
                   </p>
                 )}
               </div>
+              {rows.length > pageSize && (
+                <div className="shelf-pages">
+                  <button disabled={!offset} onClick={() => select(offset - pageSize)}>Previous</button>
+                  <small>{offset + 1}–{Math.min(rows.length, offset + pageSize)} of {rows.length}</small>
+                  <button disabled={offset + pageSize >= rows.length} onClick={() => select(offset + pageSize)}>Next</button>
+                </div>
+              )}
             </section>
           )}
           <section>
@@ -258,6 +299,7 @@ export default function Workspace({ file, shared, close, open, insert }) {
             {item && (
               <>
                 {!current && <h3>{item.title}</h3>}
+                {item.detail && <p className="shelf-description">{item.detail}</p>}
                 {!current && (item.by || item.license || item.tags) && (
                   <small>
                     {[item.by && 'By ' + item.by, item.license, item.tags].filter(Boolean).join(' · ')}
@@ -266,7 +308,7 @@ export default function Workspace({ file, shared, close, open, insert }) {
                 {item.layers ? (
                   <LayerPreview item={item} key={item.title} />
                 ) : (
-                  <pre tabIndex={0}>{item.code}</pre>
+                  <pre tabIndex={0}>{share}</pre>
                 )}
                 {current ? (
                   <div className="shelf-actions">
@@ -278,11 +320,11 @@ export default function Workspace({ file, shared, close, open, insert }) {
                     </button>
                     <button
                       className="secondary"
-                      onClick={() => attempt(() => setUrl(sharedCode(location.href, item)))}
+                      onClick={() => attempt(() => setUrl(sharedCode(location.href, { code: share })))}
                     >
                       <Link /> Phase link
                     </button>
-                    <button className="secondary" onClick={() => attempt(() => setUrl(strudelLink(item.code)))}>
+                    <button className="secondary" onClick={() => attempt(() => setUrl(strudelLink(share)))}>
                       <Link /> Strudel link
                     </button>
                   </div>
@@ -295,7 +337,7 @@ export default function Workspace({ file, shared, close, open, insert }) {
                       {url.startsWith('https://strudel.cc/#') &&
                         'This link opens strudel.cc. Only open trusted code there. '}
                       Anyone with the link can read this file. Check for private comments, keys and URLs before sharing.
-                      Other files, samples and device settings stay here.
+                      {helper && 'This includes the selected prebake script. '}Other files, samples and device settings stay here.
                     </p>
                     <div className="shelf-actions">
                       <input
@@ -358,14 +400,17 @@ export default function Workspace({ file, shared, close, open, insert }) {
               type="file"
               hidden
               ref={upload}
-              accept=".json"
+              multiple
+              accept=".json,.txt,.md,.strudel"
               onChange={(e) => {
-                const f = e.target.files[0]
+                const files = Array.from(e.target.files)
                 e.target.value = ''
-                if (f)
+                if (files.length)
                   attempt(async () => {
-                    if (f.size > 8_000_000) throw Error('Choose a smaller collection file.')
-                    const rows = readClips(await f.text())
+                    if (files.length > 500 || files.reduce((n, f) => n + f.size, 0) > 8_000_000)
+                      throw Error('Choose a smaller collection.')
+                    const rows = []
+                    for (const f of files) rows.push(...importPatterns(await f.text(), f.name))
                     store(
                       readClips(JSON.stringify([...rows, ...clips])),
                       rows.length === 1 ? '1 pattern imported' : rows.length + ' patterns imported',
@@ -383,13 +428,22 @@ export default function Workspace({ file, shared, close, open, insert }) {
             >
               <Download /> Export {query ? 'matches' : 'collection'}
             </button>
+            <button className="secondary" disabled={!rows.length}
+              onClick={() => attempt(() => download('strudel-patterns.json', exportPatterns(rows)))}>
+              <Download /> Export for Strudel
+            </button>
           </div>
         )}
-        {clips.length > 0 && !current && (
+        {clips.length > 0 && (
           <>
             <label className="dialog-line">
-              <span>Prebake script<small>Run a saved pattern before the other files in the new project.</small></span>
-              <select aria-label="Prebake script" value={clips.indexOf(helper)} onChange={(e) => setPrebake(clips[Number(e.target.value)])}>
+              <span>Prebake script<small>{current
+                ? 'Include a saved script in both links. Check the combined preview before sharing.'
+                : 'Run a saved pattern before the other files in the new project.'}</small></span>
+              <select aria-label="Prebake script" value={clips.indexOf(helper)} onChange={(e) => {
+                reset()
+                setPrebake(clips[Number(e.target.value)])
+              }}>
                 <option value="-1">None</option>
                 {clips.map((clip, index) => (
                   <option key={index} value={index}>
@@ -398,7 +452,7 @@ export default function Workspace({ file, shared, close, open, insert }) {
                 ))}
               </select>
             </label>
-            {helper && (
+            {helper && !current && (
               <details open>
                 <summary>Review the code that runs first after approval</summary>
                 <pre tabIndex={0}>{helper.code}</pre>

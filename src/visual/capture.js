@@ -1,3 +1,4 @@
+import { hasExtension } from '../strudel/extensions/metadata.js'
 import { localSettings, sampleContext, sampleControls } from './sample.js'
 import { resolveVoice, soundKey, eventGain, eventSpeed } from '../synthVoices.js'
 import { checkPhrase, phraseKind, pitch, sf2VelocityMessage, wavetableMessage } from './code.js'
@@ -29,6 +30,8 @@ function musicalValue(value, patches, sample) {
 // Both played-code export and Capture selection use this projection.
 // Never redraw a pitched or modulated hit as an unrelated plain note.
 export function playedValue(value, patches = [], identity, context) {
+  if (value.phaseEngine === 'csound') throw Error('Csound notes need a captured phrase or audio export.')
+  if (value.phaseEngine === 'extension' || hasExtension(value)) throw Error('Audio extensions need a project backup or audio export.')
   if (value.assetId) throw Error('Timeline audio needs the original project.')
   const v = musicalValue(value, patches, identity)
   const sound = v.s ?? v.sound ?? 'triangle'
@@ -70,7 +73,7 @@ export function performanceTrace(patches = []) {
   const settings = new Map(patches.filter(p=>p.assetId).map(p=>[p.slug,localSettings(p)]))
   let truncated = false
   return {
-    queue({ trackId, clipId, fileId, tick, durationTicks, gateLimit, value, sample, samplePlan, elapsed }, time, pass) {
+    queue({ trackId, clipId, fileId, tick, durationTicks, gateLimit, value, sample, samplePlan, elapsed, csound }, time, pass) {
       let identity
       if (sample) {
         const { selector, bank, index, rootHz, targetHz, assetId, revision } = sample
@@ -86,7 +89,8 @@ export function performanceTrace(patches = []) {
         identity = { selector, bank:'', index:0, rootHz, targetHz, assetId, settings:settings.get(selector) }
       }
       pending.push({ time, event: { trackId, clipId, fileId, tick, durationTicks, pass,
-        ...(Number.isFinite(gateLimit) && { gateLimit }), value: musicalValue(value, patches, identity),
+        ...(Number.isFinite(gateLimit) && { gateLimit }), value: csound ? { phaseEngine:'csound' } :
+          hasExtension(value) ? { phaseEngine:'extension' } : musicalValue(value, patches, identity),
         ...(identity && { sample:identity }), ...(identity && elapsed && {elapsed}) } })
     },
     advance(now, levels) {

@@ -1,5 +1,7 @@
 import { installHydra } from './hydra.js'
 import { installCsound } from './csound.js'
+import { installExtensions } from './extensions/worker.js'
+import { libraryCode } from './extensions/libraries.js'
 // Runs inside a fresh worker for one candidate. Nothing exported from this
 // module is installed in the editor realm.
 import * as core from './upstream/core/index.mjs'
@@ -36,7 +38,7 @@ const libraries = new Map(
 
 for (const type of displays) languageTools.registerWidgetType('_' + type)
 
-async function install(host, ui) {
+async function install(host, ui, extensions) {
   await core.evalScope(
     core,
     edo,
@@ -51,6 +53,7 @@ async function install(host, ui) {
     tidal,
     mondo,
     dough,
+    extensions.bindings,
     ui.bindings,
     installConnections(core),
   )
@@ -60,6 +63,9 @@ async function install(host, ui) {
   // Normal dynamic imports resolve only against the bundled graph. Arbitrary
   // JavaScript still requires trust and can use browser networking.
   globalThis.__phaseImport = async (name) => {
+    if (typeof name === 'string' && name.startsWith('local:')) return extensions.load(name.slice(6))
+    if (name === 'superdough' || name === '@strudel/webaudio') return extensions.bindings
+    if (name === '@strudel/dough') return {...dough,...extensions.bindings}
     if (!libraries.has(name)) throw Error(String(name) + ' is outside the pinned Strudel libraries.')
     return libraries.get(name)
   }
@@ -108,6 +114,8 @@ function transpileFiles(files, ui, mark, finish) {
   const output = files
     .map(({ code }, index) => {
       mark(index, 1)
+      const library = libraryCode(code)
+      if (library) return '__phaseSource(' + index + ',1);' + library
       const result = transpiler(code, {
         id: String(index),
         instrument(body) {
@@ -158,7 +166,8 @@ export async function compileSet(patterns, { mode, bpm, tempoSource }, logTarget
   }
   checkCodeLimits(patterns.map(patternCode))
   const ui = installControls(core, languageTools, files)
-  await install(host, ui)
+  const extensions = installExtensions(core,new Set(patchSlugs))
+  await install(host, ui, extensions)
   let cursor = 0,
     tempoFileId,
     file = files[0],
@@ -238,6 +247,7 @@ export async function compileSet(patterns, { mode, bpm, tempoSource }, logTarget
   }
   const language = {
     raw, setClock, owner,
+    extend:extensions.prepare,
     paint(frame) {
       setClock(frame.cycle, frame.cps, frame.seconds)
       ui.sample(frame.inputs)
@@ -259,7 +269,9 @@ export async function compileSet(patterns, { mode, bpm, tempoSource }, logTarget
       if (haps.length > 2048) throw Error('Too many simultaneous events. Reduce pattern density.')
       return {
         cps,
-        events: haps.map((h) => [Number(h.whole?.begin), Number(h.whole?.end), h.value, h.context.locations]),
+        events: haps.map((h) => [Number(h.whole?.begin), Number(h.whole?.end),
+          h.whole && h.value && typeof h.value === 'object' ?
+            extensions.prepare(h,h.value,+h.duration/cps,cps,+h.whole.begin/cps) : h.value, h.context.locations]),
         owners: haps.map((h) => ({ fileId: owner(h), layer: h.context.layer })),
         parts: haps.map((h) => [h.part.begin.toFraction(), h.part.end.toFraction()]),
       }
@@ -272,6 +284,7 @@ export async function compileSet(patterns, { mode, bpm, tempoSource }, logTarget
     core,
     logTarget,
     host,
+    extend:extensions.prepare,
     cps,
     tempoFileId,
     samplers,

@@ -54,7 +54,8 @@ export default function GestureLibrary({ projectId, spec, take, onPlay, onClose 
       <div className="gesture-library">
         <small>
           Saved in this browser for this project. Takes include pointer positions, declared keys and widget
-          changes. Replay uses controls in their original order. Export a copy to move it between browsers.
+          changes. Device takes include numeric inputs and their timing. Replay works with the device
+          disconnected. Export a copy to move it between browsers.
         </small>
         {take && (
           <form
@@ -77,7 +78,7 @@ export default function GestureLibrary({ projectId, spec, take, onPlay, onClose 
           <div className="gesture-item" key={item.name}>
             <span>
               <strong>{item.name}</strong>
-              <small>{Number(item.duration).toFixed(1)} s</small>
+              <small>{Number(item.duration).toFixed(1)} s{item.version === 2 && ' · Device take'}</small>
             </span>
             <IconButton
               title={'Play ' + item.name}

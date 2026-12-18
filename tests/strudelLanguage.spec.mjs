@@ -179,3 +179,39 @@ test('sound alias cannot silently substitute triangle for a missing voice', asyn
   await expect(page.locator('.readiness')).toHaveText('Pattern error')
   await expect(page.getByText(/Unavailable Strudel sound.*missing_voice/).first()).toBeVisible()
 })
+
+test('all pinned drum patterns preserve ordered arcs, values and spans after reopening', async ({ browser }) => {
+  test.setTimeout(90000)
+  const { cases, oracles } = loadSuite()
+  let first
+  for (let pass = 0; pass < 2; pass++) {
+    const page = await browser.newPage({ serviceWorkers:'block' })
+    try {
+      await page.goto('/')
+      const result = await page.evaluate(async () => {
+        const { compileScore } = await import('/src/studio/score.js')
+        const { comparePatterns } = await import('/tests/compat/performance.mjs')
+        const drums = await import('/src/strudel/drumPatterns.mjs')
+        const hash = async text => {
+          const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))
+          return [...new Uint8Array(bytes)].map(n=>n.toString(16).padStart(2,'0')).join('')
+        }
+        return comparePatterns(drums,async source=>{
+          const patterns = [{id:'drum',kind:'code',name:'drum.strudel',source}]
+          const {language} = await compileScore({patterns,mode:'live',bpm:120})
+          return (a,b)=>language.raw(a,b)
+        },hash)
+      })
+      if (!pass) first=result
+      else expect(result).toEqual(first)
+    } finally { await page.close() }
+  }
+  const discrepancies = []
+  for (const {id,binding} of cases.filter(c=>c.kind==='drum')) {
+    const actual = first[binding]
+    await record(test.info(), browser, id, actual)
+    const expected = oracles.get(id)
+    if (actual?.hits!==expected.hits || actual.sha256!==expected.sha256) discrepancies.push(id)
+  }
+  expect(discrepancies).toEqual([])
+})

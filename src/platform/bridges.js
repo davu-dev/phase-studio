@@ -4,6 +4,7 @@ const loopback = ['localhost', '127.0.0.1', '[::1]']
 const maxSize = 16384
 
 export function socketURL(text, localOnly = false) {
+  if (typeof text !== 'string' || !URL.canParse(text)) throw Error('Enter a WebSocket address.')
   const url = new URL(text)
   if (url.username || url.password || url.hash || url.search)
     throw Error('Remove credentials, query parameters and fragments.')
@@ -104,7 +105,12 @@ async function openSerial(env, baudRate, signal) {
   }
 }
 
-async function openMQTT(url, topic, signal, closed) {
+async function openMQTT(url, topic, signal, closed, credentials) {
+  const { username, password } = credentials ?? {}
+  if (password && !username) throw Error('Enter an MQTT username with the password.')
+  if ([username, password].some((value) => value != null &&
+      (typeof value !== 'string' || value.length > 1024 || value.includes('\0'))))
+    throw Error('Check the MQTT username and password.')
   if (!topic || topic.length > 256 || /[+#\0]/.test(topic)) throw Error('Enter a single MQTT topic without wildcards.')
   const { default: Paho } = await import('paho-mqtt')
   signal.throwIfAborted()
@@ -117,27 +123,44 @@ async function openMQTT(url, topic, signal, closed) {
       /* May already be disconnected. */
     }
   }
+  const authenticated = !!username
+  // Paho retains its connection options. Explicitly drop credentials as
+  // soon as CONNECT completes or is canceled. Never reconnect in background.
+  const options = {
+    timeout: 5,
+    cleanSession: true,
+    reconnect: false,
+    mqttVersion: 4,
+    useSSL: url.startsWith('wss:'),
+    ...(authenticated && { userName: username, password: password ?? '' }),
+  }
+  function erase() {
+    delete options.userName
+    delete options.password
+  }
+  let abortConnect
   await new Promise((resolve, reject) => {
     function abort() {
+      erase()
       close()
       reject(signal.reason)
     }
+    abortConnect = abort
     signal.addEventListener('abort', abort, { once: true })
-    client.connect({
-      timeout: 5,
-      cleanSession: true,
-      reconnect: false,
-      useSSL: url.startsWith('wss:'),
-      onSuccess: () => {
-        signal.removeEventListener('abort', abort)
-        resolve()
-      },
-      onFailure: () => reject(Error('MQTT connection failed. Check the broker and WebSocket path.')),
-    })
+    options.onSuccess = () => {
+      if (signal.aborted) return abort()
+      resolve()
+    }
+    options.onFailure = () => reject(Error('MQTT connection failed. Check the broker, WebSocket path and sign-in.'))
+    try { client.connect(options) } catch { options.onFailure() }
+  }).finally(() => {
+    erase()
+    signal.removeEventListener('abort', abortConnect)
   })
   client.onConnectionLost = () => closed('MQTT connection closed.')
   return {
     close,
+    snapshot: () => ({ authenticated }),
     send({ value, cps, gate }, config) {
       if (config.host != null && socketURL(config.host) !== url) throw Error('MQTT broker differs from Connections.')
       if (config.topic != null && config.topic !== topic) throw Error('MQTT topic differs from Connections.')
@@ -149,10 +172,10 @@ async function openMQTT(url, topic, signal, closed) {
   }
 }
 
-export async function openBridge(env, kind, address, option, signal, closed, notice) {
+export async function openBridge(env, kind, address, option, signal, closed, notice, credentials) {
   if (kind === 'serial') return openSerial(env, option, signal)
   const url = socketURL(address, kind === 'osc')
-  if (kind === 'mqtt') return openMQTT(url, option, signal, closed)
+  if (kind === 'mqtt') return openMQTT(url, option, signal, closed, credentials)
   if (kind === 'osc' && !(Number.isInteger(option) && option >= 1024 && option <= 65535))
     throw Error('Enter a local OSC port from 1024 to 65535.')
   const socket = new env.WebSocket(url)

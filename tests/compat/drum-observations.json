@@ -1,0 +1,1970 @@
+{
+  "Afro1a": {
+    "hits": 14,
+    "sha256": "2c98387c4d610f7946f5cfab75b7c05799c4bd2dfeb53661745ee4c2c8e79f7d"
+  },
+  "Afro1b": {
+    "hits": 15,
+    "sha256": "4513c0df939bb660435ada3e693ff09ed856bdff82a139d2f8b1d7091ce8ede7"
+  },
+  "Afro1c": {
+    "hits": 18,
+    "sha256": "c5838d4467d977ab5a16c6d3fadeeda27441875c9721920a4a6bb0d4a1de9431"
+  },
+  "Afro2a": {
+    "hits": 16,
+    "sha256": "87d2dcdc771e4da5dad0ba8dbb02586739f90c28628de21f7eed351a05bba44f"
+  },
+  "Afro2b": {
+    "hits": 15,
+    "sha256": "b9beb64a0d97fa1251e553a23a64acb2ec3dc303ca9966f37d8d1d143dcb668b"
+  },
+  "Afro2c": {
+    "hits": 11,
+    "sha256": "6d5e8500f471b37a000e7ecfb5505636c86793674ee51e894dee9291a9eb597c"
+  },
+  "Afro3a": {
+    "hits": 16,
+    "sha256": "fcf9d3b1b9607e1abe66b092c8c419714fca35077c5459a526b2ab1366d669db"
+  },
+  "Afro3b": {
+    "hits": 16,
+    "sha256": "429fc49c8e7a3be7c72512f1a30dd1562c0f589dec1c619818d01b8ae310e547"
+  },
+  "Afro3c": {
+    "hits": 25,
+    "sha256": "2ce6bed90a509fa4b163a8fdef72b7f9ff8121f0ded38c493363407075c84fc4"
+  },
+  "Afro4a": {
+    "hits": 15,
+    "sha256": "4513c0df939bb660435ada3e693ff09ed856bdff82a139d2f8b1d7091ce8ede7"
+  },
+  "Afro4b": {
+    "hits": 14,
+    "sha256": "548f70cfa09b4e50cf248c23e9578cd8d27009abed32b6b8f4eff50adccb74eb"
+  },
+  "Afro4c": {
+    "hits": 9,
+    "sha256": "3817299255caaae2823ea07bd702ac1fdf106873e2f041e9fadcc47a76ea01d9"
+  },
+  "Afro5a": {
+    "hits": 14,
+    "sha256": "8b0c36998381cf9337517aa30955177d70ee77d77a6ca18fcf74daf3a8c01fdc"
+  },
+  "Afro5b": {
+    "hits": 15,
+    "sha256": "0cdc6764e862dde4a2fbf88ed09a61baa8e1633476f41e34d977de87c51f6722"
+  },
+  "Afro5c": {
+    "hits": 5,
+    "sha256": "684968d63782bb798c4fac077bfc87ed4fc16adba2b753dc549f4116dd2a0cf8"
+  },
+  "Afro6a": {
+    "hits": 16,
+    "sha256": "2a5509c1a9da444d5c740d82fb621e95df31843310d424913f3eb6a2c4e7f382"
+  },
+  "Afro6b": {
+    "hits": 17,
+    "sha256": "c3c65786f160a920d185a8feee929d6d2e6ca03a96c8fa0879d14e39792d877e"
+  },
+  "Afro6c": {
+    "hits": 22,
+    "sha256": "b201955b0a4968683f032d6f5791b796a59e638a0db08d99eac691c5bd880158"
+  },
+  "Ageispolis": {
+    "hits": 23,
+    "sha256": "ccd06633dbd579d3e2b36cbe43272ee1d475bef25885073c4ec873ffd78e853d"
+  },
+  "Amen": {
+    "hits": 18,
+    "sha256": "6abc083665496ccd71d3bb6dfea887ed69e1cc36aefc7b1b8f3e89da9cc52dbb"
+  },
+  "AmenBrother": {
+    "hits": 64,
+    "sha256": "f00ca09901a6682f8aa05e12e54d8e79ec63c921e128dfc71e7c151052e5eb56"
+  },
+  "AshleysRoachClip": {
+    "hits": 31,
+    "sha256": "0303aa89cb5ab852815a3bae1a99807e8ac9b593b7fd6f8c0a56f0981e8528c3"
+  },
+  "Autobahn1a": {
+    "hits": 48,
+    "sha256": "1f260a88f9a0ee0e80acbdee7136b9af17e42829f40cb7eda5d9c99b049813da"
+  },
+  "Autobahn1b": {
+    "hits": 49,
+    "sha256": "712b5d7b7fa1406355cc0d8e57600c828b12b20e5b800e6cfe76ff1aeb7e00c8"
+  },
+  "Ballad1a": {
+    "hits": 13,
+    "sha256": "2f59b7a081ec7ec809e101298d173a94d95e7516cf21c90bd0d816530529446b"
+  },
+  "Ballad1b": {
+    "hits": 13,
+    "sha256": "5e842f6c368f1fc0c6d1ccf6442e4a6e8d58d15ef899859877d27e984ecffb11"
+  },
+  "Ballad1c": {
+    "hits": 14,
+    "sha256": "ce1d76ae3f35a17a97d6c9962e8756c7ea8473d5490509bc2cd8228e0edb76ec"
+  },
+  "Ballad2a": {
+    "hits": 15,
+    "sha256": "55adb665357d5fa22aadeb50f54c55abf81568ed5323e13942e5e34dcff4b868"
+  },
+  "Ballad2b": {
+    "hits": 16,
+    "sha256": "3222ad2b4ddf6d9bfb5e005d168d0688001fba16f72a2b73f8606aad29b255d1"
+  },
+  "Ballad2c": {
+    "hits": 15,
+    "sha256": "36eee37e326d2cca7a34ce7c7ae6d018285cf3ed9d4618b3bd7be8715ae215c6"
+  },
+  "Ballad3a": {
+    "hits": 13,
+    "sha256": "309cc65f34e0ed632198a0ec92ba665be15b11a7cd2305a2c1bcd4f56813f897"
+  },
+  "Ballad3b": {
+    "hits": 14,
+    "sha256": "2f89edec9ad36f6033d767d27bc02068a6ac0645efc50ed68e3133e1be0ae55f"
+  },
+  "Ballad3c": {
+    "hits": 15,
+    "sha256": "e7600aa92f3dcf571705e326323961552fd5b5050d6204a7445bf80814fc3179"
+  },
+  "Ballad4a": {
+    "hits": 18,
+    "sha256": "4096a90deefb4ae75efb87e50175adb68cc9371f66e76c466c31ec9a0ce4d4ec"
+  },
+  "Ballad4b": {
+    "hits": 18,
+    "sha256": "f355aa1b6707aaf5ebc53bfa80d3c8afd0b95ee11cde2ae5f4e4f72a8c58b4b6"
+  },
+  "Ballad4c": {
+    "hits": 14,
+    "sha256": "dc59f12d039a5754030cc7c8d74c4763f18eeb9c5bd2e2ddaac68db006d0fc41"
+  },
+  "Ballad5a": {
+    "hits": 21,
+    "sha256": "5bd04efa481f8dfb5111de773a5d7e6aa8d5d5722cdfb5129ae87f8e37f1991f"
+  },
+  "Ballad5b": {
+    "hits": 23,
+    "sha256": "2df7baa48bd86dd3ee867a6aa650dfe934c9a73e36de205c0734b09490d0e8a2"
+  },
+  "Ballad5c": {
+    "hits": 18,
+    "sha256": "4581c2a30027cb5b8f4a450ea737dc1ae4ee509c6bec49b08b83b91820a5dcba"
+  },
+  "BigBeat": {
+    "hits": 8,
+    "sha256": "da4464d3e401d82e58cadd6eade88a63005061542e3fd671f7403700535d40f2"
+  },
+  "BillyJean": {
+    "hits": 12,
+    "sha256": "b78a197be1f59def13d474ab3ff4a722ac283b59165686d3fdf085cba9a1b93c"
+  },
+  "BlueMonday1a": {
+    "hits": 10,
+    "sha256": "bb88a9b61f5cc1328a373d90904c7e17c7954ab06e0ed23ada0a4ca86cdae6de"
+  },
+  "BlueMonday2a": {
+    "hits": 18,
+    "sha256": "ae8f73c970e848868679aa843dccf85b4535fec643333abd3a8f853ae5290480"
+  },
+  "Blues1a": {
+    "hits": 30,
+    "sha256": "2b082992d2b80ad91a8d0c8bc27b52b5cc052884de140631b371e571b90771cb"
+  },
+  "Blues2a": {
+    "hits": 16,
+    "sha256": "8601d8fd1698743a396b57d9413d075818a53e278cd92495423336d68172b667"
+  },
+  "BookOfMoses": {
+    "hits": 27,
+    "sha256": "27a8a3d34934b4990c36fd4dad1a42bf96ef2c9277f79fd411e5c6679e62a20a"
+  },
+  "BootsNCats": {
+    "hits": 12,
+    "sha256": "9ccb2de784adc83b1b11c61e5e4d519b0e121e9e31e18475704072e13cfef10b"
+  },
+  "Bossa1a": {
+    "hits": 15,
+    "sha256": "c37dda44c7d932646765e11838c162aa4295154666d694fbcc5232fdc9629d33"
+  },
+  "Bossa1b": {
+    "hits": 14,
+    "sha256": "83399710fc59eeac53c5f428469bbae3fce7c7ef0ecf45bdb71bf7ac12f85ce4"
+  },
+  "Bossa1c": {
+    "hits": 9,
+    "sha256": "cd2ad585ce8150e9377a9add2623f4e7e3968afc059156d7bf33a2603e6cce54"
+  },
+  "Bossa2a": {
+    "hits": 18,
+    "sha256": "0edcaaddf45062b4798ec8f0a21f291bdd01c3636c4a8dcd6f8504d8c745e97f"
+  },
+  "Bossa2b": {
+    "hits": 22,
+    "sha256": "6bb8e6cbeb4f0e99a810af7f151e9086efa250fd73a01f9ebe82921309bb9a1e"
+  },
+  "Bossa2c": {
+    "hits": 5,
+    "sha256": "e646c9d8da6f237c9f0f6fd7db8c16a0e1eaac8a7ab414e65e3b863d08637620"
+  },
+  "Bouton": {
+    "hits": 16,
+    "sha256": "c274bb3dcc76e3d5c540b7ef57fe86ba968e351488af1087924f64fc3b61996c"
+  },
+  "Break1": {
+    "hits": 13,
+    "sha256": "1ee226a284384aea5a2d44a1c95770b459895e22732d875fba1480819412dbec"
+  },
+  "Break2": {
+    "hits": 12,
+    "sha256": "36bc157b98ecaedd81c415a7371d1b596442ebc3a7ca05a34ce56c9ae3330c29"
+  },
+  "Breakbeat1": {
+    "hits": 4,
+    "sha256": "b89aa31510e5a8e5e443c3ed6667df5eab181653dddc4d8a8e768fb71a5affd8"
+  },
+  "Breakbeat2": {
+    "hits": 5,
+    "sha256": "85604370bd061a3b73031c12e857c16b42e1cca3b51f7689e33ed2228081255c"
+  },
+  "Breakbeat3": {
+    "hits": 8,
+    "sha256": "59e71b26f85aa206179b7e265fb0fa14ce8dae866d94221f2bf69280f10f62a1"
+  },
+  "BritHouse": {
+    "hits": 26,
+    "sha256": "0e74532c1a64c3d28d1eceace05b6686aae4116cca23aae24e5ae13eca2afba4"
+  },
+  "ChaChaCha1a": {
+    "hits": 14,
+    "sha256": "6dd9064110e3ce1b364c96aef3a7889bc5d332a323e22ade252b0a8ce5b7312f"
+  },
+  "ChaChaCha1b": {
+    "hits": 17,
+    "sha256": "a3611291cccc1546cd15ccd9e4893ef5af6c5cc591b22714b7460bed26555dad"
+  },
+  "ChaChaCha1c": {
+    "hits": 7,
+    "sha256": "18c6a254515cf9eb86b34c3a6b4897cafc7ae052279c473f9cf8a88d83374af5"
+  },
+  "ChugChugChugaLug": {
+    "hits": 24,
+    "sha256": "31cb4360969cfbff50a6baf30afc51b1edf8f200f334d3056909c5a866cb2a19"
+  },
+  "CissyStrutLong": {
+    "hits": 27,
+    "sha256": "d4691be6c74ad804960d223a2768f928b710f0619fbd5d0d5e4243a0ba3df258"
+  },
+  "CissyStrutShort": {
+    "hits": 29,
+    "sha256": "f28617b1b350fa95f2ce90cc6f35005b35b5bc5d883262d80cc281045072879e"
+  },
+  "ColdSweat": {
+    "hits": 14,
+    "sha256": "06b62d99fa84ed01b5c19246935cef48be325a76f1a89763f85cf7755d2d3f45"
+  },
+  "ColdSweatOpening": {
+    "hits": 16,
+    "sha256": "6bd393e344971da60805ac9c946d52e011893c58df1f0177ecc9091053290889"
+  },
+  "ComeDancing": {
+    "hits": 59,
+    "sha256": "acc1eee421cb156d224f70c45d0b0789f7772c9418316f145ed9e4c26daa7d11"
+  },
+  "ContemporaryKick1a": {
+    "hits": 4,
+    "sha256": "d96ebade82f4e3d340ddfe606db448148c4dce8824d409d427f71b0ee79119bb"
+  },
+  "ContemporaryKick1b": {
+    "hits": 5,
+    "sha256": "668a478266714814df3229e09a308ce62820d18cdc9d9ae37adb0d0e79702086"
+  },
+  "ContemporaryKick2a": {
+    "hits": 6,
+    "sha256": "b0b32c9a004139581b9a910da04395209d19b3ccacfe744aece00be320e28fca"
+  },
+  "ContemporaryKick2b": {
+    "hits": 5,
+    "sha256": "201165f3968c395667c4c53c036094f9d5b5bf8a008c3a41f9746f5bd678c523"
+  },
+  "ContemporaryKick3a": {
+    "hits": 4,
+    "sha256": "d96ebade82f4e3d340ddfe606db448148c4dce8824d409d427f71b0ee79119bb"
+  },
+  "ContemporaryKick3b": {
+    "hits": 5,
+    "sha256": "15faa9c075c6292c373e02ffe5b95bedb60dbfc31cc62abe2f50126b0e38ff5b"
+  },
+  "ContemporaryKick4": {
+    "hits": 4,
+    "sha256": "9eef73970be3300e6f9f2e9d976ef88e6b1840fc260d81a1cb6eac59ad7e5ad8"
+  },
+  "ContemporarySnare1a": {
+    "hits": 5,
+    "sha256": "89f230fd59aa57f58d3c8bee3b277f06df99ecf5f0cd04c8e6c9d576c4173560"
+  },
+  "ContemporarySnare1b": {
+    "hits": 5,
+    "sha256": "3fdbb92056d8ae8a838b5e0354d1de242d549ec790c7250dcaee0e82e76b1a99"
+  },
+  "ContemporarySnare2a": {
+    "hits": 5,
+    "sha256": "85604370bd061a3b73031c12e857c16b42e1cca3b51f7689e33ed2228081255c"
+  },
+  "ContemporarySnare2b": {
+    "hits": 6,
+    "sha256": "7c0f45132a3a2647c223f07b23f18c38e97f53bbf2e1e355689c5274a327678b"
+  },
+  "ContemporarySnare3a": {
+    "hits": 7,
+    "sha256": "1b537df69c4918b97c6173a22daa4d0d968d9403b5e93cb745651b398f84a985"
+  },
+  "ContemporarySnare3b": {
+    "hits": 6,
+    "sha256": "01997004eb25f34dd699cd24dd204588793e9886df8b28470f47a74eea1215dc"
+  },
+  "CowdBell": {
+    "hits": 42,
+    "sha256": "c375bc5db6b4d7638040785957a7bf3e4f42209136bcc96c9a2524bd946443b9"
+  },
+  "DasModel1a": {
+    "hits": 13,
+    "sha256": "2df35f8ac20f9ed3cc0bb82882265bce23787d38903688ba748a30d83e3cb827"
+  },
+  "DasModel1b": {
+    "hits": 14,
+    "sha256": "03d84d21120bf62ecaa97d5495e59213e3a5ea7af2346fcca5bb00de4bfa3de9"
+  },
+  "DeepHouse": {
+    "hits": 13,
+    "sha256": "76ed1cdcf44078a8dfb549a262bd7b577a9535fc9d242d056a7bbd97178b0516"
+  },
+  "DeeperHouse": {
+    "hits": 16,
+    "sha256": "aa398c39b74b82b7f97487760d5072c0c790f20b4726fcf48a3d732c793cf597"
+  },
+  "DirtyHouse": {
+    "hits": 19,
+    "sha256": "98dcefddfde3849230e23ab80da0955fa248c28f8fd54a23470d9b3d1dc4fc79"
+  },
+  "Disco1a": {
+    "hits": 26,
+    "sha256": "e5652760bf80b0e32935bb241e002743f071e2129c8398fd9f51f866fecc0000"
+  },
+  "Disco1b": {
+    "hits": 23,
+    "sha256": "174be94658fa3f67c858bf8a59c27e67c2fc2a03b5005a7588292580e2c25813"
+  },
+  "Disco1c": {
+    "hits": 21,
+    "sha256": "84fadc5d66e3963b677cb6fd704cf509522d33fb76da125e5f0862fdd9147c1a"
+  },
+  "Disco2a": {
+    "hits": 14,
+    "sha256": "8a9ebefcd1b34688dd161b7f3d8155409e7fb0d8e0089c2ddf34a2eb75a97389"
+  },
+  "Disco2b": {
+    "hits": 19,
+    "sha256": "9c105dfb44580818274db30db91f82da9eaa0cd814eb996b1202f2dccbe4d4d0"
+  },
+  "Disco2c": {
+    "hits": 15,
+    "sha256": "0c2a7a61b625bd6b21bd6bb3b3a3d8d0537207e7b1848cd2f1258182eec73512"
+  },
+  "Disco3a": {
+    "hits": 14,
+    "sha256": "527689ba5622462630a3fb9659671893f536edb8c06da4e5f269a641e9b7188f"
+  },
+  "Disco3b": {
+    "hits": 18,
+    "sha256": "0584746542c1c828c86bbfebec699443f6bef14f79b8caee41695dc1e25274b6"
+  },
+  "Disco3c": {
+    "hits": 18,
+    "sha256": "6e6df26a5f5b4744183affb7097f75c31d994a1d2ee8f0a53b66ec9c95842a6b"
+  },
+  "Disco4a": {
+    "hits": 20,
+    "sha256": "140b706eb05fce73bcf63e11c96a94a643dcc137e4794c386d63ce2a53e946e6"
+  },
+  "Disco4b": {
+    "hits": 21,
+    "sha256": "59abc2a0f4306b449211c2db11f9b729c698bd73f4e63c05680dd41791b27d4e"
+  },
+  "Disco4c": {
+    "hits": 20,
+    "sha256": "d7ec31afaedf72d775f200c52c51d0eebdc43ef37500152af6d4caf1196eb866"
+  },
+  "Disco5a": {
+    "hits": 20,
+    "sha256": "63b39ec074841974e8e6e783eb791badf6da7e7d80a194ee0b89a4e26053950c"
+  },
+  "Disco5b": {
+    "hits": 20,
+    "sha256": "cb840b34481c8b258cc94c8d2708f80f7fee3b8667897b2000c8ab9e913fdffe"
+  },
+  "Disco5c": {
+    "hits": 20,
+    "sha256": "68dde718637d9b0b8d45dd0974d076869abb4a75312bb6efa49eb7e9287d3300"
+  },
+  "Dnb1a": {
+    "hits": 16,
+    "sha256": "5209d062a6ddda473cb86df0e7d1da4a7e1fc1e1a2531c5c94fb7f3caffc78ae"
+  },
+  "Dnb1b": {
+    "hits": 16,
+    "sha256": "be16b3c9ce23ee71a30ae5d76bbed3fe5d0fc33994db4d2ccb341a24253a88da"
+  },
+  "Dnb2a": {
+    "hits": 13,
+    "sha256": "f2529eab078f4de5876072c36b206d19fb22fd0b94310db66f0130828b6a1f00"
+  },
+  "Dnb3": {
+    "hits": 24,
+    "sha256": "f402296d54cea4d40870b11e8de8127e3ab57bc696d9f61f9b8629aec9ad3abe"
+  },
+  "Dnb4a": {
+    "hits": 15,
+    "sha256": "d8689017655630f8b560c3a28e6cdbc6747ad1f3020b160e9bc8d37673ac69e1"
+  },
+  "Dnb4b": {
+    "hits": 14,
+    "sha256": "c602ae4bb1589377d84ef60ee51ea457f3b312b25fd817a3bbdeab198979c6fd"
+  },
+  "Drumroll1": {
+    "hits": 10,
+    "sha256": "52a88d8f5813e4b9ce9fb20add46a642baa326869b4ba10f6acf24636a77a2c9"
+  },
+  "Drumroll10": {
+    "hits": 16,
+    "sha256": "1ebe3c78e8b6700f4d4782dbd6d23eeb3b6cd2c8bead9d5fa4da0ba591be339d"
+  },
+  "Drumroll11": {
+    "hits": 15,
+    "sha256": "a40c6c42c5798a2edfef806852813ce2cd514a5c5036213f38e7133ebe1d9ff1"
+  },
+  "Drumroll12": {
+    "hits": 16,
+    "sha256": "e9f2a5afab64b65dae02bf884cc31f297be597c28e03025f3fa4d4b5d40c1673"
+  },
+  "Drumroll13": {
+    "hits": 16,
+    "sha256": "4b486d81ff08a7568d192ca962f1ddd8fb034470933edb668bc94d827360c8db"
+  },
+  "Drumroll14": {
+    "hits": 10,
+    "sha256": "f0fbc9a5a16598b188b65ccb2f5321b88fab5fd6105732ab7486c505b0e7bfc1"
+  },
+  "Drumroll15": {
+    "hits": 15,
+    "sha256": "13ee6dfdd356ea931863426648d249a99f3d2c11b0a0fd0d6273e5c8b8ff26c4"
+  },
+  "Drumroll16": {
+    "hits": 16,
+    "sha256": "77343afe23ea466f73182b7168dbc6983cdec003d80f464a87098c7cf2ad90fc"
+  },
+  "Drumroll17": {
+    "hits": 10,
+    "sha256": "e21c9e16c643df67aab825706bce4ba550b235ad598c2154721a600696c2e261"
+  },
+  "Drumroll18": {
+    "hits": 16,
+    "sha256": "e277cac7f47e7d65b17920dd5124bdd0e808b6eb530fe9666bdd400e3d34002b"
+  },
+  "Drumroll19": {
+    "hits": 17,
+    "sha256": "c1a5d49b839dd057650c69c479f7a61a2cbd466e5f7089186e56a2a84e2d137c"
+  },
+  "Drumroll2": {
+    "hits": 11,
+    "sha256": "476f99980726e6879e33db2d6d1d3625162b2a3e77e5666b1c015635551f4c50"
+  },
+  "Drumroll3": {
+    "hits": 12,
+    "sha256": "4968abf6f4637070c5afd2b51d2d0d5ed0618f5e27af56e1eb4f2292671b5512"
+  },
+  "Drumroll4": {
+    "hits": 11,
+    "sha256": "bf0114bbb3bca82a3b24b409353386e7f99592cae1c8f50e6f3adaf8f31f232d"
+  },
+  "Drumroll5": {
+    "hits": 6,
+    "sha256": "1850232b8ce765375e74f377ba88c2ae4933f2b4f4d0f8c57615b34b322dc39b"
+  },
+  "Drumroll6": {
+    "hits": 11,
+    "sha256": "53891396590e1c616be6f761ac0c382281e27df4e94a867e007d6a23eb7379df"
+  },
+  "Drumroll7": {
+    "hits": 10,
+    "sha256": "cd36b5ec46b13aac60e8b3463bb10091199ffeeff2cad95ae27d7a6b85cbf67e"
+  },
+  "Drumroll8": {
+    "hits": 10,
+    "sha256": "53e893768d53b9d0fff609520c22d6609b82524e5ff15440fc2fbe3a3d8d384f"
+  },
+  "Drumroll9": {
+    "hits": 16,
+    "sha256": "f1103bdd2125bd7e218a931ed18d32903b22a2acc39bf72b17408379b7a3b53c"
+  },
+  "Dubstep1a": {
+    "hits": 10,
+    "sha256": "3dc9187f51e3f2636d7fc03e1afbdf591b7495f6fc6bc697066f1b011cc489c5"
+  },
+  "Dubstep1b": {
+    "hits": 12,
+    "sha256": "bff51de994ac795d62a46edcd5b8f57f37fd12f14dae9406afcbe1a473c895fd"
+  },
+  "DubstepRatcheted": {
+    "hits": 20,
+    "sha256": "4e02174c9c56b77346411a121f91a376a6af39e6da9658f26acc6ae4133edb36"
+  },
+  "Electro1a": {
+    "hits": 4,
+    "sha256": "39fd4bb5714f5b9782a8dc1a4720e8cd3e812b4bf5f632b2b1cbc4b520d01a55"
+  },
+  "Electro1b": {
+    "hits": 6,
+    "sha256": "7a674fcb5bc7a00d604de9937949d08b0ec837c76fb84584c23fd679588e2707"
+  },
+  "Electro2a": {
+    "hits": 4,
+    "sha256": "39fd4bb5714f5b9782a8dc1a4720e8cd3e812b4bf5f632b2b1cbc4b520d01a55"
+  },
+  "Electro2b": {
+    "hits": 5,
+    "sha256": "b9a4f4941618cefaf447ba1ee284af55854a4abbc7c3665f6720395d0eb82af6"
+  },
+  "Electro3a": {
+    "hits": 4,
+    "sha256": "39fd4bb5714f5b9782a8dc1a4720e8cd3e812b4bf5f632b2b1cbc4b520d01a55"
+  },
+  "Electro3b": {
+    "hits": 5,
+    "sha256": "57f9eb3d796fb0f5c4da816ec690fc1700352d5fdacc35d21ece005dabc08570"
+  },
+  "End1a": {
+    "hits": 3,
+    "sha256": "1105eebc7cce8b8e313c7ad808b774547c3b1078a5cef560069a06290687df5b"
+  },
+  "End1b": {
+    "hits": 3,
+    "sha256": "54a6d53f5e9b97efdf587b63de4655a40eb9e72a5eb072d0fc44e4dd69f08a04"
+  },
+  "ExpensiveShit": {
+    "hits": 46,
+    "sha256": "d5a3a60687bb385b1a2bae1ae591aba31cac573e8affbd322ca96d2d4871565a"
+  },
+  "ExpressYourself": {
+    "hits": 53,
+    "sha256": "d49eea1260dbef07cc5351e7f256e343ef3de4a3d9bf9f4d00136c5928e01d82"
+  },
+  "Footwork1": {
+    "hits": 25,
+    "sha256": "6d95276463106cbb6d73833292bacc192f4e1af8d5b7a0847ce32d4a40ac0634"
+  },
+  "Footwork2": {
+    "hits": 28,
+    "sha256": "aaeee31a6ee341b2b1c929f6161d2697c970373dcbea20befeea90f7e915b69d"
+  },
+  "FourOnTheFloor": {
+    "hits": 8,
+    "sha256": "ca19be6920a0edba033e75fcb1819c3749b8a450fd1673d58caf8b87b98b2e8c"
+  },
+  "FrenchHouse": {
+    "hits": 43,
+    "sha256": "47b41181af29a288e5ca700d3bae008fc094c3e204a5d09c796ab689f53a69ea"
+  },
+  "Funk10a": {
+    "hits": 19,
+    "sha256": "724f37edc5bc787dcb94fb244263b8a78b71bdb17c21cf0172615ba6c67b0b79"
+  },
+  "Funk10b": {
+    "hits": 19,
+    "sha256": "bfac8dde61c1b65bdb619a3c6aefd62c07a16a78de12b5a907b6b1b422980dd4"
+  },
+  "Funk10c": {
+    "hits": 17,
+    "sha256": "d24a051a658614f7fca4427db95a2d41fb95a21221734acd5b2e611179c560ff"
+  },
+  "Funk11a": {
+    "hits": 17,
+    "sha256": "e557157c6d29dd1d41dec8dd81b255ec0f3a92cd65184359ea84cfdf5742a43f"
+  },
+  "Funk11b": {
+    "hits": 17,
+    "sha256": "87a62e186cb4e7811ed631ef2ac52247d4860be590a842a54c820c16f3a53b85"
+  },
+  "Funk11c": {
+    "hits": 18,
+    "sha256": "b42bf09ab11f8ff2c247d6e35cf73247c29e038bee5670e814d42b5c18ca362b"
+  },
+  "Funk12a": {
+    "hits": 22,
+    "sha256": "26acf43362ee4ea8db62b263bd37fc0a620fb838911e01ca76085dca436cfc86"
+  },
+  "Funk12b": {
+    "hits": 20,
+    "sha256": "e368119bac983d0bfd2bbac0eb00e2da55e3e820847a23ac03f8928d5742816d"
+  },
+  "Funk12c": {
+    "hits": 16,
+    "sha256": "7b17b073986b3f2bbd76e81b0e5e47f27ce9885ed8e16df5cf4a1d6731424958"
+  },
+  "Funk13a": {
+    "hits": 18,
+    "sha256": "1d724f6effb7b8971ea903b67a3397fc0d4699378bd1af1ebd0058a976dfbe94"
+  },
+  "Funk13b": {
+    "hits": 19,
+    "sha256": "cf5dff6a8fdc3086419459b472e9f68da77a6a66e109a0adff0578b2bb128468"
+  },
+  "Funk13c": {
+    "hits": 10,
+    "sha256": "a68e5a32bc3b2df242aad826a0a584c50ac2e07dfcbbd18f515d65c0d057c1da"
+  },
+  "Funk14a": {
+    "hits": 16,
+    "sha256": "91658638b9cd1db0c9dfbbac039ebcc1a55d44b74e014ae2a11567b306425de2"
+  },
+  "Funk14b": {
+    "hits": 14,
+    "sha256": "d57040cbff09edbd71fa2b0c130cb2dcdad57abce6b95a210b1f8cdab4d7da18"
+  },
+  "Funk14c": {
+    "hits": 11,
+    "sha256": "ff4fe75e92aa00c80f6500a80c6b5f803ff7c9e5257f2904dd6ce497b2c77cfa"
+  },
+  "Funk15a": {
+    "hits": 10,
+    "sha256": "f2ea2678314e107fb92baeed97ba336b8eca64ebcc6c3ba764792ce369ef6d0d"
+  },
+  "Funk1a": {
+    "hits": 14,
+    "sha256": "96f8c3a7b94f2fb8bfe9b1d8935f488d2379c8ef17cc59356ad2857d3ae944d9"
+  },
+  "Funk1b": {
+    "hits": 15,
+    "sha256": "842bfc33f966a348db5c50a1359fcf0c1931f58a475ed9346799650b062dc52b"
+  },
+  "Funk1c": {
+    "hits": 25,
+    "sha256": "3d344bb9e4649a27c7ad782d9546a57fd9ad22a181f24873eff283bf669b789a"
+  },
+  "Funk2a": {
+    "hits": 16,
+    "sha256": "6cba62357f9eae7d870122d3e56ee692ebae6eca5ad0472824a8b208aba399ef"
+  },
+  "Funk2b": {
+    "hits": 17,
+    "sha256": "f2799c17df4754eae54efc8fd73364f4a11738cfcc0a026497b449b64886745d"
+  },
+  "Funk2c": {
+    "hits": 15,
+    "sha256": "296ad18a9cafbc44c5ddf198bd44cf15264f3e39aae0892fbaa3ebbc879b4742"
+  },
+  "Funk3a": {
+    "hits": 23,
+    "sha256": "056d6b1d1e48b18b285b1e9b8dc06b4385bf40eb6d01fa82294f4933fc4e1f90"
+  },
+  "Funk3b": {
+    "hits": 24,
+    "sha256": "3908056f881f0f29f4921bc33a3fb421cc532fd9185b2a5365b96ebb83ee6943"
+  },
+  "Funk3c": {
+    "hits": 19,
+    "sha256": "4fe76f545dbbf88156ff06e503989c4ebd4a8a5a695b655fbaebe252ea4c9ad4"
+  },
+  "Funk4a": {
+    "hits": 16,
+    "sha256": "5a49419b277f768af27ccd85a7bae82d5a458f9a5d0fa3cfa7211f918ac1038e"
+  },
+  "Funk4b": {
+    "hits": 14,
+    "sha256": "4fd7038cc49c171ed092c83e6bb1147bdd0af76a02a28105a0882e734d7602e5"
+  },
+  "Funk4c": {
+    "hits": 15,
+    "sha256": "593124865e038af8826e7e4e9063f6da6e3899b7eef3fde7653edd173b8ae156"
+  },
+  "Funk5a": {
+    "hits": 17,
+    "sha256": "ec0d0e6c1894021c6c5aa37eed8e1d2a825f223e7ba367aa43bb735ebf13adce"
+  },
+  "Funk5b": {
+    "hits": 18,
+    "sha256": "8c368854cce9d5cfe40f640f5011280a012391afd43c3b207c3b945eb3a85b29"
+  },
+  "Funk5c": {
+    "hits": 15,
+    "sha256": "75a8c7b401bb0fa4fb95bb45dc0ef927d478f85e9ad543465adbcbded3648489"
+  },
+  "Funk6a": {
+    "hits": 26,
+    "sha256": "c49da411c2611523843668ae29ce847cc69f42c8abb4b349eb426565c28d0f2a"
+  },
+  "Funk6b": {
+    "hits": 26,
+    "sha256": "4ef6fde4e02959fd983d03074c0b3e1be5d64a4d5599d48f611ecb725aeb669a"
+  },
+  "Funk6c": {
+    "hits": 8,
+    "sha256": "ec9ee3042fb41992a05e1158b9b08657aa0be8ae207f92d2e3268621bf6fa0d7"
+  },
+  "Funk7a": {
+    "hits": 20,
+    "sha256": "d1118bbec312ef3201c6018431cc94672e8c5fbdcf1da9123a383e0cd1ded154"
+  },
+  "Funk7b": {
+    "hits": 21,
+    "sha256": "d36f9bbb45c3e6a0e12eb7177a28a6a3595fd4977a4fb014ec95bf289aec6b4c"
+  },
+  "Funk7c": {
+    "hits": 15,
+    "sha256": "dd31a9ff1b2912afa753439950269a0aac8c03a443fc7d353d12861a778f7ee8"
+  },
+  "Funk8a": {
+    "hits": 11,
+    "sha256": "31da06686687b326da7b2d3c7476e666fa9765a44e56ca9dab83b49d554d61ac"
+  },
+  "Funk8b": {
+    "hits": 12,
+    "sha256": "5afcf395cdda5bd627c1a4c0e2786b9690d1da9f3e0855dd2b77016529b35f6e"
+  },
+  "Funk8c": {
+    "hits": 16,
+    "sha256": "cb41425bcbe24ad6b479c4a26ae2c4ddb116b11033c1876ef9f2079b29942a6c"
+  },
+  "Funk9a": {
+    "hits": 17,
+    "sha256": "827b8a20fecf4cab06381f06719846dd26b416fcd04559d036d2a639b71cb1c2"
+  },
+  "Funk9b": {
+    "hits": 19,
+    "sha256": "7f11c858f02b1dc125c8b39ec73b3de0ff8cdaba9b5a5cacdbd4dedc19f3b3ab"
+  },
+  "Funk9c": {
+    "hits": 13,
+    "sha256": "b112e87c5d9d3ffe781530eb30324a0938443f0b1685fe65ad1c96730244a9eb"
+  },
+  "FunkyDrummer": {
+    "hits": 27,
+    "sha256": "761780e17acedbd63db4eacefce2bc9d601ad9fe4638597f7a0abcf830d5a006"
+  },
+  "FunkyDrummerAlt": {
+    "hits": 27,
+    "sha256": "83dd1199529dd36a3143cec1dde979ca388c583d4604dd8e9abb747cb2097363"
+  },
+  "FunkyPresident": {
+    "hits": 16,
+    "sha256": "c8ab9a16049b99da8eaa0f4d3fb8203d2244ff3981ac9dbfb3e27f6f7513615b"
+  },
+  "GenericBossaNova": {
+    "hits": 29,
+    "sha256": "c1cdb9ad1b0949715cb7a43ce7089b10d00fe1efc385ee1225f1018773d03694"
+  },
+  "GenericGahu": {
+    "hits": 17,
+    "sha256": "e331d5e647fdf0fcb8b2540a4a7544117c9b9861e69fb25f717a0706df0aa057"
+  },
+  "GenericRock": {
+    "hits": 16,
+    "sha256": "35b1c11d570f2879e5af71b585c1cf1b717c50c9a11c02ab8407500bea22341e"
+  },
+  "GenericRumba": {
+    "hits": 29,
+    "sha256": "9ba68a11589c6e72f98c9d76493d0d1a0c9002eab3b2b8e07f5c7b1408477ea3"
+  },
+  "GenericShiko": {
+    "hits": 19,
+    "sha256": "08b313f456f2a4f42d53e96cbb856ba96fc6cec9bef391bda2ed4fa87d8a930e"
+  },
+  "GenericSon": {
+    "hits": 29,
+    "sha256": "c1cdb9ad1b0949715cb7a43ce7089b10d00fe1efc385ee1225f1018773d03694"
+  },
+  "GenericSoukous": {
+    "hits": 16,
+    "sha256": "790eb16cd42968daa9ffc82d7a5416fd7a7050e467c1baab2cdaafe3fc25b753"
+  },
+  "GetUp": {
+    "hits": 18,
+    "sha256": "7d05d403c4879e7385b87272b4b2cf873a13e27fc936892721aac25e02e0d3d6"
+  },
+  "GhostSnare1a": {
+    "hits": 5,
+    "sha256": "3e0efebfe4f71797e4c52fa27e580561c1671740da4866609bc1a3b6a53f4391"
+  },
+  "GhostSnare1b": {
+    "hits": 4,
+    "sha256": "872995e7a906693865c7e3c6fdf62e67aa08edf243bde8062befc07d69941ca8"
+  },
+  "GhostSnare2a": {
+    "hits": 5,
+    "sha256": "f4a75881930bc5b8aa859ea499bd133c7f85605bb072dc006bfec2d4073f390e"
+  },
+  "GhostSnare2b": {
+    "hits": 5,
+    "sha256": "f77d829e117388ab506770ecfdb9fb6a46479dcc8a5e93525df6a80e3a669577"
+  },
+  "GoodToGo": {
+    "hits": 6,
+    "sha256": "0f0b2359ba8544dc9660680b59e71ed959a910fe2857333f771b94ae5a769742"
+  },
+  "GrooveMe": {
+    "hits": 27,
+    "sha256": "b4f012510524b6b98860724555cc507a2fde88e81eb1929485f446f4a77f4f07"
+  },
+  "HaitianDivorce": {
+    "hits": 26,
+    "sha256": "ce8e1d9f86ad758fe86cd3818d57de81e0e4324c4b627af29a8eaee1067ae564"
+  },
+  "HalfDrop": {
+    "hits": 10,
+    "sha256": "4c7b36f5bb10ea5edb2a0c5e7cbd2d57f207096c79edc7d4f575bb1a808b6364"
+  },
+  "Haus": {
+    "hits": 26,
+    "sha256": "8de51e3d02da1069a0b1bbbed35255e807be0c4422e591097cc837f76cd940a9"
+  },
+  "HipHop": {
+    "hits": 15,
+    "sha256": "d2d7913848c9ecdfdf5962c4cfd21ebee57d86c4534766f56267eafbffcec33e"
+  },
+  "Hiphop": {
+    "hits": 15,
+    "sha256": "7748ccbee84bc2bf754da046d65b2a391fee30b41aec7b26031bba873e76442d"
+  },
+  "Hiphop1a": {
+    "hits": 7,
+    "sha256": "b834af78e5a3af41b30790ef844f2106db494df17e4f2fe43951ced0a950a8a6"
+  },
+  "Hiphop1b": {
+    "hits": 5,
+    "sha256": "7533513dd4ebd22e1230a05aa9a42204df21aca834dee70a98310794f562ab45"
+  },
+  "Hiphop1c": {
+    "hits": 5,
+    "sha256": "bb41f01ab3e61dbb4f9124cf023dfe8173cc720bb6702df7b196a101f275426f"
+  },
+  "Hiphop2a": {
+    "hits": 8,
+    "sha256": "df96e3fc67af01fa981c7cec4297d41559f377c031cc850fd7cd9fa72d620f00"
+  },
+  "Hiphop2b": {
+    "hits": 7,
+    "sha256": "3284f909cab1812e822895636010818365821a6ba9a87785585c5d48ce4fd22e"
+  },
+  "Hiphop3a": {
+    "hits": 6,
+    "sha256": "eb8ee3bbebe3004188f1a969daa87ff84c1310fcfd98c907a4594381b5bf36d0"
+  },
+  "Hiphop3b": {
+    "hits": 7,
+    "sha256": "e4cedf783c5b7b19a37517f3681a1a8f6b9f111de705fbfb2a06710677d897a7"
+  },
+  "Hiphop4a": {
+    "hits": 8,
+    "sha256": "3bd70d41748c286291ec83f7019e02b2017bcc735a7211d6ed3fddb4eeb62167"
+  },
+  "Hiphop4b": {
+    "hits": 8,
+    "sha256": "baaf1500e364dd6f9f597ec275724ff44c2336426a860de882dadb84111a9047"
+  },
+  "Hiphop5": {
+    "hits": 8,
+    "sha256": "f53499177f24e88ee980eca59b4615f525cb0463fe965cd7c336d314b86ff655"
+  },
+  "Hiphop6": {
+    "hits": 15,
+    "sha256": "eca1b8a41abf655a5c7458ceb26b0a565671e8b6482d8b019f8b00db6545b7ea"
+  },
+  "Hiphop7": {
+    "hits": 15,
+    "sha256": "b4b6ae490cb48310a77e5559808781442c24c39e7a5b130501666ab8391c729e"
+  },
+  "Hiphop8": {
+    "hits": 19,
+    "sha256": "b8b230a694b0ec2027a156ea6fb82e330dc5eed7e398a0e2d7bb3f13d28403a0"
+  },
+  "HiphopAlt": {
+    "hits": 30,
+    "sha256": "2a76a449b4b99a72177a152931db1c276326b69c267f1d3aed26a66e02f2b138"
+  },
+  "HookAndSling": {
+    "hits": 35,
+    "sha256": "58e4c4a0c6757e66fc28250b278a8da1c59ab90d6847ed016a0052205a25df9a"
+  },
+  "HotSweat": {
+    "hits": 41,
+    "sha256": "f113e8904830f3cb2f1f3c368f8910fabb5de401eb510caf4c59a361a992e06d"
+  },
+  "House1a": {
+    "hits": 27,
+    "sha256": "4e24214db20f34cc9046753f79ba4be9c8e5248c0d7cada5e990cc718d6d49c1"
+  },
+  "House1b": {
+    "hits": 26,
+    "sha256": "d4598c7d2cc822f5cb69dc9d817e1cc1d220ad38dd542b48f809365af2c6fa60"
+  },
+  "HybridKick1a": {
+    "hits": 4,
+    "sha256": "4720524896d1298891a161d73c083ca073c0fac6b5b5ac7516bf362d605cb7bc"
+  },
+  "HybridKick1b": {
+    "hits": 5,
+    "sha256": "6d1c9b39859662193184f6f38a45488b299d18f7941c24c0894700cb5dac7c53"
+  },
+  "HybridKick1c": {
+    "hits": 6,
+    "sha256": "9b59ae1d99a2c31496874ff48d0a89f3e1f6362eebaf1c61dc6cfabf125929b6"
+  },
+  "HybridKick1d": {
+    "hits": 5,
+    "sha256": "b8eaca9f657956b1294a6aec6fbb6edb0269ff68bab9a175760a33c7e0fdc8d0"
+  },
+  "HybridKick1e": {
+    "hits": 4,
+    "sha256": "f4af8438bf55bad0ac93d96f941d1ba94273311c53d4133a69d24f360c172e84"
+  },
+  "HybridKick1f": {
+    "hits": 6,
+    "sha256": "eb8ee3bbebe3004188f1a969daa87ff84c1310fcfd98c907a4594381b5bf36d0"
+  },
+  "HybridKick1g": {
+    "hits": 7,
+    "sha256": "2d8c15c712ddccf2cdd976e15fc08b1bb7e10c9d048b460aa07fa085cbf258c2"
+  },
+  "HybridKick2a": {
+    "hits": 6,
+    "sha256": "eb8ee3bbebe3004188f1a969daa87ff84c1310fcfd98c907a4594381b5bf36d0"
+  },
+  "HybridKick2b": {
+    "hits": 6,
+    "sha256": "af278c9e9b4f548ab353ef92f5143a2bdc8fcda38ddd504644a80743f381e50e"
+  },
+  "HybridKick3a": {
+    "hits": 5,
+    "sha256": "95eb6bc90d56dc750bbc71806c4086be55e3d2e97d2415cb2285d8c9f728443b"
+  },
+  "HybridKick3b": {
+    "hits": 6,
+    "sha256": "af278c9e9b4f548ab353ef92f5143a2bdc8fcda38ddd504644a80743f381e50e"
+  },
+  "IGotTheFeelin": {
+    "hits": 36,
+    "sha256": "680597d97c3b1797c86c4184e7374348cd60d7f4ec2cb010fa4119221137bf72"
+  },
+  "IGotYou": {
+    "hits": 26,
+    "sha256": "9d4e3351c870e8e1e8e5a0b6fbabe2a359c30955a3824c5f33d81f1a71e81026"
+  },
+  "ImpeachThePresident": {
+    "hits": 15,
+    "sha256": "056fc205c7673a7445c369546a8dbadc162edf2c4c64595682300e03d3646559"
+  },
+  "Irregular1a": {
+    "hits": 9,
+    "sha256": "da4b520c063fb51067dad2c7f985db7784e07306906fa404331c9154c05af896"
+  },
+  "Irregular1b": {
+    "hits": 7,
+    "sha256": "cb4562cf8e97e26f997b064579f9368293a1bb18afbb30eecc80123faafb81cd"
+  },
+  "Irregular2a": {
+    "hits": 5,
+    "sha256": "928a5e698d514537e1a8d2cffcb18265b9c230e21ddbc2440acae94c78ef93b1"
+  },
+  "Irregular2b": {
+    "hits": 7,
+    "sha256": "d03fbac5b621d1eb80127d2d2183ee5dd49b7ff43187e77db50c448602e556c6"
+  },
+  "Irregular3": {
+    "hits": 8,
+    "sha256": "f3a562e0c28379f0fbeef27b255af6b174f8f734c28efc7dbb74b8b9479948f0"
+  },
+  "ItaloDisco1a": {
+    "hits": 47,
+    "sha256": "946fde6bf8bc8026fe304f1ce6c3080104080e6bbf6216d8778e5f57d4b02cab"
+  },
+  "ItaloDisco1b": {
+    "hits": 50,
+    "sha256": "5f7d9acf38f200d416a17ccf6091dd12f8d0a791c02c2f744dc7b3786868cfc8"
+  },
+  "ItsANewDay": {
+    "hits": 23,
+    "sha256": "80442a17c53c6e6e6f04d53a8547f87ed4630b7a422501d240cf123109a47322"
+  },
+  "Juke": {
+    "hits": 31,
+    "sha256": "99025b4fa00da437dd34f4817ed7955edad1fdb25ec805083d7849bc05001225"
+  },
+  "Jungle": {
+    "hits": 29,
+    "sha256": "f454cd055e7a637a2a6fabb99fb34bdefc0398d0167db100ceb0beb0a6ff8a2b"
+  },
+  "Jungle1a": {
+    "hits": 17,
+    "sha256": "0441d89af76b1e689d924ede837559c317cfecb00e5646439567c0af90356931"
+  },
+  "Jungle1b": {
+    "hits": 17,
+    "sha256": "5bbab93fa0392ab628bb4779cfd573d1a6569cb73d691005bcd35efa7dddd846"
+  },
+  "JungleAlt": {
+    "hits": 26,
+    "sha256": "3c04ea9b5488af3ce6f4b2f629a1bf201d0d67d89f540dffa7bfd5c2cabdb835"
+  },
+  "Kick": {
+    "hits": 4,
+    "sha256": "6299a740f38f82593526cad4134e90c4ab604ca6216ecfce070bde4bbf884b15"
+  },
+  "KissingMyLove": {
+    "hits": 44,
+    "sha256": "20b75ae869b31b9c9039a20bd2f82c7e6551c403fe600d78f518e8b75aa72445"
+  },
+  "KnocksOffMyFeet": {
+    "hits": 17,
+    "sha256": "906d5236fb7f9d55d7b60ec2742c2d59dd9d75c36cbe8a5ba34b8c75c7e2956b"
+  },
+  "Lady": {
+    "hits": 20,
+    "sha256": "20605d43f6283d3415ff19589bfc4bcc5e60bdcb8acd6875b52e27c92fb0333a"
+  },
+  "LadyMarmalade": {
+    "hits": 26,
+    "sha256": "fae7fb847a277cf7db51f19a36b89faa240ce48a5504c3ea8a4860b740fc57fa"
+  },
+  "LetAWomanBeAWomanLetAManBeAMan": {
+    "hits": 36,
+    "sha256": "b687bc9009d0cd25952c4c9178e647928cd7201fe88e84f150a5a30394e85020"
+  },
+  "LookingForThePerfectBeat1a": {
+    "hits": 37,
+    "sha256": "6c5053efa2544acfc2670ba48542a539859ef2eee6e84b3c5da17bb160607191"
+  },
+  "LookingForThePerfectBeat1b": {
+    "hits": 38,
+    "sha256": "d5f11f779ad46d6418ad27494fc8f348c47a4c76baaa4084219a4a1859ffb193"
+  },
+  "Lookkapypy": {
+    "hits": 43,
+    "sha256": "9dce4c8c2f730f24b07c45506d696ebcd75b889a915f958a4726ac94f817d18e"
+  },
+  "MiamiBass1": {
+    "hits": 16,
+    "sha256": "15130cbcbc8ce71d1bd083015dd6dc459803e6ddfc43ba4a57d336dc7d3b0271"
+  },
+  "MiamiBass2": {
+    "hits": 18,
+    "sha256": "ca8e4d3aa298b4a28430e7164d5149e6d552e041673b273233a7bee969aa58de"
+  },
+  "MoreBounceToTheOunce": {
+    "hits": 15,
+    "sha256": "64f5a1a4e02cd63fcd54d251ab877e18d5bf1a8458d197404e73175eeb79d0fb"
+  },
+  "MotherPopcorn": {
+    "hits": 29,
+    "sha256": "80590a4c4e0b658a1af4c197286c91494f2418be3554533b29c6d26659190857"
+  },
+  "MusicNonStop1a": {
+    "hits": 15,
+    "sha256": "970f3ff41c6dfe677426787552a0eb1a608dba83c7299177f37af318f1b507ad"
+  },
+  "MusicNonStop2a": {
+    "hits": 31,
+    "sha256": "c3b40cc0ba91f6b18a1b8edd91ac9f0b9a9600859f586bc841857a34c73b4b58"
+  },
+  "MusicNonStop2b": {
+    "hits": 32,
+    "sha256": "b7abbc828a5fe1ccb8575a23961f27ab79f77da5b29031a7ac07589b42ebe770"
+  },
+  "NewWave": {
+    "hits": 25,
+    "sha256": "754517f670e809b40da3c8605f6dd2da81dbe53252610151183641b9a7058f75"
+  },
+  "Nico": {
+    "hits": 16,
+    "sha256": "fefa61226b462d123667cbe995359499c81de3883c2915db71e3062a2215c584"
+  },
+  "Numbers1a": {
+    "hits": 17,
+    "sha256": "e6d763a84f07223a75f46417cb0a7cadc82969e10bdf2881dd9c0fd24970ca97"
+  },
+  "Numbers1b": {
+    "hits": 19,
+    "sha256": "0b94dfbd8d28d4172a91936b619fca0dddbeb5e1f1ff384e746e2fa6aa8cdf22"
+  },
+  "OneDrop": {
+    "hits": 10,
+    "sha256": "e13f2b88f9771bc2de7d16eb5d887f351bb3b3a940f1450861206ac839b688dc"
+  },
+  "OneSevenFiveThirteen": {
+    "hits": 4,
+    "sha256": "504e52d821cffcaeaec84673fe9df24a5b72edf361a24b00aae837393220cb6c"
+  },
+  "OohChild": {
+    "hits": 53,
+    "sha256": "3463e5081b5d05e27eeb77a66e0d27a92949501dc73b603e910e8ba029cdac62"
+  },
+  "PalmGrease": {
+    "hits": 26,
+    "sha256": "b9e910b525945652548cd45812a2bf3c1748a595c6178f3d1e55899e94cb9bbd"
+  },
+  "PapaWasToo": {
+    "hits": 14,
+    "sha256": "e3ddfd9a21731509d58612c97b924156db141b32d3c77e5fd46a46c4a72efb7c"
+  },
+  "Pattern00": {
+    "hits": 22,
+    "sha256": "0a73c19be2a499f299f2381a06dfc740fb87866f956efff0c4974151c5c07847"
+  },
+  "Pattern01": {
+    "hits": 23,
+    "sha256": "020dc2b04e6b0eb5b3db151e4da408a59e15004a0563709f397458b415f2e363"
+  },
+  "Pattern02": {
+    "hits": 23,
+    "sha256": "33d73689d1ad3d2a5633c365918b6434562f2ff1a58b760b65b8ea2388b50dd2"
+  },
+  "Pattern03": {
+    "hits": 24,
+    "sha256": "679c82be71bf17c4b12be4cf5dd9b8669ce248a06c0b8816ea38799d9cc516be"
+  },
+  "Pattern04": {
+    "hits": 23,
+    "sha256": "b97087e6e6a7ab3743705f59f46e72ea74eb881c486e22469ee7cbc4100ed61e"
+  },
+  "Pattern05": {
+    "hits": 24,
+    "sha256": "37c456d3aac52696df6f827cd5a9d6e9a03c7c002d7a3fa39a36c1ee96d1c599"
+  },
+  "Pattern06": {
+    "hits": 24,
+    "sha256": "17bd2cf6fd30c53cde4139e8cf8500890d7f128e46893ddf1b44cccbf36625fc"
+  },
+  "Pattern07": {
+    "hits": 25,
+    "sha256": "4ca282d9ffda7a8bc370d44b6004ca006dbe16854857849d45bef44252e5da53"
+  },
+  "Pattern08": {
+    "hits": 23,
+    "sha256": "d95362939b80f4d680cbd2460ca718b01408546e288a44880a1911dbc500f452"
+  },
+  "Pattern09": {
+    "hits": 24,
+    "sha256": "a2ae1e066f72d55aca39bfe0adb747dc1df04c5e8a7b450b73e50fb8bb79f8b0"
+  },
+  "Pattern10": {
+    "hits": 24,
+    "sha256": "97414be5b623ac277680b22936094935a2087f8813eadd1462791fb41dd7eead"
+  },
+  "Pattern11": {
+    "hits": 25,
+    "sha256": "08aa9b23198d27a6d8d20524e3dbad32a6d767027cd4d47c791a2a4c50f87761"
+  },
+  "Pattern12": {
+    "hits": 24,
+    "sha256": "eb0fb7ea127bc5da0f705f148b072e2e2eab1bd5dea7a3187a7be67c8af2c563"
+  },
+  "Pattern13": {
+    "hits": 25,
+    "sha256": "74774b6e8fe10237b0ebf32a788df18a75b5e6e2216d7fcf380e370c415dbb3d"
+  },
+  "Pattern14": {
+    "hits": 25,
+    "sha256": "1f0cd8d00af71a660e686aca39655f0976e4ff2e8fae0e44d9da5cf6834a6343"
+  },
+  "Pattern15": {
+    "hits": 26,
+    "sha256": "5deb14fbdbdb9238cb5d3bfd4f4a5a4af85e2287d76a30f775213764a56ec0ec"
+  },
+  "Pattern16": {
+    "hits": 23,
+    "sha256": "d186a0585ba27997fff15d9820ddede02d064147e164f5655b06359b232e9347"
+  },
+  "Pattern17": {
+    "hits": 24,
+    "sha256": "d2fd93c1d48a375b19e37fc9ebed2d65fc45a6c8df276358ca2a3280f7fae741"
+  },
+  "Pattern18": {
+    "hits": 24,
+    "sha256": "2f4d29db342e2db3382434293f517b1e86a2ee7da020dad570fa9b068f738cd4"
+  },
+  "Pattern19": {
+    "hits": 25,
+    "sha256": "c0de91149dedd76f5b0e036330967ad8dd9d408c07b29d3b6a7a196f4f58ff08"
+  },
+  "Pattern20": {
+    "hits": 24,
+    "sha256": "b99fbc0fe8a2fc0f80957d136e47f882c48df1e6d3cd24e3b75328134791e81a"
+  },
+  "Pattern21": {
+    "hits": 25,
+    "sha256": "5ca178f26feb05bf8b3eab2e503b123b787d7071f91bdb91ec5aee47e03087af"
+  },
+  "Pattern22": {
+    "hits": 25,
+    "sha256": "394df1c572a24dd3faeefa3423e05891180129ac842a6f5cf73ada870cf43bc7"
+  },
+  "Pattern23": {
+    "hits": 26,
+    "sha256": "2264d09bd1060a44607ed8e926d400fe522b5c1f72538227c92dd16eeaf42e19"
+  },
+  "Pattern24": {
+    "hits": 24,
+    "sha256": "f3d0326122558bade37a2dc67b5786dc215ef6648f82fae1a99cd78beaf83728"
+  },
+  "Pattern25": {
+    "hits": 25,
+    "sha256": "895ea8d36633fd0687404378cd7b101bac6c1821e7c59c2813e44fe73cbcf855"
+  },
+  "Pattern26": {
+    "hits": 25,
+    "sha256": "52488ae03351db939210647be2e67b28b3461d3745740cb893316123c51cf701"
+  },
+  "Pattern27": {
+    "hits": 26,
+    "sha256": "2d81ed64f89367fd733e2bdd1b1a0966d92da7e6ee3232763ba5faa69f42b837"
+  },
+  "Pattern28": {
+    "hits": 25,
+    "sha256": "67ff7b51207f623ef912b7c091fa37aafab1b99c50cf5b29da92f52a00290204"
+  },
+  "Pattern29": {
+    "hits": 26,
+    "sha256": "7fe1935afef89748b5512f3f6a06ca22f9cc0028385112f9ec70aac1911e111c"
+  },
+  "Pattern30": {
+    "hits": 26,
+    "sha256": "de76c16d6f25aad1deea1c91cbbd2b4e8e0a90df4901e27ed0d69f90a601053a"
+  },
+  "Pattern31": {
+    "hits": 27,
+    "sha256": "69de16f730cc5807e4e2d24ba22fe80eb8f9cd6bf448059a39c3e63bc90c6542"
+  },
+  "Pattern32": {
+    "hits": 23,
+    "sha256": "bf22f42a5aff3288d37e44df5df229466059d69b3ea0caaf0a2598cea63ce2d6"
+  },
+  "Pattern33": {
+    "hits": 24,
+    "sha256": "862d3bb75e71d8010c82f9092f005d129c23c2bfdabee07092e428ff23e13dfc"
+  },
+  "Pattern34": {
+    "hits": 24,
+    "sha256": "ff17e90b733fcbc5a8ee59ad5582ccfc055fc2e1480064f8880ad9f4df1bf514"
+  },
+  "Pattern35": {
+    "hits": 25,
+    "sha256": "5479e567f918446aa4c8fddb36c4e37ac013753a76f2e45d5de3b9ad98ab775a"
+  },
+  "Pattern36": {
+    "hits": 24,
+    "sha256": "4ac0b05afc37dacea02dbb4c70c2c377647ab633f05807566954d158003cb682"
+  },
+  "Pattern37": {
+    "hits": 25,
+    "sha256": "d33696141c05a811d5c03ccd89ffff6f7f10e1850f18c786d268306f88567f31"
+  },
+  "Pattern38": {
+    "hits": 25,
+    "sha256": "7ef96c81f11a3579e291528961229e087b43492f6c0939f609dfa2be116f4024"
+  },
+  "Pattern39": {
+    "hits": 26,
+    "sha256": "04a59da9c8040d690f6ca92512be8405767e23549f0c904861647f65c0969d11"
+  },
+  "Pattern40": {
+    "hits": 24,
+    "sha256": "e19bb40bcd2f822a4cf8d17e1473943049afc66c3b52a334ef2b3d0dd1f59abd"
+  },
+  "Pattern41": {
+    "hits": 25,
+    "sha256": "207d9a57ed876ac5bb6eaf247786226470d1043d647b2977a339cff796efce5b"
+  },
+  "Pattern42": {
+    "hits": 25,
+    "sha256": "56fe5feb9c1b373f3249a6af9fe8727f793a51740e77566bacca73335d058d13"
+  },
+  "Pattern43": {
+    "hits": 26,
+    "sha256": "5cd7e7eea50674e60afd66a71aa7ae126f224fe869eb530affd6bf97dfbdbd4e"
+  },
+  "Pattern44": {
+    "hits": 25,
+    "sha256": "6182b262630e4f0a3b68a154a15d8a1a21de28e4040b0df8aff252730288d103"
+  },
+  "Pattern45": {
+    "hits": 26,
+    "sha256": "a110589d5e49b2160ed0448046cba6e032c095a8e5f47b320da516cbfad7c701"
+  },
+  "Pattern46": {
+    "hits": 26,
+    "sha256": "70c6bbd54e817fc038700642c3aca3b9b71fa9282f4dea40b8cb5f374bf23835"
+  },
+  "Pattern47": {
+    "hits": 27,
+    "sha256": "dc7147a615897f050a06891ca52952ae70a493b8c419d29e2a20870cec9ecbf0"
+  },
+  "Pattern48": {
+    "hits": 24,
+    "sha256": "c8ca087d68b5007bae017667e84a71485c3be091e81a525bdddcc93a4be728fe"
+  },
+  "Pattern49": {
+    "hits": 25,
+    "sha256": "de9a609153836a632cb4acae117543d0250825a5044ac8bd47acdd7e95f06343"
+  },
+  "Pattern50": {
+    "hits": 25,
+    "sha256": "b748ba5d5588772a55eab829d5e763aaad8f3122ad047f22a89f3629a6e874e3"
+  },
+  "Pattern51": {
+    "hits": 26,
+    "sha256": "379b388de79801bcb06afef1ddf9b69347e4664601aa826a22b1c48ef96fd2bc"
+  },
+  "Pattern52": {
+    "hits": 25,
+    "sha256": "8ae02643b5d8813677701079a3efe449bd882399a37b4d2e838d9aa32782b1ae"
+  },
+  "Pattern53": {
+    "hits": 26,
+    "sha256": "a70878cd616592e0a4c552aa354fefc522ed99c5d21bf9b8a9bce9b13b6505ea"
+  },
+  "Pattern54": {
+    "hits": 26,
+    "sha256": "9c88c2f50620ca391c72f68a4a7026649748e72c2435638be4d0f6b7dc7cae72"
+  },
+  "Pattern55": {
+    "hits": 27,
+    "sha256": "259573445ad7e57084255422de92a644eb554fcb08833cd876ba0ea614616f2f"
+  },
+  "Pattern56": {
+    "hits": 25,
+    "sha256": "0e80d3ea16b35fc9277177b6645dc8ada2c8d8b32622c371dd0e110dd17a3409"
+  },
+  "Pattern57": {
+    "hits": 26,
+    "sha256": "9e123f6e3ab66ef7230a783e710d1b429e5cb7ec06f4c2e7ac97b318b91ab665"
+  },
+  "Pattern58": {
+    "hits": 26,
+    "sha256": "77f0ee2f4653b8a837bdad0fd93aa13527ff38b1fb971f741fedb8e19a1841d3"
+  },
+  "Pattern59": {
+    "hits": 27,
+    "sha256": "609f6970f382d82dca004508b45af8ef70469a519d608aef300a39548903a839"
+  },
+  "Pattern60": {
+    "hits": 26,
+    "sha256": "03568008a10bcf2b5f9748a6b8c309ed7a32b1fae7ac58c36d81aaa2a826619c"
+  },
+  "Pattern61": {
+    "hits": 27,
+    "sha256": "9b4d7af744e421c4bbe4fde0d52984de2bf02fe00b5ba8fce01222c9e2d68841"
+  },
+  "Pattern62": {
+    "hits": 27,
+    "sha256": "22e4a0c91f32021caaa28f72ab7ff673208630a69ea73a723ed8578fcc05a032"
+  },
+  "Pattern63": {
+    "hits": 28,
+    "sha256": "e77aed4aa8aa34b81ecf75cbba8ebc531fa10ab93b9c39db3828405cf2306034"
+  },
+  "PlanetRock": {
+    "hits": 37,
+    "sha256": "b18fe59315f51d303f726fae62426d87245d695979426d03a3d41cd354dd3db7"
+  },
+  "Poly1a": {
+    "hits": 12,
+    "sha256": "2014579eacc105dafdabd3ceac2c67967c16aa6bd7f742193fa1044bfbe72474"
+  },
+  "Poly1b": {
+    "hits": 6,
+    "sha256": "e1c1e494ac7d0f86c3f9409a32e29d252b7266a5dff81cb2524712afa0cd46c6"
+  },
+  "Pop1a": {
+    "hits": 16,
+    "sha256": "9ceb933eb513cc0d790f72510b2a443eb4246311537537280ff2c5f30249584e"
+  },
+  "Pop1b": {
+    "hits": 15,
+    "sha256": "90e690b73dd0872113394fb7fc14efe955ba7ecc31d42e6a4da5824c3992b25a"
+  },
+  "Pop1c": {
+    "hits": 14,
+    "sha256": "817d80f01e823a2ce59b77d06ed3984b2c57a0995cdd9e5b91d32eac5abd11c6"
+  },
+  "Pop2a": {
+    "hits": 11,
+    "sha256": "164914606ee77591c01e3ebf8963300e9a69e78e2d3ab4f470770afdcd2352c6"
+  },
+  "Pop2b": {
+    "hits": 11,
+    "sha256": "f966702736ed3f6574e725a46cdd3214f8a253a753b2f13c7b85dc731d088fa0"
+  },
+  "Pop2c": {
+    "hits": 14,
+    "sha256": "3d53b1852412f1aed002b61068f59a21bf4c72fb7d2bfac8084b305a0b4d1991"
+  },
+  "Pop3a": {
+    "hits": 13,
+    "sha256": "698a49bc517f8b4e5d2c8ee7961c9ffd00d1be61000e46913b0de7468fa55f10"
+  },
+  "Pop3b": {
+    "hits": 14,
+    "sha256": "c344d8f15e4ed31a3c6362da6181ead6e0eb5f93ce20d647c37f9371c62a026d"
+  },
+  "Pop3c": {
+    "hits": 7,
+    "sha256": "d9896a582a8483fccd7aeb97df664e6ff3b915861111366ff4a651f9ffc819b9"
+  },
+  "Pop4a": {
+    "hits": 10,
+    "sha256": "5396c35d4212379c5320ec8bb1fe553dc38f1caf698c14a414f2c8378d02a05b"
+  },
+  "Pop4b": {
+    "hits": 12,
+    "sha256": "ca79b027cf1a3ff04fba841fd3236503b0a28e782de309e1b1827a50bd31e4e8"
+  },
+  "Pop4c": {
+    "hits": 12,
+    "sha256": "9dd0c8c487e5a862d1b2f219472098af689cb4c5066b0144f6536655c3dd4fc8"
+  },
+  "Pop5a": {
+    "hits": 11,
+    "sha256": "27f073d57f7c5296a84343e178cc7c94e0a39ffee7eb773db59ff0af04f21912"
+  },
+  "Pop5b": {
+    "hits": 12,
+    "sha256": "53b4816586e63a11f69c2ed105130d5ebc80634218cd42fc40780813c1e5e234"
+  },
+  "Pop5c": {
+    "hits": 21,
+    "sha256": "7994b162d56657b75b8fa02f4cbb5d6994c533895a97d326eb692ac6a7043bb4"
+  },
+  "Poptech2010": {
+    "hits": 13,
+    "sha256": "cb812debf96eac3e02a6819c1531a52c28339125f0d142ec58445b1087a4688e"
+  },
+  "RNB1a": {
+    "hits": 15,
+    "sha256": "303d9ab608867e4bd86e2d157167413ea192f682b8610507116076ff0a8a96b5"
+  },
+  "RNB1b": {
+    "hits": 18,
+    "sha256": "da83913a8e54d2e2cd3b9fc9b4c54260ee2b47b0ec45f8eb74aef55dde384736"
+  },
+  "RNB1c": {
+    "hits": 16,
+    "sha256": "c70fe0a3cc41f90014fb880445079de7a52ff2e3d8488aaa51acb7d160322efc"
+  },
+  "RNB2a": {
+    "hits": 17,
+    "sha256": "09fb34555693da06edb8ce5181ca7b36053ec55695b8ec70468608a4da1d8529"
+  },
+  "RNB2b": {
+    "hits": 19,
+    "sha256": "0f71da63fa81effb846f06857236d8d58799ce18b8245c488541897a44fa342c"
+  },
+  "RNB2c": {
+    "hits": 16,
+    "sha256": "1317edf295129b2a6dea939b83d567efb12d80c978353e7841336605910cd064"
+  },
+  "RNB3a": {
+    "hits": 16,
+    "sha256": "c60eaf9c5295dcec7bdead7307dae0f89fe7ff32f5cd8f7b217e3b1d087b9c0c"
+  },
+  "RNB3b": {
+    "hits": 21,
+    "sha256": "7217ec59c19791802f8f5e6b46ecd73ed7a62b1554f339b17f1eab4e20e54344"
+  },
+  "RNB3c": {
+    "hits": 16,
+    "sha256": "c425d9328bce8e7b4bf8691eaddaf9822723dd7eb7612cc4ddfcaf0779e53acf"
+  },
+  "RNB4a": {
+    "hits": 26,
+    "sha256": "5ae7a4bdf1a6827d696fcf634884ee29f0ac73faf5fa907b4bbaf716c503eea4"
+  },
+  "RNB4b": {
+    "hits": 21,
+    "sha256": "5e11b12db104731e6d82106240b0a131dbaf6a9a5ba06af29f833a180af10b8a"
+  },
+  "RNB4c": {
+    "hits": 15,
+    "sha256": "ca3fa0779a051498daa2ab0046c986fd74df6ea42358584e6a5ddb5cf6fe9f6e"
+  },
+  "RNB5a": {
+    "hits": 21,
+    "sha256": "a067f03339062b3d79641524e6975574813c5d46f8da9060bf77f9f27fae0852"
+  },
+  "RNB5b": {
+    "hits": 18,
+    "sha256": "790da87c5c79163c71d58015e7dfb31fd418d9f55d227297f9b92058706d711e"
+  },
+  "RNB5c": {
+    "hits": 14,
+    "sha256": "7e8baac65ee6640c302b157e8b5fb9c5878d610ee59a3345c1fb43130de08a8c"
+  },
+  "Reggae1a": {
+    "hits": 23,
+    "sha256": "c8c8198ff8436efa10580db2fe4f85671f4a3778673708da62d13938a88d8ed3"
+  },
+  "Reggae1b": {
+    "hits": 24,
+    "sha256": "87700313aee194806912a5d9378331ba8e37b8fb583783d5e88efe2382ee57d4"
+  },
+  "Reggae1c": {
+    "hits": 10,
+    "sha256": "8caf6b146dd813dfefb2206290fb5cdff2f659731b8b47771f282283f95ca943"
+  },
+  "Reggae2a": {
+    "hits": 10,
+    "sha256": "13fcf172d92322c44ade1d632eed83079f6114321ea23213fe2200353dc6af84"
+  },
+  "Reggae2b": {
+    "hits": 11,
+    "sha256": "afc967315ed1961cb4540be4080f30e8dc79fb1216913ea24455577471b8b5a0"
+  },
+  "Reggae2c": {
+    "hits": 14,
+    "sha256": "9fd0e10b6e2686521e1ba686024a303de36b0b34bf72c2aefa6a808d13a0f199"
+  },
+  "Reggae3a": {
+    "hits": 13,
+    "sha256": "e0fe79f62233ddca382c92c5f99c9962994c67125a5990cd529cd293dbb65d87"
+  },
+  "Reggae3b": {
+    "hits": 12,
+    "sha256": "19b2b6f3be8a4ebacf64c0e0032fccde97660ac5fc315a65a78223cbe0a8526e"
+  },
+  "Reggae3c": {
+    "hits": 8,
+    "sha256": "43ab6727765d91567460abaa3d3eee6b799feaab9ed67db2508d02b2b927fe92"
+  },
+  "Reggae4a": {
+    "hits": 14,
+    "sha256": "5dd1f9284e09f30a5a070eeefe5a0f22e38e76ce0d869f9c57d7f2c5bc2c2803"
+  },
+  "Reggae5a": {
+    "hits": 21,
+    "sha256": "2a272d151cead26b9202434d0a16111a2dc0ff6d68c5f1a235ad36096eee186e"
+  },
+  "Reggae5b": {
+    "hits": 23,
+    "sha256": "a91da6a75683d011161f14bd603bcc27051a3292fd42ce86e234dd2d278da17a"
+  },
+  "Reggae5c": {
+    "hits": 10,
+    "sha256": "fc6074256be82f0337ef696444448eaeaf26c94f2a579fdce96859cdc44aee13"
+  },
+  "Reggaeton": {
+    "hits": 16,
+    "sha256": "f7b7571074779a02f85b7dc13490857041b45fd317e7071c20891ccd20eaab39"
+  },
+  "RespectYourself": {
+    "hits": 31,
+    "sha256": "0de45834b8ab3aa7548d18cebcb9b946f77816426812ee3d106895767d73008c"
+  },
+  "Rock1a": {
+    "hits": 11,
+    "sha256": "37f1baef75e4735ff40e745dd3b4564f75bf61f7791df3f1e51a49efd7143917"
+  },
+  "Rock1b": {
+    "hits": 11,
+    "sha256": "dcfd21ac012a90c3982d26e5b886fc732ad7575ae83d3515748492652540b63b"
+  },
+  "Rock1c": {
+    "hits": 17,
+    "sha256": "73cf3609cf1d30a86f04fbdcb4e25cb259cd40d4ffd5916bacd5692ecdf1dbdf"
+  },
+  "Rock2a": {
+    "hits": 31,
+    "sha256": "cafeb86df8d43d945f300983b419033d845d94c8f5f3f86afe95949046917562"
+  },
+  "Rock2b": {
+    "hits": 24,
+    "sha256": "6d427c6c6540568ec2885b837faea3eb07af8ffeb0ee3848fcbe3f72a09a9472"
+  },
+  "Rock2c": {
+    "hits": 21,
+    "sha256": "958a316f84ab0d8f86b2debe9817478e0481b105561d5c3b2447e381037f4921"
+  },
+  "Rock3a": {
+    "hits": 13,
+    "sha256": "6858c62e3a8b03dd844131d5ffa140a99a4bd6ae9007cbd7c368cbe872ae7129"
+  },
+  "Rock3b": {
+    "hits": 13,
+    "sha256": "b7c24b3b6aee37df6ef6e3247378d1accd9b3405546b384ccaf74ef4a87fb57a"
+  },
+  "Rock3c": {
+    "hits": 14,
+    "sha256": "64accd9a8cfa849714195ef6adf763718cb111b14d9553f9fce2da4ed51576b8"
+  },
+  "Rock4a": {
+    "hits": 14,
+    "sha256": "65038189d48eeb47ff43816e8a19182e24337c054e5261392411bc8d6dc105d7"
+  },
+  "Rock4b": {
+    "hits": 18,
+    "sha256": "b508b644d4dd6ea84972fb98d0608afe28dbee31c4e1463e1be5b22e7b78d715"
+  },
+  "Rock4c": {
+    "hits": 28,
+    "sha256": "143e015e3b1f7643a3d94b5ede6ecbe550ee2aeeeffcf20053eca3a791cac740"
+  },
+  "Rock5a": {
+    "hits": 9,
+    "sha256": "cb81b5b60ca87604be74ad8a7900665289ada609ea3ca16ff9499a76aa957ee9"
+  },
+  "Rock5b": {
+    "hits": 9,
+    "sha256": "03ac1777e3d3a577b84ffb516347a6df00cdcdad087e4ab96ba3ec7ada0c81e4"
+  },
+  "Rock5c": {
+    "hits": 9,
+    "sha256": "73b3c90b70270e6f81e49bb78f062032a575ba355e47f401669f9164bca4ff7e"
+  },
+  "RockSteady": {
+    "hits": 46,
+    "sha256": "d465024be3339365064f08d6a235f3c12466dc27b3fcff05f6e8281821004b34"
+  },
+  "RockThePlanet": {
+    "hits": 17,
+    "sha256": "d1647cf607b5c22d0890110644e35654bf29c3858b06feb6f0282825e2b783a1"
+  },
+  "RollinBreak": {
+    "hits": 13,
+    "sha256": "0d0cffbe3bf83b08f1215d59ac964e557b62da82bef4b6d5fa7e10e39579574c"
+  },
+  "Rolling1": {
+    "hits": 4,
+    "sha256": "b89aa31510e5a8e5e443c3ed6667df5eab181653dddc4d8a8e768fb71a5affd8"
+  },
+  "Rolling10": {
+    "hits": 5,
+    "sha256": "bb41f01ab3e61dbb4f9124cf023dfe8173cc720bb6702df7b196a101f275426f"
+  },
+  "Rolling11": {
+    "hits": 7,
+    "sha256": "93be4bad0336d4002654e3d48dc0ee3d020c4310eac6945251894f36f44337de"
+  },
+  "Rolling2": {
+    "hits": 5,
+    "sha256": "b9a4f4941618cefaf447ba1ee284af55854a4abbc7c3665f6720395d0eb82af6"
+  },
+  "Rolling3a": {
+    "hits": 5,
+    "sha256": "93879fde095d55edd8a5ed81c0268260e17a3421229d80b0fed8227ef3ead683"
+  },
+  "Rolling3b": {
+    "hits": 6,
+    "sha256": "5c018b9d16d917ef2ceb8d1141a2b6eb8ecbb7342ebba21efcac3576a9d6b3c4"
+  },
+  "Rolling4a": {
+    "hits": 4,
+    "sha256": "39469cf4c7cbf1a8328454edb3cb4f7230f3ee77700ddc5c8a59efa494e800a7"
+  },
+  "Rolling4b": {
+    "hits": 6,
+    "sha256": "da60acd218db46eaec9b8bb2d08e9394ad6a3806f15c1f1dd5c571deb03fc9e5"
+  },
+  "Rolling5a": {
+    "hits": 5,
+    "sha256": "85604370bd061a3b73031c12e857c16b42e1cca3b51f7689e33ed2228081255c"
+  },
+  "Rolling5b": {
+    "hits": 5,
+    "sha256": "d30fcbd24608785a432fad4152656cd6a78a31cba943eafab44b35364c2ad4db"
+  },
+  "Rolling6a": {
+    "hits": 5,
+    "sha256": "bb3a703278a4120d098e57a4155ce760ac815165e0b761993fe1416e6d2b3be6"
+  },
+  "Rolling7a": {
+    "hits": 6,
+    "sha256": "2481cf22e442578b2d87c436c66712b42fd929d6207f90a0d01af5f26cb3b3e8"
+  },
+  "Rolling7b": {
+    "hits": 6,
+    "sha256": "e1e0c9897d0c82602d5377818d20e742e9751bc69ae38e2ad4003290ab3896cf"
+  },
+  "Rolling7c": {
+    "hits": 5,
+    "sha256": "b8eaca9f657956b1294a6aec6fbb6edb0269ff68bab9a175760a33c7e0fdc8d0"
+  },
+  "Rolling7d": {
+    "hits": 6,
+    "sha256": "e1e0c9897d0c82602d5377818d20e742e9751bc69ae38e2ad4003290ab3896cf"
+  },
+  "Rolling8": {
+    "hits": 4,
+    "sha256": "4720524896d1298891a161d73c083ca073c0fac6b5b5ac7516bf362d605cb7bc"
+  },
+  "Rolling9a": {
+    "hits": 5,
+    "sha256": "95eb6bc90d56dc750bbc71806c4086be55e3d2e97d2415cb2285d8c9f728443b"
+  },
+  "Rolling9b": {
+    "hits": 6,
+    "sha256": "af278c9e9b4f548ab353ef92f5143a2bdc8fcda38ddd504644a80743f381e50e"
+  },
+  "Sally": {
+    "hits": 18,
+    "sha256": "42ec3e9f30d21ddde4487ac373c203b2fb34d03955dad78da99b64f9c06d6f4d"
+  },
+  "Samba1a": {
+    "hits": 24,
+    "sha256": "1a71fe761a532b69c960a3893db23b2655c1127357f903cd7baf208e0d1f035a"
+  },
+  "Samba1b": {
+    "hits": 24,
+    "sha256": "df7364b87aee86cd36dde5f7127536b78722d528f036ca9a370c6e2e3304f507"
+  },
+  "Samba1c": {
+    "hits": 13,
+    "sha256": "4c592fad4c90e8c580602f112613fe51625834ad14551d10b29d547edd99137f"
+  },
+  "Samba2a": {
+    "hits": 26,
+    "sha256": "7f9e8c5b0402dc144c8ec478d34f407824a9db33a3477bf32ea2cc1b558d46ad"
+  },
+  "Samba2b": {
+    "hits": 28,
+    "sha256": "5b55aa2bc99e8351c6e51c0dd1b4da41bfa10576a097f219a4b5c3fa9d0abd17"
+  },
+  "Samba2c": {
+    "hits": 14,
+    "sha256": "0fbb9b9e29829c823ae35d1d298b244c77a0439d698428d85087a10da394bd9e"
+  },
+  "Samba3a": {
+    "hits": 30,
+    "sha256": "0ea610b4ed4c04d7abf4d19cf12ce37eb5688588bf9d6c28c515ae4780c8c8c0"
+  },
+  "Samba3b": {
+    "hits": 26,
+    "sha256": "2ee91a51a691486bbe374d31ff99f3a332bcb17906d33f55b20dc47c73574dda"
+  },
+  "Samba3c": {
+    "hits": 25,
+    "sha256": "a65ca7d2e464118b0805b09835d12b96b50a0186601e5ad012ea0419f0f6b85b"
+  },
+  "Shuffle1a": {
+    "hits": 11,
+    "sha256": "2dcb570fb8650b8ac39cac774fe8ae4267b28a7f4c24ff6f4f9172f455f17611"
+  },
+  "Shuffle2a": {
+    "hits": 14,
+    "sha256": "ad96895e230e95c56192a1e1817b74b44ae365a9a9c98127085a52b1c7d0a319"
+  },
+  "SiberianNights": {
+    "hits": 16,
+    "sha256": "15130cbcbc8ce71d1bd083015dd6dc459803e6ddfc43ba4a57d336dc7d3b0271"
+  },
+  "Ska1a": {
+    "hits": 16,
+    "sha256": "35f471481a742cb90d21246c16a0ef0f0a4a8e7f0ed452b88ba077ada0e82f22"
+  },
+  "Ska1b": {
+    "hits": 17,
+    "sha256": "03255e60699b6cfd9e36daf690074e80ce02af2b689e5b7cfd54dfef52471c88"
+  },
+  "Ska1c": {
+    "hits": 10,
+    "sha256": "f6e2e19ca876a8b1282788492bf5880dfe4eea438eaef0ec77262dc628d9899b"
+  },
+  "SlowDeepHouse": {
+    "hits": 33,
+    "sha256": "1957355823f6b914410a0d5a0c5303aeb64d08181b9339873b8dda208d6b7ea9"
+  },
+  "Steppers": {
+    "hits": 13,
+    "sha256": "622c42a2ccfc817c7d8ba98ad7277440ab3617a574a78c239d98120d3e77bedc"
+  },
+  "Strbtsdcgogo100": {
+    "hits": 16,
+    "sha256": "537b98adad7a7617aa8412594256bbb2916e9f1b5bcef2c9debf5b1041339cb6"
+  },
+  "Supersonic1a": {
+    "hits": 16,
+    "sha256": "2676d7abee6d579a32efd1931ef40474479fa07de07cd093b9920f9945d0dc2f"
+  },
+  "Supersonic1b": {
+    "hits": 18,
+    "sha256": "f81f50fcd4a67ec2338ed715ced81cc9582a84840d2867ed7bc3021dbfccff9f"
+  },
+  "Supersonic2a": {
+    "hits": 39,
+    "sha256": "58bc0374e4f41ed65f77da89df30ac46144f376f89ed3d1d49a2d142ac454f0d"
+  },
+  "Supersonic2b": {
+    "hits": 44,
+    "sha256": "c8eb8ac932f35f32d3100416b2cbd76a1497926af676890d0ac9d7d89a37d777"
+  },
+  "Superstition": {
+    "hits": 17,
+    "sha256": "90815b92bba40fb892311596eac97ed134f104293ba3251b803b5eb9c96e7fea"
+  },
+  "Swing1a": {
+    "hits": 10,
+    "sha256": "7d9c704d5efb46a8e15063898d21b4eeb9229ed12dca4c6f08af56283d8e2c64"
+  },
+  "Swing2a": {
+    "hits": 12,
+    "sha256": "d4c693baf490496d52db1ef0fe6385b5bed60be40fcf51473035c7a7b3c2a301"
+  },
+  "Swing3a": {
+    "hits": 20,
+    "sha256": "3ce6da544dd1245365bdc7463630221906fc58753d22fba27dc081b919cca1da"
+  },
+  "SynthWave": {
+    "hits": 20,
+    "sha256": "f95c098d0210479ea2e23fe5bf8decae1961e6841c829c77add43d07524f534a"
+  },
+  "SynthethicSubstitution": {
+    "hits": 34,
+    "sha256": "9a81a464b328ee4fa98c4d99029024d0af16bbe0a5822275a31647c39fccdd7c"
+  },
+  "TakeMeToMardiGras": {
+    "hits": 25,
+    "sha256": "382144a27e0fbb115b9cd4467ecc026b56ca1645c2c08f20fe5c920e23b64103"
+  },
+  "TakeMeToMardiGrasAlt": {
+    "hits": 25,
+    "sha256": "6af62bd8092cd14faa5eecaa100296181267b58b6bdb4f3432490b4cd71ef16e"
+  },
+  "Techno": {
+    "hits": 11,
+    "sha256": "b163a85565d5a534a155504f6188698849003c548ccd73f61e66d2ea97cf9722"
+  },
+  "TheFez": {
+    "hits": 34,
+    "sha256": "1b0787f2c5c7cff0f4eb4531059179be1616e75c19b1546712d1d9dcc3433ed8"
+  },
+  "TheSameBlood": {
+    "hits": 21,
+    "sha256": "b42794303255a6b2b87c2329ad55d4ccb7a610f1934ef72825d1330da639444e"
+  },
+  "TheTrillsGone": {
+    "hits": 15,
+    "sha256": "9edf7f09e6f27d2a5f44c37afc65522641c0530670c85ab734513207fa37cd87"
+  },
+  "TinyHouse": {
+    "hits": 8,
+    "sha256": "d257517428a0a9123351826e05789591ae6cb6ecdab20f8f01855bba9d0ce22f"
+  },
+  "TransEuroExpress": {
+    "hits": 16,
+    "sha256": "cfa8c65cf4b15e6cdb0933d6345a1876f8f70ce1bc1dd56b63e5fed48fc17695"
+  },
+  "Trap1a": {
+    "hits": 12,
+    "sha256": "47c7738f8e846113e2576794d1b4635fb961337e32a2b69383ac704beb29f830"
+  },
+  "Trap1b": {
+    "hits": 15,
+    "sha256": "baa637d828b786356d29c86a9d9765acd634af3f8a406c51bd8e96ce19dbea57"
+  },
+  "Twist1a": {
+    "hits": 15,
+    "sha256": "04933a27161d5f727c2d4c39d9e284cab5bc74909bee666ff5ef06c82804984d"
+  },
+  "Twist1b": {
+    "hits": 16,
+    "sha256": "55ff08c1f33e9cccfed98aee5ef5df904fd91af49b695d38acd597cee1afc2d2"
+  },
+  "Twist1c": {
+    "hits": 14,
+    "sha256": "d703ad45b980ec43ea2b42f98798a18c2494d004a6cd3c97bb53e64ee470cce7"
+  },
+  "Twist2a": {
+    "hits": 12,
+    "sha256": "0d0bd311db09348bf753158ae4ed26c0fee41d3aed79d56f54530eacd805aaa2"
+  },
+  "Twist2b": {
+    "hits": 17,
+    "sha256": "e2b584f60da6170df5b2b8d6353f0bf2d1e88c525de9cad39c0bdfab7dba7b6c"
+  },
+  "Twist2c": {
+    "hits": 10,
+    "sha256": "e2b3314cc9b53a9fa26fd6865f90cc2394ec71d916666dbef320867a9414e5bb"
+  },
+  "TwoDrop": {
+    "hits": 11,
+    "sha256": "5d898022a518171b75834e30682b1895f43fc6ba616fd154f5eb144a6c4c209e"
+  },
+  "UkGarage1a": {
+    "hits": 15,
+    "sha256": "3c2da13688fd91d8f34ccaaff0340dc2de907d07f84db24b7f8b3026d8fdd218"
+  },
+  "UkGarage1b": {
+    "hits": 13,
+    "sha256": "ba5daa3d0c00b7381e6434837ae16d4c422100a79c4445e05c586ec18cacd46c"
+  },
+  "UnconventionalSnare1a": {
+    "hits": 5,
+    "sha256": "73f542fa1ecadcc6542f33c2809845cf64b618c19d718cb25fe5424734e19d67"
+  },
+  "UnconventionalSnare1b": {
+    "hits": 5,
+    "sha256": "120896654f11c7b3ea3fb3cb849718e4eedc0c44781f0b4a6af100406f9f6887"
+  },
+  "UnconventionalSnare2a": {
+    "hits": 5,
+    "sha256": "4b61da528fa573c7e02e5dd6a639ded4a6039103a8dea81bd80532d831319427"
+  },
+  "UnconventionalSnare2b": {
+    "hits": 6,
+    "sha256": "040e3ae28afbddb7c7f54cc514838781ead4f04257015ecc60db7881f751613c"
+  },
+  "UnconventionalSnare3a": {
+    "hits": 5,
+    "sha256": "f0594ee4b4358de76bb1bab444f3ae93ab5bb82466db44c10c6fa0059f16b1b5"
+  },
+  "UnconventionalSnare3b": {
+    "hits": 6,
+    "sha256": "040e3ae28afbddb7c7f54cc514838781ead4f04257015ecc60db7881f751613c"
+  },
+  "UnconventionalSnare4a": {
+    "hits": 6,
+    "sha256": "1631eaf7a2370bb04e9011704be91b6d2baadaf46cf58e74ebd2c99d5f47ac30"
+  },
+  "UnconventionalSnare4b": {
+    "hits": 6,
+    "sha256": "a88fcebd6d309c898790ff98dacdc0ccf9e620c72278a1439eb25d60f3e23cc9"
+  },
+  "UnknownDrummer": {
+    "hits": 16,
+    "sha256": "eb2d649dc943b5f4fdbabcec9f88862da749481ae96ebe3eee1c83431e37c11c"
+  },
+  "UseMe": {
+    "hits": 57,
+    "sha256": "61526cdcc08d4acffaab021960c0d853d861d5dd8a48594f2810199a1985ad3d"
+  },
+  "UseMeAlt": {
+    "hits": 53,
+    "sha256": "4ff2aef6ccd138b72d08afc8858aef2ea17de5140bfe4423c5a752fbfd48277e"
+  },
+  "WalkThisWay": {
+    "hits": 14,
+    "sha256": "8571b329e6d2118c205f923dd44508d5b43f9f7bfd55697d997b0d281c5e37dd"
+  },
+  "WeWillRockYou": {
+    "hits": 6,
+    "sha256": "8c97fb5900f99f4b577023d65f6bb38f8d564a45bf633b4f765ac5a7ad8bbb8b"
+  },
+  "WhenTheLeveeBreaks": {
+    "hits": 15,
+    "sha256": "395f8558b860b2b069f1712570e56c85e14c1c94b4cdcacdc0ccb54bc5b08f54"
+  },
+  "YaMama": {
+    "hits": 5,
+    "sha256": "218d9292784536aa4e144b558330cf3d815c5fd5be0cf7c6eb28952612d1f0f4"
+  }
+}

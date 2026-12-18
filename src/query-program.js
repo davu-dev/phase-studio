@@ -10,6 +10,7 @@ export function addWindowEvent(events, event) {
 }
 
 function canResume(value, slugs) {
+  if (value._phaseExtension) return true
   const key = soundKey(value.s ?? value.sound)
   const voice = resolveVoice(value, key, slugs.has(key))
   return voice && !voice.drum
@@ -22,7 +23,7 @@ function fileError(file, cause) {
 }
 
 
-export function queryProgram({ core, files, cps, tempoFileId, logTarget, host, samplers, slugs, read }) {
+export function queryProgram({ core, files, cps, tempoFileId, logTarget, host, samplers, slugs, read, extend }) {
   // Some Strudel modules report errors through the REPL log and drop the
   // affected notes. Surface those failures in the correct source file.
   let queryError
@@ -51,10 +52,10 @@ export function queryProgram({ core, files, cps, tempoFileId, logTarget, host, s
         if (hap.context.onSchedule)
           throw Error('External scheduling and system speech cannot be captured here. Use a Shabda speech sample for audio export.')
         hap.ensureObjectValue()
-        const e = hap.value
         const { csound } = hap.context
+        const e = extend && !csound ? extend(hap,hap.value,+hap.duration/cps,cps,+hap.whole.begin/cps) : hap.value
         const key = soundKey(e.s ?? e.sound)
-        const remote = held && !csound && host?.registry?.has(sampleKey(key, e.bank))
+        const remote = held && !csound && !e._phaseExtension && host?.registry?.has(sampleKey(key, e.bank))
         if (held && (!resume || (!csound && !remote && !canResume(e, slugs)))) continue
         if (hap.value.cps != null && Number(hap.value.cps) !== cps) {
           throw new Error('Use setcpm or setcps for a single project tempo.')

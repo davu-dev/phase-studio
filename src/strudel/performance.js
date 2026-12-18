@@ -1,4 +1,5 @@
 import { deviceInputs } from '../platform/devices.js'
+import { gestureTimeline } from './gestureTimeline.js'
 import { replayPrefix, seedHeld } from './history.js'
 import { cycleAt, timeAt, cpsAt } from './clock.js'
 import { ticksPerCycle, displayTick } from '../studio/time.js'
@@ -6,7 +7,8 @@ import { checkRange, renderRange, renderLength } from '../studio/transport.js'
 
 // Output is in seconds throughout a live Strudel set, including a bounce.
 // Only the editor and the fixed Arrange timeline need tick coordinates.
-export async function performancePlan(program, bpm, { from = 0, replacement, end, synced, inputs, checkpoint } = {}) {
+export async function performancePlan(program, bpm, { from = 0, replacement, end, synced, inputs, checkpoint, readDevices = deviceInputs } = {}) {
+  const gestures = gestureTimeline(checkpoint)
   const prefix = checkpoint?.history && replayPrefix(checkpoint)
   const tempoHistory = checkpoint?.tempo?.slice() ?? replacement?.history.slice() ?? []
   let reset = { cycle: 0, seconds: 0, cps: bpm / 240 }
@@ -21,14 +23,29 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
     }
     if (tempoHistory.length > 65536) throw Error('More than 65,536 tempo changes. Shorten this performance.')
   }
-  // Snapshot devices for live scheduling only. Device values never become
-  // project inputs, checkpoint state, offline renders or recorded controls.
+  // Only a live query can read granted devices. Values never become project
+  // inputs, checkpoint state or data for an offline render.
   function liveInputs(consume) {
-    const extra = deviceInputs(consume)
+    const extra = readDevices(consume)
     return extra ? { ...inputs, ...extra } : inputs
   }
   async function query(options) {
-    const values = options.live ? liveInputs(true) : inputs
+    if (!options.live && !(options.reconstruct && gestures.playing)) return queryWindow(options, inputs)
+    let seconds = options.seconds
+    const events = []
+    while (seconds > 1e-9) {
+      const frame = gestures.window(cursor.seconds, seconds, () => options.live ? liveInputs(true) : inputs)
+      const batch = await queryWindow({ ...options, seconds: frame.seconds }, frame.values)
+      for (const event of batch) {
+        if (frame.replay) delete event.external
+        events.push(event)
+      }
+      seconds -= frame.seconds
+      if (options.reconstruct && cursor.cycle >= options.end) break
+    }
+    return events
+  }
+  async function queryWindow(options, values) {
     const events = []
     const controlsChanged = pending && !reset && pending.inputs !== JSON.stringify(values)
     if (pending && (reset || controlsChanged)) {
@@ -141,6 +158,7 @@ export async function performancePlan(program, bpm, { from = 0, replacement, end
       return normalize(events)
     },
     dynamic: true,
+    gestures,
     bpm,
     tempoHistory,
     offset,
@@ -201,7 +219,7 @@ export async function planRange(program, song, bpm, range = renderRange(song)) {
 
 // Capture the musical result without persisting raw pointer and key history.
 function publicControls(inputs) {
-  return Object.fromEntries(Object.entries(inputs ?? {}).filter(([key]) => !/^(mouse[xy]$|uiKey_)/i.test(key)))
+  return Object.fromEntries(Object.entries(inputs ?? {}).filter(([key]) => !/^(_devices$|mouse[xy]$|uiKey_)/i.test(key)))
 }
 
 // Capture the projected audio events independently of the smaller visual
@@ -260,6 +278,7 @@ export function collectPerformance(take, session, until) {
       part,
       layer,
       ...(elapsed && { elapsed, sampleGate }),
+      ...(e.csound && { csound:e.csound, gate:e.gate }),
       ...(e.sample && { sampleId: e.sample.assetId }),
     })
   }

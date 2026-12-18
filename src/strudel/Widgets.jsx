@@ -2,6 +2,7 @@ import { ChangeSet, StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType } from '@codemirror/view'
 import { getInteractive, setLiveControls } from '../engine.js'
 import { attachVisual } from './visuals.js'
+import { stepCells, stepMasks, stepSource } from './stepSource.js'
 import './visuals.css'
 
 const setRun = StateEffect.define()
@@ -70,25 +71,21 @@ class Steps extends WidgetType {
       const inputs = getInteractive()?.inputs ?? {}
       const low = inputs[w.id] ?? w.value
       const high = inputs[highId] ?? w.high
-      return Array.from({ length: w.steps }, (_, i) => !!((i < 32 ? low : high) & (1 << i)))
+      return stepCells(w.steps, low, high)
     }
     container.dataset.control = w.id
     const buttons = read().map((active, i) => {
       const button = document.createElement('button')
       button.type = 'button'
       button.setAttribute('aria-label', 'Beat ' + (i + 1) + ' of ' + w.steps)
+      if (w.original) button.title = 'First cycle · Override this step across cycles. Toggle again to restore the expression.'
       button.setAttribute('aria-pressed', active)
       button.addEventListener('click', () => {
         const cells = read()
         cells[i] = !cells[i]
-        const low = cells.slice(0, 32).reduce((sum, on, n) => sum + on * 2 ** n, 0)
-        const high = cells.slice(32).reduce((sum, on, n) => sum + on * 2 ** n, 0)
+        const [low, high] = stepMasks(cells)
         const patch = { [w.id]: low, ...(w.steps > 32 && { [highId]: high }) }
-        const text =
-          w.type === 'struct'
-            ? cells.map((on) => (w.binary ? Number(on) : on ? 'x' : '~')).join(' ')
-            : cells.flatMap((on, index) => (on ? [index] : [])).join(',') || '~'
-        commit(view, w, patch, text)
+        commit(view, w, patch, stepSource(w, cells))
         buttons.forEach((b, n) => b.setAttribute('aria-pressed', cells[n]))
       })
       container.append(button)

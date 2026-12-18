@@ -104,6 +104,7 @@ function playedClips({base,bpm,newId,played},changes) {
     if (!events.length && revisions.every(row=>row.source==null)) continue
     const {tempoHistory,inputs,seconds} = played
     const performance = {version:1,seconds,tempoHistory,inputs,mix,events,revisions}
+    if (played.orchestra && events.some(e=>e.csound)) performance.orchestra = played.orchestra
     const target = base.patterns[index]
     edits.push({type:'mix',targetId:target.homeTrackId,payload:{volume:1,muted:false}})
     edits.push({type:'add',targetId:base.id,payload:{clip:{

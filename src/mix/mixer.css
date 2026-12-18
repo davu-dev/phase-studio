@@ -44,3 +44,10 @@
   opacity: .35;
   cursor: default;
 }
+
+.fx-curve { display: block; height: 132px; width: 100%; background: #18191c; border-radius: 6px; color: #84d3bf; margin: 12px 0; cursor: crosshair; }
+.fx-curve circle { cursor: pointer; }
+.fx-point { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(95px,100%),1fr)); gap: 10px; }
+.fx-point label { display: grid; min-width: 0; gap: 6px; }
+.fx-point :is(input,select) { width: 100%; min-width: 0; }
+.fx-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

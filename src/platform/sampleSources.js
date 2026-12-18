@@ -414,7 +414,12 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
     // copying decoded audio into the Live capture log.
     const mapSignature = () => JSON.stringify(order.map(r=>[r.sourceId,r.base,r.role,sources.get(r.sourceId).revision]))
     const loadOrc = orchestraLoader({ ask, fetch: get, signal })
-    return { generation, registry, buffers, loadOrc, downloadFont, registerSamples, resolveSample, resetLoadedSounds, setup, commit, attach, snapshot, verifyRegistry, mapSignature }
+    const reviewOrchestra = async text => {
+      const allowed = await ask?.({ orchestra:'review', text, url:'Captured Csound orchestra', signal })
+      signal.throwIfAborted()
+      return allowed
+    }
+    return { generation, registry, buffers, loadOrc, reviewOrchestra, downloadFont, registerSamples, resolveSample, resetLoadedSounds, setup, commit, attach, snapshot, verifyRegistry, mapSignature }
   }
   function snapshot(options) {
     if (!active) throw Error('Play or load samples first.')
