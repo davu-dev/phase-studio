@@ -1,4 +1,4 @@
-import { getAnalyser, getInteractive, getTick } from '../engine.js'
+import { getAnalyser, getInteractive, getTick, paintFrame } from '../engine.js'
 import { ticksPerCycle } from '../studio/time.js'
 import { pitch } from '../visual/code.js'
 
@@ -194,6 +194,23 @@ export function attachVisual(canvas, spec, views) {
     previous
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const data = new Uint8Array(4096)
+  let painting = false, bitmap, error, closed = false
+  async function requestDrawing() {
+    if (painting || error) return
+    painting = true
+    try {
+      const next = await paintFrame(spec, canvas.width, canvas.height)
+      if (closed || getInteractive()?.spec !== spec) return next?.close()
+      bitmap?.close()
+      bitmap = next
+    } catch (cause) {
+      if (closed || getInteractive()?.spec !== spec) return
+      error = 'Drawing stopped · ' + String(cause.message ?? cause).slice(0, 180)
+      canvas.setAttribute('aria-label', error)
+    } finally {
+      painting = false
+    }
+  }
   function draw(now) {
     const current = getInteractive()
     if (current?.spec !== spec) return
@@ -231,6 +248,14 @@ export function attachVisual(canvas, spec, views) {
         ctx.fillRect(0, 0, width, height)
       }
       switch (view.type) {
+        case 'draw':
+          requestDrawing()
+          if (error) {
+            ctx.fillStyle = '#ffcb6c'
+            ctx.font = '13px monospace'
+            ctx.fillText(error, 8, height / 2, Math.max(1, width - 16))
+          } else if (bitmap) ctx.drawImage(bitmap, 0, 0, width, height)
+          break
         case 'meter':
         case 'spectrogram':
         case 'scope':
@@ -273,6 +298,8 @@ export function attachVisual(canvas, spec, views) {
   document.addEventListener('visibilitychange', refresh)
   return () => {
     cancelAnimationFrame(frame)
+    closed = true
+    bitmap?.close()
     observer.disconnect()
     inView.disconnect()
     document.removeEventListener('visibilitychange', refresh)

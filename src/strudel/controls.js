@@ -1,3 +1,5 @@
+import { installDrawing } from './drawing.js'
+
 // Worker-side bindings. Only serializable descriptors cross the port. Dynamic
 // input is sampled by the same query that creates the audible event.
 export const displays = [
@@ -151,7 +153,11 @@ export function installControls(core, tools, files) {
     (Array.isArray(key) ? key : String(key).split(':')).every((k) => inputs[keyIds.get(aliases(k))] === 1)
   const mousex = core.signal((t, controls) => controls?.mousex ?? 0)
   const mousey = core.signal((t, controls) => controls?.mousey ?? 0)
+  const drawing = installDrawing(core, () =>
+    add(spec.global, { type: 'draw', id: 'drawing', options: {} }),
+  )
   const bindings = {
+    ...drawing.bindings,
     sliderWithID,
     slider: (value) => core.pure(value),
     __phaseBeat,
@@ -206,6 +212,7 @@ export function installControls(core, tools, files) {
   }
   return {
     bindings,
+    paint: drawing.paint,
     instrument,
     record,
     sample(values) {

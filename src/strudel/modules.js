@@ -238,6 +238,15 @@ export async function compileSet(patterns, bpm, logTarget, patchSlugs, live, tem
   }
   const language = {
     raw, setClock,
+    paint(frame) {
+      setClock(frame.cycle, frame.cps, frame.seconds)
+      ui.sample(frame.inputs)
+      return ui.paint(frame, pattern)
+    },
+    hydraFrame(frame) {
+      setClock(frame.cycle, frame.bpm / 240, frame.time)
+      return hydra.frame(frame)
+    },
     interactive: ui.describe(),
     ...(hydra.scene && {hydra:hydra.scene,hydraValues:hydra.values}),
     ...(csound() && {csound:csound()}),

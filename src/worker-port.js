@@ -77,6 +77,11 @@ export function serve(port, { createClock, compileSources, compilePatterns, expo
           ...(language?.csound && {csound:language.csound}),
           ...(clock && language?.hydra && { hydra:language.hydra }),
         } })
+      } else if (data.paint && clock) {
+        const result = program.language.paint(data.paint)
+        port.postMessage({ result }, [result])
+      } else if (data.hydraFrame && clock) {
+        port.postMessage({ result: program.language.hydraFrame(data.hydraFrame) })
       } else if (data.timing) {
         port.postMessage({ result: clock.query(data.timing) })
       } else if (data.arc) {

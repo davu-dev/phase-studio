@@ -38,6 +38,8 @@ function openProgram(signal, samples, profile) {
   return {
     generation:samples?.generation,
     timing:timing=>request({timing}),
+    paint:paint=>request({paint}),
+    hydraFrame:hydraFrame=>request({hydraFrame}),
     dispatch:commit=>session.port.postMessage({commit}),
     deliver:commit=>request({commit,acknowledge:true}),
     composition(input) {
@@ -544,6 +546,24 @@ export function getActiveEvents() {
 export function getInteractive() {
   const s = current && displaySession()
   return s?.plan.dynamic && s.interactive ? {spec:s.interactive, events:s.events, inputs:s.inputs} : null
+}
+
+// Draw in the trusted set's own worker. Only pixels and numeric uniforms
+// cross back to the editor, and only while this revision is on screen.
+export async function paintFrame(spec, width, height) {
+  const s = current && displaySession()
+  if (!s || s.interactive !== spec) return
+  const offset = elapsed(s)
+  return s.program.paint({
+    width, height, cycle: clockTick(s, context.currentTime) / ticksPerCycle,
+    seconds: s.plan.offset + offset, cps: s.plan.rateAt(offset), inputs: s.inputs,
+  })
+}
+
+export async function getHydraFrame(scene, options) {
+  const s = current && displaySession()
+  if (!s || s.hydra !== scene) return []
+  return s.program.hydraFrame({ ...options, cycle: clockTick(s, context.currentTime) / ticksPerCycle })
 }
 
 export function getHydra() {

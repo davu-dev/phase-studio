@@ -74,6 +74,38 @@ osc(9, 0.12, 0.7).rotate(0.4, 0.1)
 $: note("d4 f4 a4 c5").s("sine").decay(0.2).sustain(0)`,
   },
   {
+    title: 'Tideglass',
+    group: 'Custom shader · Drawing · Hydra',
+    by: 'Phase Studio',
+    code: `// Draw the melody, then bend its reflection in Hydra.
+setcpm(24)
+await initHydra({feedStrudel:true})
+setFunction({
+  name:'tideGlass', type:'coord',
+  inputs:[{name:'swell', type:'float', default:0.03}],
+  glsl:'return _st + vec2(0., swell * sin(16. * _st.x + time));'
+})
+src(s0).tideGlass(({time}) => .025 + .02 * Math.sin(time)).out()
+
+note("d4 a4 f4 [c5 a4] e4 d4 a3 c4").s("triangle")
+  .gain(.34).attack(.015).decay(.32).sustain(.1).delay(.22)
+  .onPaint((ctx, time, haps) => {
+    const {width:w, height:h} = ctx.canvas
+    ctx.fillStyle = '#0b1326'
+    ctx.fillRect(0, 0, w, h)
+    for (const hap of haps) {
+      const phase = +hap.whole.begin - time
+      const x = w * (.5 + phase / 4)
+      const y = h * (.5 + .19 * Math.sin(+hap.whole.begin * 13))
+      ctx.strokeStyle = hap.isActive(time) ? '#ffce72' : '#60ddcf'
+      ctx.lineWidth = hap.isActive(time) ? 4 : 1.4
+      ctx.beginPath()
+      ctx.ellipse(x, y, h * .12, h * (.08 + Math.abs(phase) * .1), 0, 0, 2*Math.PI)
+      ctx.stroke()
+    }
+  })`,
+  },
+  {
     title: 'Small chapel',
     group: 'Csound · Organ · Live mix',
     code: `// Try Export audio or Record live mix.
