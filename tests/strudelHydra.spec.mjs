@@ -289,3 +289,25 @@ test('Hydra reports a refused media response and aborts an unfinished retry on S
   await page.locator('.stop').click()
   await expect.poll(() => page.evaluate(() => window.aborted)).toBe(true)
 })
+
+test('explicit vec2, vec3 and vec4 overrides color the expected WebGL channels', async ({ page }) => {
+  if (
+    !(await perform(
+      page,
+      `await initHydra()
+    setFunction({ name:'vectorPaint', type:'src', inputs:[
+      {name:'pair',type:'vec2',default:[0,0]},
+      {name:'triple',type:'vec3',default:[0,0,0]},
+      {name:'rgba',type:'vec4',default:[0,0,0,0]}
+    ], glsl:'return vec4(pair.y, triple.z, rgba.b, rgba.a);'})
+    vectorPaint([0,.25], [0,0,.5], [0,0,.75,1]).out()`,
+    ))
+  )
+    return
+  await expect
+    .poll(async () => {
+      const pixel = await centerPixel(page)
+      return pixel.map((channel) => Math.round(channel / 64))
+    })
+    .toEqual([1, 2, 3, 4])
+})

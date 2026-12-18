@@ -48,7 +48,25 @@ window.onmessage = ({ data, ports }) => {
       return steps.reduce((source, [name, ...args], i) => {
         if (!Object.hasOwn(registry, name) || (registry[name].type === 'src') !== (i === 0))
           throw Error('Unknown Hydra source.')
-        return source[name](...args.map(argument))
+        const inputs = registry[name].inputs
+        return source[name](
+          ...args.map((value, index) => {
+            const type = inputs[index]?.type
+            // The pinned runtime treats array overrides as timed sequences
+            // and requires vec4 overrides to be sources. Encode only finite
+            // components as constants here, keeping float sequences intact.
+            if (!Array.isArray(value) || !type?.startsWith('vec')) return argument(value)
+            if (value.length !== Number(type[3]) || !value.every(Number.isFinite))
+              throw Error('Invalid Hydra vector.')
+            if (type === 'vec4') return h.solid(...value)
+            return (
+              type +
+              '(' +
+              value.map((n) => (Number.isInteger(n) && Math.abs(n) < 1e21 ? n + '.0' : String(n))).join(',') +
+              ')'
+            )
+          }),
+        )
       }, h)
     }
     // The bundled renderer omits regl's compile checks and Hydra's out()

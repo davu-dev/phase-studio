@@ -99,7 +99,7 @@ export function installHydra(core, scope = globalThis) {
   const api = {}
   const saved = new Map()
   const signals = []
-  const callbacks = []
+  let callbacks = []
   const encoder = new TextEncoder()
   api.frame = (props) =>
     callbacks.map((fn) => {
@@ -164,11 +164,38 @@ export function installHydra(core, scope = globalThis) {
       scene.display = target ? output(target) : -1
     }
     const chains = new WeakMap()
+    // Keep uncommitted chains private. Re-index only reachable callbacks
+    // after each out(), including nested chains shared across outputs.
+    const functions = new WeakMap()
+    let outputs = {}
+    function commit(target, steps) {
+      if (api.scene !== scene) throw Error('Create the Hydra patch in the current run.')
+      const next = { ...outputs, [output(target)]: steps }
+      const ids = new Map()
+      function bind(value) {
+        if (functions.has(value)) {
+          if (!ids.has(value)) ids.set(value, ids.size)
+          return { callback: ids.get(value) }
+        }
+        if (value?.chain) return { chain: encode(value.chain) }
+        return value
+      }
+      function encode(chain) {
+        return chain.map(([name, ...args]) => [name, ...args.map(bind)])
+      }
+      const graph = {}
+      for (const [index, chain] of Object.entries(next)) graph[index] = encode(chain)
+      if (ids.size > 32) throw Error('Use up to 32 Hydra callbacks.')
+      outputs = next
+      callbacks = Array.from(ids.keys(), (key) => functions.get(key))
+      scene.callbacks = ids.size
+      scene.outputs = graph
+    }
     function argument(value) {
       if (typeof value === 'function') {
-        if (callbacks.length >= 32) throw Error('Use up to 32 Hydra callbacks.')
-        scene.callbacks = callbacks.push(value)
-        return { callback: callbacks.length - 1 }
+        const key = { callback: 0 }
+        functions.set(key, value)
+        return key
       }
       if (scene.audio && Number.isInteger(value?.band) && value.band >= 0 && value.band < 8)
         return { band: value.band }
@@ -189,12 +216,25 @@ export function installHydra(core, scope = globalThis) {
     let count = 0
     function append(chain, name, args) {
       if (++count > 96 || args.length > 12) throw Error('Simplify this Hydra patch.')
+      const shader = scene.shaders?.find((entry) => entry.name === name)
+      if (shader) {
+        const offset = shader.type === 'combine' || shader.type === 'combineCoord' ? 1 : 0
+        shader.inputs.forEach(({ type }, index) => {
+          const value = args[index + offset]
+          if (
+            type.startsWith('vec') &&
+            Array.isArray(value) &&
+            (value.length !== Number(type[3]) || !value.every(Number.isFinite))
+          )
+            throw Error('Hydra ' + type + ' expects ' + type[3] + ' finite numbers.')
+        })
+      }
       const steps = [...chain, [name, ...args.map(argument)]]
       if (JSON.stringify(steps).length > 24000) throw Error('Hydra patch exceeds the visual budget.')
       const patch = {
         __proto__: methods,
         out(target = synth.o0) {
-          scene.outputs[output(target)] = steps
+          commit(target, steps)
         },
       }
       chains.set(patch, steps)

@@ -210,3 +210,33 @@ test('a video exceeding the size limit releases its URL without starting the dec
   assert.equal(played, false)
   assert.equal(revoked, 'blob:clip')
 })
+
+test('only reachable callbacks run once, including shared nested chains and replaced outputs', async () => {
+  const scope = {}
+  const api = installHydra({}, scope)
+  await scope.initHydra()
+  scope.osc(() => NaN)
+  scope.osc(() => NaN).out()
+  scope.solid().out()
+  assert.deepEqual(api.frame({}), [])
+  let count = 0
+  const branch = scope.noise(() => ++count)
+  scope.solid().modulate(branch).out(scope.o1)
+  scope.shape().blend(branch).out()
+  assert.deepEqual(api.frame({}), [1])
+  assert.equal(api.scene.callbacks, 1)
+  assert.deepEqual(structuredClone(api.scene).outputs[0][1][1].chain[0][1], { callback: 0 })
+  scope.solid().out(scope.o1)
+  assert.deepEqual(api.frame({}), [2])
+  scope.solid().out()
+  assert.deepEqual(api.frame({}), [])
+})
+
+test('custom vector input lengths match the declared shader type', async () => {
+  const scope = {}
+  installHydra({}, scope)
+  await scope.initHydra()
+  scope.setFunction({ ...shader, inputs: [{ name: 'v', type: 'vec2', default: [0, 0] }] })
+  assert.throws(() => scope.prism_2([1, 2, 3]), /vec2/)
+  assert.throws(() => scope.prism_2([NaN, 0]), /vec2/)
+})
