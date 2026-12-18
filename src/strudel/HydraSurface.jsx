@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { devices } from '../platform/devices.js'
 import { frequencyBands, openVisualMedia } from '../platform/sensors.js'
-import { getAnalyser, getHydra, getPosition, getLiveBpm, getHydraValues } from '../engine.js'
+import { openRemoteMedia } from '../platform/visualMedia.js'
+import { getAnalyser, getHydra, getHydraFrame, getPosition, getLiveBpm, getHydraValues } from '../engine.js'
 
 // Load the pinned browser build only for a committed performance using Hydra.
 async function graphicsFrame() {
@@ -23,7 +24,13 @@ function Screen({ scene }) {
   const media = useRef()
   const [status, setStatus] = useState('')
   const [notice, setNotice] = useState('')
-  const camera = scene.media === 'camera'
+  const remote = scene.media === 'video' || scene.media === 'image'
+  const labels = {
+    camera: ['Enable camera', 'Stop camera'],
+    screen: ['Share screen', 'Stop sharing'],
+    image: ['Load image', 'Remove image'],
+    video: ['Load video', 'Stop video'],
+  }
   function release() {
     media.current?.controller.abort()
     media.current = null
@@ -39,7 +46,14 @@ function Screen({ scene }) {
     setNotice('')
     setStatus('pending')
     try {
-      request.draw = await openVisualMedia(scene.media, controller.signal, release)
+      function failed(message) {
+        if (media.current !== request) return
+        release()
+        setNotice(message)
+      }
+      request.draw = remote
+        ? await openRemoteMedia(scene.media, scene.url, controller.signal, failed)
+        : await openVisualMedia(scene.media, controller.signal, release)
       if (!controller.signal.aborted) setStatus('active')
     } catch (e) {
       if (controller.signal.aborted) return
@@ -56,6 +70,14 @@ function Screen({ scene }) {
       id
     const { port1, port2 } = new MessageChannel()
     const bytes = new Uint8Array(1024)
+    const mouse = { x: 0, y: 0, buttons: 0 }
+    function pointer(event) {
+      const rect = target.getBoundingClientRect()
+      mouse.x = ((event.clientX - rect.left) * 960) / rect.width
+      mouse.y = ((event.clientY - rect.top) * 360) / rect.height
+      mouse.buttons = event.buttons
+    }
+    if (scene.callbacks) window.addEventListener('pointermove', pointer)
     function visibility() {
       if (document.hidden) release()
     }
@@ -70,7 +92,9 @@ function Screen({ scene }) {
     graphicsFrame()
       .then((html) => {
         if (closed) return
-        target.onload = () => target.contentWindow?.postMessage(scene, '*', [port2])
+        const { outputs, display, shaders, feed } = scene
+        const patch = { outputs, display, shaders, feed, media: !!scene.media }
+        target.onload = () => target.contentWindow?.postMessage(patch, '*', [port2])
         target.srcdoc = html
       })
       .catch(() => fail('Hydra is unavailable in this browser.'))
@@ -81,20 +105,41 @@ function Screen({ scene }) {
       last = now
       ready = false
       const request = media.current
-      let bitmap, bands
+      const time = getPosition()
+      const bpm = getLiveBpm()
+      const values = getHydraValues()
+      let bitmap, bands, numbers
       if (scene.audio === 'mic') bands = devices.micBands()
       else if (scene.audio === 'mix' && getAnalyser()) {
         getAnalyser().getByteFrequencyData(bytes)
         bands = frequencyBands(bytes)
       }
+      if (scene.callbacks) {
+        try {
+          numbers = await getHydraFrame(scene, { time, bpm, bands, width: 960, height: 360, mouse })
+          if (closed || getHydra() !== scene) return
+          if (
+            !Array.isArray(numbers) ||
+            numbers.length !== scene.callbacks ||
+            !numbers.every(Number.isFinite)
+          )
+            throw Error('Expected a finite number from each function.')
+        } catch (e) {
+          if (!closed) fail('Hydra callback failed. ' + e.message)
+          return
+        }
+      }
       try {
         const source = scene.feed
           ? target.parentElement.querySelector('[data-strudel-visual]')
-          : request?.draw?.()
+          : request?.draw?.(time)
         if (source?.width && source.height && globalThis.createImageBitmap)
           bitmap = await createImageBitmap(source)
-      } catch {
-        // Retain the previous texture on a transient frame read failure.
+      } catch (error) {
+        if (remote && media.current === request && request) {
+          release()
+          setNotice(error.message)
+        }
       }
       if (closed) return bitmap?.close()
       if (request?.controller.signal.aborted) {
@@ -103,16 +148,14 @@ function Screen({ scene }) {
       }
       if (bitmap && scene.feed) target.dataset.feed = 'active'
       if (bitmap && scene.media) target.dataset.media = scene.media
-      const clearMedia = !!target.dataset.media && !media.current
+      const clearMedia = !!target.dataset.media && !media.current?.draw
       if (clearMedia) delete target.dataset.media
-      port1.postMessage(
-        { time: getPosition(), bpm: getLiveBpm(), values: getHydraValues(), bitmap, bands, clearMedia },
-        bitmap ? [bitmap] : [],
-      )
+      port1.postMessage({ time, bpm, values, numbers, bitmap, bands, clearMedia }, bitmap ? [bitmap] : [])
     }
     id = requestAnimationFrame(draw)
     return () => {
       closed = true
+      window.removeEventListener('pointermove', pointer)
       document.removeEventListener('visibilitychange', visibility)
       window.removeEventListener('pagehide', release)
       release()
@@ -146,19 +189,16 @@ function Screen({ scene }) {
           zIndex: 0,
         }}
       />
-      {(camera || scene.media === 'screen') && (
+      {scene.media && (
         <div className="hydra-media">
           <button className="secondary" onClick={enable}>
-            {status === 'pending'
-              ? 'Cancel'
-              : status === 'active'
-                ? camera
-                  ? 'Stop camera'
-                  : 'Stop sharing'
-                : camera
-                  ? 'Enable camera'
-                  : 'Share screen'}
+            {status === 'pending' ? 'Cancel' : labels[scene.media][status === 'active' ? 1 : 0]}
           </button>
+          {remote && (
+            <span className="hydra-address" dir="ltr" title={scene.url}>
+              {scene.url}
+            </span>
+          )}
           {notice && <span role="status">{notice}</span>}
         </div>
       )}
