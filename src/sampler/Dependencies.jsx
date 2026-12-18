@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { zonePitch } from '../strudel/sampleRegistry'
 import { checkSpace, maxWavBytes } from '../platform/media'
 import { checkBackupLimits } from '../studio/song'
 import { download } from '../project'
@@ -142,7 +143,7 @@ export default function Dependencies({song, host, readAsset, update, busy, run, 
       const stage = host.begin(song,{signal,readAsset})
       await stage.setup()
       if (stage.registry.get(entry.name)?.revision!==entry.revision) throw Error('Pin played samples first to include code-defined maps.')
-      await stage.resolveSample(entry.name,'',index,zone.root)
+      await stage.resolveSample(entry.name,'',index,zonePitch(zone))
       await save(stage.snapshot({onlyNew:true}),signal)
       stage.commit()
     })
@@ -152,7 +153,7 @@ export default function Dependencies({song, host, readAsset, update, busy, run, 
       const stage = host.begin(song,{signal,readAsset,refresh:true})
       await stage.setup()
       for (const hit of locks.hits) {
-        if (!await stage.resolveSample(hit.selector,hit.bank,hit.variant ?? hit.index,{freq:hit.targetHz}))
+        if (!await stage.resolveSample(hit.selector,hit.bank,hit.variant ?? hit.index,{freq:hit.targetHz,velocity:hit.layerVelocity == null ? undefined : hit.layerVelocity/127}))
           throw Error('No longer available · '+label(hit)+'. The saved revision is unchanged.')
       }
       check(signal)
@@ -183,7 +184,7 @@ export default function Dependencies({song, host, readAsset, update, busy, run, 
           <small>{hit.attribution} · {hit.license} · {hit.rootHz.toFixed(2)} Hz</small>
           <small>{hit.url} · Revision {compact(hit.revision)} · SHA-256 {hit.digest}</small>
           {review && <small>Previous SHA-256 {locks.hits.find(h=>h.selector===hit.selector && h.bank===hit.bank &&
-            (h.variant ?? h.index)===(hit.variant ?? hit.index) && h.targetHz===hit.targetHz)?.digest ?? 'new hit'}</small>}
+            (h.variant ?? h.index)===(hit.variant ?? hit.index) && h.targetHz===hit.targetHz && (hit.layerVelocity==null || h.url===hit.url))?.digest ?? 'new hit'}</small>}
           {!review && missing?.includes(hit.digest) && <label className="secondary">
             Missing · Relink {label(hit)}
             <input type="file" disabled={!!busy} onChange={e=>{

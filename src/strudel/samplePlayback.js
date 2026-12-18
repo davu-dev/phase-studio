@@ -39,6 +39,21 @@ export function planSample(event, registry, clock = {}) {
   const e = event.value
   const p = event.sample ?? registry?.get(sampleKey(soundKey(e.s ?? e.sound), e.bank))
   if (!p) return
+  if (p.layers) {
+    // Each region can reach EOF independently. Keep a single event in the
+    // scheduler and history, live while any constituent source is audible.
+    const layers = []
+    for (const [index, sample] of p.layers.entries()) {
+      const part = planSample({ ...event, sample }, registry, { ...clock, sampleRate:sample.sampleRate })
+      if (part) layers.push({ ...part, index })
+    }
+    if (!layers.length) return
+    return {
+      ...layers[0], assetId:p.assetId, rootHz:p.rootHz, layers,
+      length:Math.max(...layers.map(l => l.length)),
+      remaining:Math.max(...layers.map(l => l.remaining)),
+    }
+  }
   const speed = control(e.speed, 1)
   if (!speed) return
   const frames = p.trimFrames ? p.trimFrames.end - p.trimFrames.start : p.frames

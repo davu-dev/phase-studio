@@ -1,18 +1,18 @@
 import { orchestraLoader } from './orchestras.js'
 import presets from '../strudel/dsp/presets.json' with { type: 'json' }
-import { sampleVoice } from '../sampler/voice.js'
+import { sampleVoice, onSampleEnded } from '../sampler/voice.js'
 import { liveContext, releaseAudio, startTransport } from '../liveAudio.js'
 import { sha256, maxWavBytes } from './media.js'
 import { shabda, speechRequest, sampleURL, mapEntries, addCredits, validateAudio, matchSelection } from '../strudel/sampleMaps.js'
 import { verifyLocks, verifySelections } from '../sampler/dependencies.js'
 export { sampleURL, speechRequest } from '../strudel/sampleMaps.js'
-import { aliasBanks, sampleKey, checkLocks, checkPacks, selectSample } from '../strudel/sampleRegistry.js'
+import { aliasBanks, sampleKey, checkLocks, checkPacks, selectSamples, zonePitch } from '../strudel/sampleRegistry.js'
 import { cdn, dirt, manifests } from '../strudel/defaultSamples.js'
 
 const MiB = 1024 * 1024
 const encoder = new TextEncoder()
 // Distinct pitches can share today's root but select different zones on refresh.
-const choiceKey = hit => JSON.stringify([hit.selector,hit.bank,hit.variant ?? hit.index,hit.rootHz,hit.targetHz])
+const choiceKey = hit => JSON.stringify([hit.selector,hit.bank,hit.variant ?? hit.index,hit.rootHz,hit.targetHz,hit.url,hit.layerVelocity])
 async function bounded(signal, task, ms, reason) {
   signal.throwIfAborted()
   const control = new AbortController()
@@ -294,22 +294,31 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
         if (!Number.isFinite(+pitch.wt)) throw Error('Use a wavetable position between 0 and 1.')
         index = Math.round(Math.max(0, Math.min(1, +pitch.wt)) * (entry.zones[0].urls.length - 1))
       }
-      const hit = selectSample(entry,selector,bank,index,pitch)
-      if ((Number.isFinite(index) || typeof index==='string' && index.length<=128 && !/[\x00-\x1f]/.test(index))
-          && index!==hit.index) hit.variant = index
-      if (!loaded.has(hit.url)) loaded.set(hit.url,load(hit.url))
-      Object.assign(hit, await loaded.get(hit.url), rights.get(hit.url))
-      signal.throwIfAborted()
+      const choices = selectSamples(entry,selector,bank,index,pitch)
+      // Stage the entire note before any of its layers can be pinned.
+      for (const hit of choices) {
+        if ((Number.isFinite(index) || typeof index==='string' && index.length<=128 && !/[\x00-\x1f]/.test(index))
+            && index!==hit.index) hit.variant = index
+        if (!loaded.has(hit.url)) loaded.set(hit.url,load(hit.url))
+        Object.assign(hit, await loaded.get(hit.url), rights.get(hit.url))
+        signal.throwIfAborted()
+      }
+      const [hit] = choices
       // An older transport may finish scheduling its decoded file, but
       // cannot put that choice back into the reconnected folder's cache.
-      if ((reconnectedAt.get(hit.sourceId) ?? 0) < generation) hits.set(choiceKey(hit),hit)
+      if ((reconnectedAt.get(hit.sourceId) ?? 0) < generation) {
+        for (const choice of choices) hits.set(choiceKey(choice),choice)
+      }
       if (hits.size > 4096) throw Error('Too many sample choices. Split this performance.')
       // Keep loop metadata in the pinned manifest instead of duplicating
       // it in the portable hit schema. Return a separate playback copy.
       if (entry.wavetable) return { ...hit, wavetable:true }
       if (entry.zones[0].soundfont) {
-        const zone = entry.zones.find(z => z.urls.includes(hit.url))
-        return { ...hit, soundfont:zone.soundfont }
+        const layers = choices.map(choice => {
+          const zone = entry.zones.find(z => z.urls.includes(choice.url))
+          return { ...choice, soundfont:zone.soundfont }
+        })
+        return layers.length > 1 ? { ...layers[0], layers } : layers[0]
       }
       return hit
     }
@@ -437,13 +446,13 @@ export async function previewPack(host, song, entry, zone, index, readAsset, vol
     const run = host.begin(song,{signal,readAsset})
     run.registry.set(entry.name,entry)
     run.attach(ctx)
-    const [hit] = await Promise.all([run.resolveSample(entry.name,'',index,zone.root), startTransport(ctx,signal)])
+    const [hit] = await Promise.all([run.resolveSample(entry.name,'',index,zonePitch(zone)), startTransport(ctx,signal)])
     signal.throwIfAborted()
-    voice = sampleVoice(ctx, run.buffers.get(hit.assetId), hit, (hit.soundfont || hit.wavetable) ? { duration:1.5 } : {})
+    voice = sampleVoice(ctx, run.buffers.get(hit.assetId), hit, (hit.soundfont || hit.wavetable) ? { duration:1.5, buffers:run.buffers } : {})
     voice.output.connect(gain).connect(ctx.destination)
     gain.gain.value = volume
     await bounded(signal, () => new Promise(resolve => {
-      voice.source.onended = resolve
+      onSampleEnded(voice,resolve)
     }))
   } finally {
     voice?.stop()

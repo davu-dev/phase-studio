@@ -73,7 +73,12 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
       clock.gateLimit = Infinity
     }
     const playback = planSample(event, instruments, clock)
-    if (playback && !atEntry) preparePlayback(ctx, buffer, sample, playback, reserve)
+    if (playback && !atEntry) {
+      if (playback.layers) {
+        for (const part of playback.layers)
+          preparePlayback(ctx, samples.buffers.get(part.assetId), sample.layers[part.index], part, reserve)
+      } else preparePlayback(ctx, buffer, sample, playback, reserve)
+    }
     return playback
   }
   async function preload(events) {

@@ -100,20 +100,58 @@ function groupOutput(ctx, groups, source, input, start, plan) {
   return output
 }
 
+// A stereo pair or stack is one note to the mixer, even if an attack
+// finishes before its sustaining layers. Choke sibling notes just once.
+function layeredVoice(ctx, settings, event, plan) {
+  const output = ctx.createGain()
+  const voices = []
+  try {
+    for (const part of plan.layers) {
+      const sample = settings.layers[part.index]
+      const buffer = event.buffers?.get(sample.assetId)
+      if (!buffer) throw Error('Relink the missing SF2 layer before playing this pattern.')
+      const voice = sampleVoice(ctx, buffer, sample, {
+        ...event, plan:{ ...part, stack:part.stack || voices.length > 0, chokeElapsed:plan.chokeElapsed },
+      })
+      voices.push(voice)
+      voice.output.connect(output)
+    }
+  } catch (error) {
+    for (const voice of voices) voice.stop()
+    throw error
+  }
+  return {
+    output, sources:voices.map(v => v.source), length:plan.length,
+    release() { for (const voice of voices) voice.release() },
+    stop(time) { for (const voice of voices) voice.stop(time) },
+  }
+}
+
+export function onSampleEnded(hit, done) {
+  let active = hit.sources.length
+  for (const source of hit.sources) source.addEventListener('ended', () => {
+    if (!--active) done()
+  }, { once:true })
+}
+
 export function sampleVoice(ctx, buffer, settings, event) {
   const { start = ctx.currentTime, groups } = event
   const plan = event.plan ?? planSample({ sample:settings, value:event.value ?? {} }, null,
     { ...event, sampleRate:buffer.sampleRate })
   if (!plan) return
+  if (plan.layers) return layeredVoice(ctx, settings, event, plan)
   const { rate:speed, offset, length, elapsed, remaining, gate, loop, adsr } = plan
-  const { audio, gain } = preparePlayback(ctx, buffer, settings, plan, event.reserve)
-  const source = ctx.createBufferSource()
-  source.buffer = audio
-  source.playbackRate.value = speed
-  source.loop = loop
-  if (loop) {
-    source.loopStart = plan.loopStart
-    source.loopEnd = plan.loopEnd
+  const { audio, gain:preparedGain } = preparePlayback(ctx, buffer, settings, plan, event.reserve)
+  const gain = preparedGain * (settings.soundfont?.gain ?? 1)
+  const source = event.createSource ? event.createSource(ctx, audio, plan) : ctx.createBufferSource()
+  if (!event.createSource) {
+    source.buffer = audio
+    source.playbackRate.value = speed
+    source.loop = loop
+    if (loop) {
+      source.loopStart = plan.loopStart
+      source.loopEnd = plan.loopEnd
+    }
   }
   const envelope = ctx.createGain()
   source.connect(envelope)
@@ -138,10 +176,14 @@ export function sampleVoice(ctx, buffer, settings, event) {
   source.start(start, offset)
   schedule(gate)
   if (Number.isFinite(event.gateLimit)) source.stop(start + Math.min(remaining + .01, event.gateLimit))
-  const output = groupOutput(ctx, groups, source, envelope, start, plan)
+  let output = groupOutput(ctx, groups, source, envelope, start, plan)
+  if (settings.soundfont?.pan) {
+    output = output.connect(ctx.createStereoPanner())
+    output.pan.value = settings.soundfont.pan
+  }
   let finished = Number.isFinite(length)
   return {
-    source, output, length, speed,
+    source, sources:[source], output, length, speed,
     release() {
       if (finished || !loop) return
       finished = true

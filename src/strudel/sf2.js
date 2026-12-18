@@ -1,7 +1,7 @@
 import { waveHeader } from '../engine-encoding.js'
 
-// Read SoundFont 2's RIFF tables locally. One melodic preset, one sample layer
-// per key at velocity 90. No executable data or external references.
+// Read the RIFF tables locally. Preserve coincident zones as independent
+// sample voices so each can have its own root, gain, channel and loop.
 function check(ok) {
   if (!ok) throw Error('Invalid or unsupported SF2 bank. Choose an uncompressed PCM SoundFont.')
 }
@@ -52,7 +52,7 @@ function tables(bytes) {
     return { name: name || 'Preset ' + (index + 1), index, program: word(pos + 20), bank: word(pos + 22) }
   }).filter((p) => p.program < 128 && p.bank < 128)
 
-  function extract(index) {
+  function extract(index, legacy = false) {
     const preset = choices.find((p) => p.index === index)
     check(preset)
     const inst = table('inst', 22),
@@ -93,19 +93,20 @@ function tables(bytes) {
           Math.min(...[p, s].map((g) => (g.get(k) ?? 0x7f00) >> 8)),
         ]
         const [min, max] = range(44)
-        if (min > 90 || max < 90) continue
+        if (min > max || (legacy && (min > 90 || max < 90))) continue
+        check(max <= 127)
         const [low, high] = range(43)
         if (low > high) continue
         check(high <= 127)
-        // SoundFonts often stack stereo channels or simultaneous layers.
-        // Keep the first matching layer, without mapping any uncovered keys twice.
-        if (zones.some((z) => z.keyRangeLow <= low && z.keyRangeHigh >= high)) continue
-        if (zones.some((z) => z.keyRangeLow <= high && z.keyRangeHigh >= low))
-          throw Error('Partially overlapping SF2 layers need a simpler preset.')
+        // Reconnect pre-layering projects without changing their chosen
+        // samples, manifest hash or original folder slots.
+        if (legacy && zones.some((z) => z.keyRangeLow <= low && z.keyRangeHigh >= high)) continue
+        if (zones.length >= 2048) throw Error('Choose a smaller SF2 preset with up to 2,048 zones.')
         const id = s.get(53)
         check(id < shdr.count)
         const head = shdr(id)
-        check([1, 2, 4, 8].includes(word(head + 44)))
+        const type = word(head + 44)
+        check([1, 2, 4, 8].includes(type))
         const amount = (op) => signed(s.get(op) ?? 0) + signed(p.get(op) ?? 0)
         const offset = (at, op, coarse) => long(head + at) + amount(op) + 32768 * amount(coarse)
         const start = offset(20, 0, 4),
@@ -113,14 +114,24 @@ function tables(bytes) {
         const sampleRate = long(head + 36),
           frames = end - start
         check(start >= 0 && frames > 1 && end * 2 <= pcm.length && sampleRate >= 8000 && sampleRate <= 192000)
-        check((allocated += frames * 2) <= 64 * 1024 ** 2)
+        if ((allocated += frames * 2) > 64 * 1024 ** 2)
+          throw Error('Choose an SF2 preset with up to 64 MiB of sample data.')
         const root = s.get(58) ?? view.getUint8(head + 40)
         check(root <= 127)
         const loop = (s.get(54) ?? 0) & 1
         const loopStart = loop ? offset(28, 2, 45) - start : 0,
           loopEnd = loop ? offset(32, 3, 50) - start : 0
         check(!loop || (loopStart >= 0 && loopStart < loopEnd && loopEnd <= frames))
+        // A stereo pair is normally addressed by two instrument zones.
+        // Respect explicit pan, otherwise route the channel by shdr type.
+        const channel = type === 4 ? -500 : type === 2 ? 500 : 0
+        const pan = (s.has(17) ? signed(s.get(17)) : channel) + signed(p.get(17) ?? 0)
+        const attenuation = Math.max(0, Math.min(1440, amount(48))) // centibels
         zones.push({
+          velocityLow: min,
+          velocityHigh: max,
+          gain: 10 ** (-attenuation / 200),
+          pan: Math.max(-1, Math.min(1, pan / 500)),
           midi: preset.program,
           keyRangeLow: low,
           keyRangeHigh: high,

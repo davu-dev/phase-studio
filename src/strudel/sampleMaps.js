@@ -1,6 +1,6 @@
 import presets from './dsp/presets.json' with { type: 'json' }
 import { cdn, manifests } from './defaultSamples.js'
-import { aliasBanks, sampleEntries, sampleKey, selectSample } from './sampleRegistry.js'
+import { aliasBanks, sampleEntries, sampleKey, selectSamples } from './sampleRegistry.js'
 
 export const shabda = 'https://shabda.ndre.gr/'
 const licenses = new Map([
@@ -132,6 +132,8 @@ export function lockedRegistry(song, rights = new Map()) {
 export function matchSelection(registry, hit) {
   const entry = registry.get(sampleKey(hit.selector,hit.bank))
   if (!entry) return false
-  const nearest = selectSample(entry,hit.selector,hit.bank,hit.variant ?? hit.index,{freq:hit.targetHz})
-  return ['selector','bank','index','sourceId','revision','url','rootHz'].every(k=>nearest[k] === hit[k])
+  const velocity = hit.layerVelocity == null ? undefined : hit.layerVelocity / 127
+  const matches = selectSamples(entry,hit.selector,hit.bank,hit.variant ?? hit.index,{freq:hit.targetHz,velocity})
+  return matches.some(choice =>
+    ['selector','bank','index','sourceId','revision','url','rootHz','layerVelocity'].every(k=>choice[k] === hit[k]))
 }

@@ -72,14 +72,15 @@ export async function fontPrograms(file) {
   return (await openBank(file)).choices
 }
 
-export async function importSoundfont(file, id = crypto.randomUUID(), index) {
+export async function importSoundfont(file, id = crypto.randomUUID(), index, previous) {
   const bank = /\.sf2$/i.test(file?.name) && (await openBank(file))
   if (bank) index ??= bank.choices[0].index
   if (!file || !file.size || (!bank && file.size > 16 * 1024 ** 2))
     throw Error('Choose a WebAudioFont preset up to 16 MiB.')
   const bytes = bank ? bank.bytes : await file.arrayBuffer()
-  const preset = bank ? bank.extract(index) : readPreset(new TextDecoder().decode(bytes))
-  if (!Array.isArray(preset?.zones) || !preset.zones.length || preset.zones.length > 128) throw invalid()
+  const layered = bank && (!previous || previous.layered === true)
+  const preset = bank ? bank.extract(index, !layered) : readPreset(new TextDecoder().decode(bytes))
+  if (!Array.isArray(preset?.zones) || !preset.zones.length || (!bank && preset.zones.length > 128)) throw invalid()
   const program = preset.zones[0].midi
   if (!Number.isInteger(program) || !programs[program])
     throw Error('The preset needs a General MIDI program from 0 to 127.')
@@ -111,7 +112,8 @@ export async function importSoundfont(file, id = crypto.randomUUID(), index) {
     )
       throw invalid()
     const root = (originalPitch - coarseTune * 100 - fineTune) / 100
-    const key = keyName(Math.min(high, Math.max(low, Math.round(root))))
+    const note = keyName(Math.min(high, Math.max(low, Math.round(root))))
+    const key = layered && paths[note] ? note + ':' + handles.size : note
     if (paths[key]) throw Error('Overlapping SoundFont zones are unsupported. Choose a single preset.')
     const path = 'folder:' + id + '/' + handles.size
     handles.set(path, bank ? zone.pcm : sampleFile(zone))
@@ -123,9 +125,12 @@ export async function importSoundfont(file, id = crypto.randomUUID(), index) {
       root,
       start: loop ? loopStart / sampleRate : 0,
       end: loop ? loopEnd / sampleRate : 0,
+      ...(layered && (zone.velocityLow || zone.velocityHigh < 127 || zone.gain !== 1 || zone.pan)
+        ? { velocityLow:zone.velocityLow, velocityHigh:zone.velocityHigh, gain:zone.gain, pan:zone.pan }
+        : {}),
     }
   }
-  const map = { [selector]: paths, _soundfont: { digest: await sha256(bytes), zones, ...(bank && { index }) } }
+  const map = { [selector]: paths, _soundfont: { digest: await sha256(bytes), zones, ...(bank && { index }), ...(layered && { layered:true }) } }
   return { folder: { id, name: selector, map }, handles }
 }
 

@@ -4,7 +4,7 @@ import { SuperdoughAudioController } from './dsp/superdoughoutput.mjs'
 import { withController } from './dsp/audioContext.mjs'
 import { createOutputs } from './outputs.js'
 import { voices, validateVoice } from './instruments.js'
-import { sampleVoice } from '../sampler/voice.js'
+import { sampleVoice, onSampleEnded } from '../sampler/voice.js'
 import { drumBuffer, drumNames } from '../synthDrums.js'
 import { soundKey, eventSpeed } from '../synthVoices.js'
 
@@ -30,25 +30,22 @@ function sampleSource(ctx, media, event, sample) {
   const buffer = (event.sample ? media.packBuffers : media.buffers).get(sample.assetId)
   if (!buffer) throw Error('Relink the missing sample before playing this pattern.')
   return (start, onEnded) => {
-    const hit = sampleVoice(ctx, buffer, sample, { ...event, start, plan: event.samplePlan, groups: media.groups })
+    const hit = sampleVoice(ctx, buffer, sample, { ...event, start, plan: event.samplePlan, groups: media.groups, buffers:media.packBuffers })
     if (!hit) return
     let node = hit.output
     if (sample.soundfont) {
       node = node.connect(new GainNode(ctx, { gain: 0.3 }))
-      getPitchEnvelope(hit.source.detune, event.value, start, start + hit.length)
+      for (const source of hit.sources) getPitchEnvelope(source.detune, event.value, start, start + hit.length)
     }
-    const vibrato = getVibratoOscillator(hit.source.detune, event.value, start)
-    hit.source.addEventListener(
-      'ended',
-      () => {
-        vibrato?.stop()
-        onEnded()
-      },
-      { once: true },
-    )
+    const vibrato = getVibratoOscillator(hit.sources[0].detune, event.value, start)
+    if (vibrato) for (const source of hit.sources.slice(1)) vibrato.nodes.vib_gain[0].connect(source.detune)
+    onSampleEnded(hit, () => {
+      vibrato?.stop()
+      onEnded()
+    })
     return {
       node,
-      nodes: { source: [hit.source], ...vibrato?.nodes },
+      nodes: { source: hit.sources, ...vibrato?.nodes },
       stop: hit.stop,
       end: start + (event.samplePlan?.remaining ?? hit.length),
     }

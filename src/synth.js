@@ -1,4 +1,4 @@
-import { sampleVoice } from './sampler/voice.js'
+import { sampleVoice, onSampleEnded } from './sampler/voice.js'
 import { secondsAt } from './studio/time.js'
 import { loadBuffer } from './sampler/buffers.js'
 import { factoryPatches, clamp, number, periodicWave, validatePatch } from './synthPatches.js'
@@ -334,12 +334,12 @@ export function createSynth(ctx, destination, patches = [], media) {
       const buffers = hit ? media?.packBuffers ?? media?.buffers : media?.buffers
       const buffer = preview?.buffer ?? buffers?.get(sample.assetId)
       if (!buffer) return
-      sampled = sampleVoice(ctx, buffer, sample, { value:e, plan, start, gateLimit, elapsed, groups,
+      sampled = sampleVoice(ctx, buffer, sample, { value:e, plan, start, gateLimit, elapsed, groups, buffers:preview?.buffers ?? buffers,
         duration: preview ? preview.seconds ?? Infinity : duration })
       if (!sampled) return
       signal = sampled.output
       length = sampled.length
-      pitchParams.push(sampled.source.detune)
+      for (const source of sampled.sources) pitchParams.push(source.detune)
     } else if (drum) {
       const hit = createSource(ctx.createBufferSource())
       hit.buffer = drumBuffer(
@@ -532,12 +532,13 @@ export function createSynth(ctx, destination, patches = [], media) {
       sampled?.stop(at)
       for (const source of sources) source.stop(at)
     }
-    const primary = sampled?.source ?? sources[0]
-    primary.onended = () => {
+    const ended = () => {
       if (sampled) for (const source of sources) source.stop()
       voices.delete(stopSources)
       panner.disconnect()
     }
+    if (sampled) onSampleEnded(sampled, ended)
+    else sources[0].onended = ended
     voices.add(stopSources)
     for (const source of sources) source.start(start)
     if (sampled) return preview ? sampled : true
@@ -641,7 +642,7 @@ export function previewEvent({ midi: note, velocity = 0.8, sound, sample:control
       const hit = await stage.resolveSample(sound,value.bank,value.n,value)
       signal.throwIfAborted()
       const buffer = stage.buffers.get(hit.digest)
-      release = audition(value, {sample:hit,buffer,seconds})
+      release = audition(value, {sample:hit,buffer,seconds,buffers:stage.buffers})
       if (released) release()
     }
     preview().catch(error=>{

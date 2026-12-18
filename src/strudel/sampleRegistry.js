@@ -16,9 +16,25 @@ function midi(note) {
 }
 const hz = n => 440 * 2 ** ((n-69)/12)
 
+function validRegion(region, layered) {
+  const base = ['low','high','root','start','end']
+  if (shape(region,base)) return true
+  return layered && shape(region,[...base,'velocityLow','velocityHigh','gain','pan']) &&
+    Number.isInteger(region.velocityLow) && Number.isInteger(region.velocityHigh) &&
+    region.velocityLow >= 0 && region.velocityLow <= region.velocityHigh && region.velocityHigh <= 127 &&
+    region.gain >= 0 && region.gain <= 1 && Math.abs(region.pan) <= 1
+}
+
+export function zonePitch(zone) {
+  const region = zone.soundfont
+  if (region?.velocityLow == null) return zone.root
+  return { note:zone.root, velocity:Math.max(region.velocityLow,Math.min(90,region.velocityHigh))/127 }
+}
+
 export function sampleEntries(map, resolve, meta) {
   if (!object(map)) throw Error('Expected a Strudel sample map.')
   const font = map._soundfont
+  const layered = font?.layered === true
   if (font && (!hash(font.digest) || !object(font.zones) ||
       meta && !meta.sourceId?.startsWith('folder:'))) throw Error('Invalid local SoundFont map.')
   let count = 0
@@ -29,7 +45,7 @@ export function sampleEntries(map, resolve, meta) {
     const zones = []
     const add = (value, note) => {
       const paths = Array.isArray(value) ? value : [value]
-      const root = note == null ? 36 : midi(note)
+      const root = note == null ? 36 : midi(layered ? note.replace(/:\d+$/, '') : note)
       count += paths.length
       if (!paths.length || !paths.every(string) || !Number.isFinite(root) || Math.abs(root) > 256)
         throw Error('Invalid sample map for ' + name)
@@ -37,7 +53,7 @@ export function sampleEntries(map, resolve, meta) {
       const zone = { note, root, urls: paths.map(path => resolve(path, spec._base)) }
       if (font) {
         const region = font.zones[note]
-        if (!shape(region,['low','high','root','start','end']) || !Object.values(region).every(Number.isFinite) ||
+        if (!validRegion(region,layered) || !Object.values(region).every(Number.isFinite) ||
             region.low < 0 || region.low > root || region.high < root || region.high > 127 ||
             Math.abs(region.root) > 256 || region.start < 0 || region.start > region.end || region.end > 600 ||
             paths.length !== 1) throw Error('Invalid SoundFont zone.')
@@ -50,7 +66,7 @@ export function sampleEntries(map, resolve, meta) {
     } else add(spec)
     if (!zones.length) throw Error('Missing sample zones for ' + name)
     const wavetable = map._wave?.kind === 'table' && meta?.sourceId?.startsWith('folder:')
-    entries.push({ ...meta, ...(wavetable && { wavetable:true }), name: sampleKey(name), original:name, zones })
+    entries.push({ ...meta, ...(layered && { layered }), ...(wavetable && { wavetable:true }), name: sampleKey(name), original:name, zones })
   }
   if (!entries.length) throw Error('Sample map contains no sounds.')
   return entries
@@ -71,21 +87,38 @@ export function aliasBanks(registry, map) {
   for (const entry of aliases) registry.set(entry.name, entry)
 }
 
-export function selectSample(entry, selector, bank, n, pitch = {}) {
+export function selectSamples(entry, selector, bank, n, pitch = {}) {
   const { freq, note } = typeof pitch === 'object' ? pitch : { note: pitch }
   const font = entry.zones[0].soundfont
   const target = typeof freq === 'number' ? 69 + 12*Math.log2(freq/440) : midi(note ?? (font ? 48 : 36))
   if (!Number.isFinite(target) || Math.abs(target) > 256) throw Error('Invalid sample pitch.')
-  const nearest = font ? entry.zones.find(({soundfont:z}) => z.low <= target + 1e-8 && target < z.high + 1 - 1e-8)
-    : entry.zones.reduce((a,b) => Math.abs(a.root-target) <= Math.abs(b.root-target) ? a : b)
-  if (!nearest) throw Error('No SoundFont zone for this pitch.')
-  const size = nearest.urls.length
-  const index = ((Number.isFinite(+n) ? Math.round(+n) : 0) % size + size) % size
-  return {
-    selector: sampleKey(selector), bank: bank ? sampleKey(bank) : '', index, rootHz: hz(nearest.soundfont?.root ?? nearest.root),
-    targetHz: hz(target), url: nearest.urls[index], sourceId: entry.sourceId, revision: entry.revision,
-    license: entry.license, attribution: entry.attribution,
+  const inRange = ({soundfont:z}) => z.low <= target + 1e-8 && target < z.high + 1 - 1e-8
+  let selected, layerVelocity
+  if (entry.layered) {
+    layerVelocity = pitch.velocity == null ? 90 : Math.round(127 * Math.min(1, Math.max(0, +pitch.velocity)))
+    selected = entry.zones.filter(zone => inRange(zone) &&
+      (zone.soundfont.velocityLow ?? 0) <= layerVelocity && layerVelocity <= (zone.soundfont.velocityHigh ?? 127))
+    if (selected.length > 64) throw Error('SF2 exceeds 64 simultaneous layers for this note.')
+    if (!selected.length) throw Error('No SoundFont zone for this pitch and velocity.')
+  } else {
+    const nearest = font ? entry.zones.find(inRange)
+      : entry.zones.reduce((a,b) => Math.abs(a.root-target) <= Math.abs(b.root-target) ? a : b)
+    if (!nearest) throw Error('No SoundFont zone for this pitch.')
+    selected = [nearest]
   }
+  return selected.map(zone => {
+    const size = zone.urls.length
+    const index = ((Number.isFinite(+n) ? Math.round(+n) : 0) % size + size) % size
+    return {
+      selector: sampleKey(selector), bank: bank ? sampleKey(bank) : '', index, rootHz: hz(zone.soundfont?.root ?? zone.root),
+      targetHz: hz(target), url: zone.urls[index], sourceId: entry.sourceId, revision: entry.revision,
+      license: entry.license, attribution: entry.attribution, ...(entry.layered && { layerVelocity }),
+    }
+  })
+}
+
+export function selectSample(...args) {
+  return selectSamples(...args)[0]
 }
 
 export function checkPacks(packs) {
@@ -119,7 +152,9 @@ export function checkLocks(locks) {
   const digests = new Map()
   for (const hit of locks.hits) {
     if (!shape(hit,['selector','bank','index','rootHz','targetHz','url','sourceId','revision','license','attribution',
-        'digest','assetId','byteLength','sampleRate','frames','channels',...(v2 && hit?.variant!=null ? ['variant'] : [])]) ||
+        'digest','assetId','byteLength','sampleRate','frames','channels',...(v2 && hit?.variant!=null ? ['variant'] : []),
+        ...(v2 && hit?.layerVelocity!=null ? ['layerVelocity'] : [])]) ||
+        (hit.layerVelocity!=null && (!Number.isInteger(hit.layerVelocity) || hit.layerVelocity<0 || hit.layerVelocity>127)) ||
         (hit.variant!=null && !Number.isFinite(hit.variant) && !(string(hit.variant) && hit.variant.length<=128)) ||
         ids.get(hit.sourceId) !== hit.revision || !hash(hit.revision) || !hash(hit.digest) || hit.digest !== hit.assetId ||
         (digests.has(hit.url) && digests.get(hit.url) !== hit.digest) ||
