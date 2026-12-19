@@ -2,7 +2,9 @@
 
 [Open Phase on GitHub Pages](https://davu-dev.github.io/phase-studio/)
 
-Phase is a browser-based DAW built around Strudel. Every project uses Strudel for patterns, with Phase providing the timeline, mixer, Sound Lab, recording and export. Click **Play** to hear a four-bar instrumental arrangement of the drop from Porter Robinson’s “Language”. The five files separate the lead, piano, chords, bass and drums. At 128 BPM, four cycles export one 7.5-second phrase. Edit the melody, then press **⌘ Enter** to update. **⌘ .** stops the music.
+Phase is a browser-based DAW built around Strudel. On a first visit, press **Play** to hear [Night Transit](https://davu-dev.github.io/phase-studio/?demo=night-transit), a 16-bar arrangement at 124 BPM in C minor. Its six tracks and 17 clips use built-in instruments. On desktop, select a clip to edit the piano roll or drum grid below the timeline. Edits update every linked placement. Use **Make independent** in the inspector to change just one clip.
+
+Phase reopens your last project. Choose **Night Transit** in the left browser to open the example alongside your work. The project menu also contains **Language**, a four-bar Live arrangement of the drop from Porter Robinson’s “Language”. Its five Strudel files separate the lead, piano, chords, bass and drums. Edit the melody, then press **⌘ Enter** to update. **⌘ .** stops the music.
 
 Projects stay in your browser. To move work to another copy of Phase, choose **Export → Project backup** in the original, then **Import** the `.phase.json` or `.phase.zip` in the destination. Phase does not upload projects to GitHub. Use a build with sampler support to open an audio project.
 

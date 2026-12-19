@@ -40,7 +40,6 @@
 }
 .studio-actions .inspector-toggle[aria-pressed=true] { border-color:#5a847b; background:#243b38; box-shadow:none }
 .studio-actions .capture-menu svg:last-child { width:11px }
-.studio-actions button.key-readout { color:var(--accent); font:12px var(--mono) }
 .capture-note { padding:6px 10px; max-width:225px; font-size:12px; color:var(--muted) }
 .studio-shell .tree { padding:0 9px 9px }
 .browser-title, .filter-project { display:flex; align-items:center; justify-content:space-between; gap:7px }
@@ -111,7 +110,6 @@
 @media(max-width:1159px) {
   .studio-inspector { position:absolute; z-index:10; right:0; inset-block:0; width:min(300px,90vw); box-shadow:-8px 0 28px #0004 }
   .details-scrim { position:absolute; inset:0; z-index:9; background:#0006 }
-  .workspace-strip .key-readout { display:none }
   .workspace-strip button { padding-inline:8px; gap:5px }
 }
 @media(max-width:900px) {
@@ -151,6 +149,9 @@
   position:fixed; right:16px; bottom:38px; width:min(345px,calc(100vw - 28px)); z-index:20;
   padding:17px; border:1px solid #465956; border-radius:12px; box-shadow:0 10px 35px #0007;
   background:linear-gradient(135deg,#203131,#1c232c 48%); max-height:calc(100dvh - 70px); overflow:auto;
+}
+@media(min-width:1160px) {
+  .tour-card[data-invite] { width:264px; right:10px; bottom:38px }
 }
 .tour-card.place-left { right:auto; left:14px }
 .tour-header,.tour-actions { display:flex; align-items:center; gap:9px }
@@ -220,3 +221,97 @@
   .studio-shell .bottom .wave-mode { gap:2px; padding-inline:3px }
 }
 .studio-shell .bottom header .icon:nth-last-child(2) { display:inline-flex }
+
+/* Put the project, musical clock and transport on one baseline. */
+.identity .project-selector > span { text-align:left; line-height:1.25 }
+.project-selector small { display:block; font-size:10px; margin-top:2px; font-weight:450; color:var(--muted) }
+.project-selector small::after { content:attr(data-mode) }
+.project-selector small::before, .dock-identity i {
+  content:""; display:inline-block; width:5px; height:5px; border-radius:50%; margin-right:5px;
+  vertical-align:2px; background:var(--accent);
+}
+.transport .record-timeline { width:34px; height:34px; color:#fc9296; background:var(--control); border:1px solid var(--border) }
+.transport-meter, .transport-key {
+  display:flex; flex-direction:column; align-items:flex-start; margin-inline:5px; gap:2px;
+  font-size:13px; font-weight:550; font-variant-numeric:tabular-nums;
+}
+.transport-meter small, .transport-key small, .transport .tempo::before {
+  font:500 9px/12px var(--mono); text-transform:uppercase; color:var(--muted); letter-spacing:.65px;
+}
+.transport-key select {
+  font:inherit; font-size:12px; margin-left:-3px; border:none; height:18px; padding:0;
+  border-radius:3px; background:var(--bar); color:var(--text); cursor:pointer;
+}
+.transport-key select:hover { background:var(--control) }
+@media(min-width:1160px) {
+  .transport .tempo:not(:has(small)) { flex-direction:column; align-items:flex-start; gap:1px }
+  .transport .tempo:not(:has(small))::before { content:"Tempo" }
+  .transport .tempo:not(:has(small)) :is(svg,span) { display:none }
+  .transport .tempo input { width:54px; text-align:left }
+}
+.playback-readout {
+  color:var(--muted); font-size:11px; padding:6px 14px; margin-right:6px; border-right:1px solid var(--border);
+}
+.playback-readout strong { margin-left:3px; color:var(--text); font-weight:550 }
+.studio-shell .dock-identity { font:500 11.5px 'Inter Variable',sans-serif; gap:4px; max-width:23%; color:var(--muted) }
+.dock-identity span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.dock-identity i { background:var(--track); border-radius:2px; width:8px; height:8px; flex:none; margin:0 }
+.dock-identity svg { flex:none }
+.studio-inspector .inspector-scroll section, .studio-inspector .inspector-output { padding:10px 12px }
+.studio-inspector .inspector-scroll h4 { margin:0 0 8px }
+.studio-inspector .clip-portal h4 { margin-bottom:0 }
+.studio-inspector .inspector.clip-portal { gap:7px }
+.studio-inspector .inspector.clip-portal .clip-tools button { min-height:27px; height:27px; padding:0 3px }
+.studio-inspector .clip-fields { gap:6px 7px }
+.studio-inspector .channel-detail label {
+  display:grid; grid-template-columns:1fr 40%; align-items:center; gap:8px; margin-top:9px;
+}
+.studio-inspector .channel-detail .range { margin:0 }
+@media(max-width:1159px) {
+  .playback-readout { display:none }
+  .transport-meter, .transport-key { margin-inline:1px }
+}
+@media(max-width:960px) {
+  .transport-key, .transport-meter, .studio-actions .action-search { display:none }
+}
+@media(max-width:710px) {
+  .project-selector small, .transport .record-timeline, .studio-shell .dock-identity { display:none }
+}
+
+/* Compact source editor below the timeline. The full editor retains its larger hit areas. */
+.studio-shell .clip-editor { --label:44px; font-size:11px; background:var(--bg); overflow:auto }
+.clip-editor .phrase-heading, .clip-editor .grid-tools {
+  background:var(--bar); padding:2px 8px; gap:8px; flex:none; flex-wrap:nowrap; align-items:center;
+  white-space:nowrap; min-height:29px; overflow-x:auto; scrollbar-width:thin;
+}
+.clip-editor :is(.grid-tools,.phrase-heading) > * { flex-shrink:0 }
+.clip-editor .phrase-info, .clip-editor .grid-tools label { flex-direction:row; align-items:center }
+.clip-editor .phrase-heading strong { font-size:12px; margin-right:1px }
+.clip-editor .phrase-heading strong svg { display:none }
+.clip-editor :is(.grid-tools,.phrase-heading) button { font-size:11px; min-height:24px; padding:0 6px; gap:5px }
+.clip-editor .phrase-heading > .secondary { height:24px; margin:0; order:1 }
+.clip-editor .grid-zoom { order:0; margin-left:auto }
+.clip-editor .grid-zoom .icon { width:24px; padding:0 }
+.clip-editor .grid-tools .tool-set { padding:0; flex-grow:0 }
+.clip-editor .grid-tools label { font-size:11px; gap:4px }
+.clip-editor .grid-tools :is(select,input) { height:23px; padding:1px 4px; font-size:11px; border-radius:4px; background:var(--control) }
+.clip-editor .grid-tools input { width:54px }
+.clip-editor .music-scroll { --ruler:21px; min-height:72px; scrollbar-width:thin }
+.clip-editor .grid-ruler .ruler-steps { display:none }
+.clip-editor .grid-ruler strong { font-size:10px; padding:0 5px }
+.clip-editor .grid-ruler strong svg { display:none }
+.clip-editor .grid-ruler .bar-marker { min-height:20px; height:20px; font:500 10px/20px var(--mono) }
+.clip-editor .music-scroll:not(.kit-scroll) { --row:13px }
+.clip-editor .music-scroll:not(.kit-scroll) .music-grid { --lane-width:max(100% - var(--label), var(--bars) * 170px) }
+.clip-editor .pitch-key { padding:0 5px; font-size:9px }
+.clip-editor .pitch-lane { background-color:#1c232b; border-color:#13161b }
+.clip-editor .black .pitch-lane { background-color:#151a20 }
+.clip-editor .roll-note {
+  border-radius:2px; border-color:color-mix(in srgb,var(--track),white 20%); font-size:9px;
+  background:color-mix(in srgb,var(--track) calc(32% + var(--velocity) * 50%), #29383b);
+}
+.clip-editor .roll-note span { padding-left:2px }
+@media(max-width:710px) {
+  .clip-editor .music-scroll:not(.kit-scroll) { --row:22px }
+  .clip-editor .phrase-info > span { display:none }
+}

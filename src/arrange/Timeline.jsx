@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   AudioLines, ScanLine, Copy, Flag, Link2, Plus, Redo2, Repeat2, Scissors, Trash2,
   Undo2, Unlink, VolumeX, X, ListMusic, Repeat, MousePointer2, Pencil, Scan,
-  FolderPlus, Gauge,
+  FolderPlus, Gauge, Workflow,
 } from 'lucide-react'
 import { FolderRow, folderRows, TrackFolders } from './TrackFolders.jsx'
 import { Conductor, MapStrip } from './Conductor.jsx'
@@ -22,6 +23,7 @@ import { checkLoop, songEnd } from '../studio/transport'
 import { addClip, arrangeParts, clipEdit, makeIndependent, moveClip, newClip, splitClip } from './placements'
 import './timeline.css'
 import './region-speed.css'
+import './arrangement.css'
 
 const beats = tick => +(tick / beat).toFixed(4)
 const title = p => baseName(p.name) || p.name
@@ -146,10 +148,59 @@ function railsFor(clips) {
   return { items, count: ends.length || 1 }
 }
 
+// A section runs to the next distinct marker. Keep markers at the same tick
+// individually selectable without changing their saved positions.
+function Sections({ markers, span, percent, selected, select, locate }) {
+  const groups = new Map()
+  for (const marker of markers) {
+    if (!groups.has(marker.tick)) groups.set(marker.tick, [])
+    groups.get(marker.tick).push(marker)
+  }
+  const starts = [...groups.keys()].sort((a, b) => a - b)
+  return <div className="sections song-sections">
+    {starts.map((tick, i) => <div key={tick} style={{
+      left: percent(tick), width: percent((starts[i + 1] ?? span) - tick),
+    }}>
+      {groups.get(tick).map(marker =>
+        <button key={marker.id} title={marker.name} aria-pressed={selected === marker.id}
+          onClick={() => { select(marker.id); locate(tick) }}><span>{marker.name}</span></button>)}
+    </div>)}
+  </div>
+}
+
+function TrackName({ track, index, items, patterns, byPattern }) {
+  const kind = p => p?.modular ? 'nodes' : p?.kind
+  const kinds = new Set(items.map(({ clip }) => clip.assetId ? 'audio' : kind(byPattern.get(clip.patternId))))
+  const type = kinds.size > 1 ? 'mixed' : kinds.size ? [...kinds][0] : kind(patterns.find(p => p.homeTrackId === track.id))
+  const badge = { notes:'MIDI', drums:'DRUM', code:'CODE', audio:'AUDIO', nodes:'NODES', mixed:'MIX' }[type]
+  return <strong title={track.name}>
+    {type === 'audio' ? <AudioLines /> : type === 'nodes' ? <Workflow /> : type === 'mixed' ? <ListMusic />
+      : type ? <PatternIcon kind={type} /> : <small>{String(index + 1).padStart(2, '0')}</small>}
+    <span>{title(track)}</span><small>{badge}</small>
+  </strong>
+}
+
+// A portal keeps the same control handlers and timeline key bindings in both
+// layouts. The waveform stays full width even with a narrow Inspector.
+function ClipSettings({ host, current, recording, waveform, children }) {
+  const docked = !!(host && current)
+  const controls = <div className={'inspector' + (docked ? ' clip-portal' : recording ? ' audio-inspector' : '')}
+    role="group" aria-label={current ? 'Clip settings' : 'Timeline selection'}>
+    {docked && <h4>Placement</h4>}
+    {children}
+    {!docked && waveform}
+  </div>
+  if (!docked) return controls
+  return <>
+    {createPortal(controls, host)}
+    {waveform && <div className="audio-inspector timeline-wave">{waveform}</div>}
+  </>
+}
+
 export default function Timeline({
   song, visible, playing, bpm, position, locate, selection, setSelection,
   selected, select, readAsset, mediaRevision, placeRecording, recorder, onTranscribe, onEditRecording,
-  history, travel, update, notify, openFile, setDialog, openCapture, patternMenu, tools, stopForEdit,
+  history, travel, update, notify, openFile, setDialog, openCapture, patternMenu, tools, stopForEdit, settingsHost,
 }) {
   const [snap, setSnap] = useState(beat / 4)
   const [dialog, showDialog] = useState(null)
@@ -419,6 +470,7 @@ export default function Timeline({
   return (
     <section className={'timeline' + (visible ? '' : ' hidden')} onKeyDown={keyDown} aria-label="Timeline" tabIndex={-1}>
       <div className="timeline-tools" role="group" aria-label="Timeline tools">
+        <strong className="arrange-heading">Arrangement</strong>
         <IconButton title="Undo project edit" disabled={!history.canUndo} onClick={() => travel('undo')}><Undo2 /></IconButton>
         <IconButton title="Redo project edit" disabled={!history.canRedo} onClick={() => travel('redo')}><Redo2 /></IconButton>
         <b className="divide" />
@@ -461,7 +513,7 @@ export default function Timeline({
         </>}
       </div>}
       <div className="timeline-scroll" ref={scroll} style={{
-        '--marker-height': markers.length ? '28px' : '0px',
+        '--marker-height': markers.length ? '24px' : '0px',
         '--map-height': hasMaps ? '24px' : '0px',
         '--band-height': range && cycle ? '30px' : range || cycle ? '16px' : '0px',
       }}>
@@ -473,21 +525,23 @@ export default function Timeline({
         }} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}>
           {mapped && <MeterLines {...{ grid, span, stride, percent }} />}
           <div className="ruler-row">
-            <div className="rail-label">
-              <button title="Edit selection" aria-pressed={selected === 'range' && !!selection} onClick={() => {
-                const start = round(cursor())
-                if (!selection) setSelection({ start, end: start + barSize(start) })
-                select('range')
-              }}><Scan />Range</button>
-              {loop && <button aria-label="Edit loop" title="Edit loop" aria-pressed={selected === 'loop'} onClick={() => select('loop')}><Repeat />Loop</button>}
+            <div className="rail-label ruler-labels">
+              {hasMaps && <span>Tempo / meter</span>}
+              {!!markers.length && <span>Sections</span>}
+              <div>
+                <span>Bars / beats</span>
+                <button title="Edit selection" aria-label="Range" aria-pressed={selected === 'range' && !!selection} onClick={() => {
+                  const start = round(cursor())
+                  if (!selection) setSelection({ start, end: start + barSize(start) })
+                  select('range')
+                }}><Scan /></button>
+                {loop && <button aria-label="Edit loop" title="Edit loop" aria-pressed={selected === 'loop'} onClick={() => select('loop')}><Repeat /></button>}
+              </div>
             </div>
             <div className="ruler" ref={ruler}>
               {mapped && <MeterLines {...{ grid, span, stride, percent }} />}
               <MapStrip song={song} percent={percent} open={openConductor} />
-              <div className="sections">
-                {markers.map(m => <button key={m.id} title={m.name} style={{ left: percent(m.tick) }}
-                  onClick={() => { select(m.id); locate(m.tick) }}><Flag />{m.name}</button>)}
-              </div>
+              <Sections {...{ markers, span, percent, selected, select, locate }} />
               <div className="bars" title="Click to locate or drag to select" onPointerDown={e => begin(e, 'ruler')}>
                 {Array.from({ length: Math.ceil(bars / stride) }, (_, i) => {
                   const number = i * stride + 1, tick = grid.tick(number)
@@ -516,11 +570,14 @@ export default function Timeline({
             return <div className="track-row" key={track.id} data-row={track.id} data-folder={track.folderId}
               style={{ '--track': track.color, '--rails': count }}>
               <div className="rail-label">
-                <strong title={track.name}><small aria-hidden="true">{String(index + 1).padStart(2, '0')}</small>{title(track)}</strong>
+                <TrackName {...{ track, index, items, patterns, byPattern }} />
                 <button title="Mute track" aria-label={'Mute track ' + track.name} aria-pressed={!!track.muted}
                   onClick={() => mix({ muted: !track.muted, solo: false })}>M</button>
                 <button title="Solo track" aria-label={'Solo track ' + track.name} aria-pressed={!!track.solo}
                   onClick={() => mix({ solo: !track.solo, muted: false })}>S</button>
+                <span className="track-level" title="Track volume in dB" style={{ '--volume': track.volume * 100 + '%' }}>
+                  {track.volume ? (20 * Math.log10(track.volume)).toFixed(1) : '−∞'}
+                </span>
                 <MenuButton className="icon" title={'Add clip to ' + track.name} menu={<>
                   <h4>Place at playhead</h4>
                   {patterns.map(p => <button key={p.id}
@@ -553,8 +610,9 @@ export default function Timeline({
                       if (!asset) openFile(clip.patternId)
                       else locate(clip.start)
                     }}>
-                    {clip.muted ? <VolumeX /> : asset ? <AudioLines /> : links.get(clip.patternId) > 1 ? <Link2 /> : <PatternIcon kind={pattern.kind} />}
+                    {clip.muted ? <VolumeX /> : asset ? <AudioLines /> : pattern.modular ? <Workflow /> : <PatternIcon kind={pattern.kind} />}
                     <span className="clip-name">{title(source)}</span>
+                    {links.get(clip.patternId) > 1 && <Link2 className="clip-linked" aria-label="Linked pattern" />}
                     {!asset && <PatternPreview clip={clip} previews={previews} label={(clip.muted ? 'Muted · ' : '')+length}/>}
                     {asset && <ClipWaveform {...{ clip, asset, bpm: clock, overviews }} />}
                     {asset && clip.region?.playbackRate != null &&
@@ -580,8 +638,10 @@ export default function Timeline({
           </div>
         </div>
       </div>
-      <div className={'inspector' + (recording ? ' audio-inspector' : '')} role="group"
-        aria-label={current ? 'Clip settings' : 'Timeline selection'}>
+      <ClipSettings host={visible ? settingsHost : null} current={current} recording={recording}
+        waveform={recording && visible && <RegionEditor key={'wave-' + current.id} clip={current} asset={recording}
+          {...{ song, selection, select, assets, clips, bpm: clock, readAsset, mediaRevision, edit, apply, notify, onTranscribe, onEditRecording }}
+          send={trimFrames => setDialog({ kind: 'make-instrument', asset: recording, trimFrames })} />}>
         {current ? <>
           <div className="clip-tools">
             {recording ? <button aria-label="Locate audio start" title="Locate audio start" onClick={() => locate(current.start)}>
@@ -620,9 +680,6 @@ export default function Timeline({
           </div>
           {recording && <RegionSpeed clip={current} asset={recording} grid={grid} error={preview?.error}
             change={mode => resize(current.length, mode)} />}
-          {recording && visible && <RegionEditor key={'wave-' + current.id} clip={current} asset={recording}
-            {...{ song, selection, select, assets, clips, bpm: clock, readAsset, mediaRevision, edit, apply, notify, onTranscribe, onEditRecording }}
-            send={trimFrames => setDialog({ kind: 'make-instrument', asset: recording, trimFrames })} />}
         </> : marker ? <div className="clip-fields">
           <button title="Rename section" onClick={() => changeMarker(marker)}><Flag />{marker.name}</button>
           <Position grid={grid} name="Start" tick={marker.tick}
@@ -638,7 +695,7 @@ export default function Timeline({
           <span>{clips.length ? 'Select a clip to edit it.' : 'Choose a bar to move the playhead.'}</span>
           <span>Drag across the ruler to select a range.</span>
         </div>}
-      </div>
+      </ClipSettings>
       {dialog?.kind === 'folder' && <TrackFolders {...{ song, apply, close }} folder={dialog.folder} failure={dialog.failure} />}
       {dialog?.kind === 'conductor' && <Conductor {...{ song, grid, apply, close, stopForEdit }}
         cursor={dialog.tick} failure={dialog.failure} />}

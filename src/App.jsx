@@ -2,6 +2,9 @@ import { orchestraSource } from './strudel/csound.js'
 import { Splitter, usePanelSizes, useWindowWidth } from './workspace/Layout'
 import { Tooltips, Walkthrough, firstVisit } from './workspace/Guide'
 import Inspector from './workspace/Inspector'
+import { firstStudio, initialClip, isDemo } from './workspace/start'
+import { nightTransit } from './workspace/nightTransit'
+import Browser from './workspace/Browser'
 import { Compass, Maximize2, Minimize2, ListMusic, Infinity as Live, PanelRight, SlidersVertical, Workflow, Scan, Square } from 'lucide-react'
 import Workspace from './strudel/Workspace.jsx'
 import Connections, { ReturnIndicator } from './strudel/Connections'
@@ -17,17 +20,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AudioLines,
   Cable,
-  CircleHelp,
   ArrowUpRight,
-  PanelsTopLeft,
   LibraryBig,
   ScanLine,
   Piano,
-  BookOpen,
   Check,
   CheckCheck,
   ChevronDown,
-  ChevronRight,
   CodeXml,
   Copy,
   Download,
@@ -36,11 +35,9 @@ import {
   FileMusic,
   LayoutGrid,
   Folder,
-  Keyboard,
   PanelLeft,
   PanelLeftClose,
   Pencil,
-  Play,
   Plus,
   Redo2,
   Search,
@@ -116,7 +113,6 @@ import {
   newFile,
   fileName,
   baseName,
-  soundColors,
   mixLevel,
   calculatedTempo,
   replaceTempo,
@@ -137,23 +133,8 @@ import {
   clearPerformanceTrace, getPerformanceTrace, beginPerformance, finishPerformance,
 } from './engine'
 import { recoverAudio } from './liveAudio'
-import { newPatch, previewNote, stopPreview, setPreviewVolume, patchSlug, waveSamples } from './synth'
+import { newPatch, stopPreview, setPreviewVolume, patchSlug, waveSamples } from './synth'
 
-function MiniWave({ osc }) {
-  const data = React.useMemo(() => waveSamples(osc, 40), [osc])
-  return (
-    <svg width="36" height="18" viewBox="0 0 40 18" className="mini-wave" aria-hidden="true">
-      <polyline
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.65"
-        points={Array.from(data, (y, i) => i + ',' + (9 - y * 7)).join(' ')}
-      />
-    </svg>
-  )
-}
 function Minimap({ code, go }) {
   const lines = code.split('\n', 400)
   return (
@@ -210,7 +191,7 @@ async function openSession() {
   let store
   try {
     store = await openStore()
-    const initial = await store.start()
+    const initial = await store.start(firstStudio)
     initial.studio.projects.forEach(checkLive)
     return { initial, store }
   } catch (error) {
@@ -257,11 +238,18 @@ function StudioView({ initial, store }) {
   const [searchGroups, setSearchGroups] = useState({})
   const [sizes, resizeSide] = usePanelSizes()
   const width = useWindowWidth()
-  const [inspector, inspect] = useState(() => width >= 1220)
+  const overlay = width < 1160
+  const [inspector, inspect] = useState(() => !overlay)
+  const openingClip = song => overlay ? undefined : initialClip(song)
+  // A floating inspector should never cover the timeline after a resize.
+  useEffect(() => {
+    if (overlay) inspect(false)
+  }, [overlay])
   const [referenceKeys, setReferenceKeys] = useState(() => {
     try { return JSON.parse(localStorage.getItem('phase.referenceKeys')) || {} } catch { return {} }
   })
-  const referenceKey = referenceKeys[project.id] || ''
+  const demo = isDemo(project)
+  const referenceKey = referenceKeys[project.id] ?? (demo ? 'C minor' : '')
   function setReferenceKey(value) {
     const keys = { ...referenceKeys, [project.id]:value }
     setReferenceKeys(keys)
@@ -289,20 +277,19 @@ function StudioView({ initial, store }) {
   const [cursor, setCursor] = useState({ line: 1, col: 1 }),
     [err, setError] = useState(null),
     [logs, setLogs] = useState([])
-  const [panel, setPanel] = useState(project.mode === 'arrange' ? '' : 'Visualizer'),
+  const [panel, setPanel] = useState(() => openingClip(project) ? 'Clip' : project.mode === 'arrange' ? '' : 'Visualizer'),
     [expanded, setExpanded] = useState(false)
-  const dockHeight = Math.round(Math.min(340, innerHeight * (width <= 680 ? 0.265 : innerHeight <= 780 ? 0.27 : 0.32)))
+  const dockHeight = Math.round(Math.min(340, innerHeight * (panel === 'Clip' ? 0.34 : width <= 680 ? 0.265 : innerHeight <= 780 ? 0.27 : 0.32)))
   const height = sizes.bottom ?? dockHeight
   const [space, setSpace] = useState(innerHeight)
   const maxHeight = Math.max(110, Math.floor(Math.min(space * .55, space - 215)))
   const showLeft = explorer && !focus
   const showRight = inspector && !focus && view !== 'lab'
-  const overlay = width < 1160
   const sideLimit = Math.min(480, Math.round(width * .36))
   const leftLimit = Math.max(202, Math.min(sideLimit, width - 540 - (showRight && !overlay ? 230 : 0)))
-  const leftSize = clamp(sizes.left ?? Math.round(width * .16), 202, leftLimit)
+  const leftSize = clamp(sizes.left ?? Math.round(width * .14), 202, leftLimit)
   const rightLimit = Math.max(230, Math.min(sideLimit, width - 540 - (showLeft ? leftSize : 0)))
-  const rightSize = clamp(sizes.right ?? Math.round(width * .185), 230, rightLimit)
+  const rightSize = clamp(sizes.right ?? Math.round(width * .175), 230, rightLimit)
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setSpace(entry.contentRect.height))
     observer.observe(panelRef.current)
@@ -365,7 +352,25 @@ function StudioView({ initial, store }) {
     finally { setPrint(null) }
   }
   const [reviewTake, setReviewTake] = useState(null)
-  const [selectedItem, selectItem] = useState(null)
+  const [selectedItem, selectItem] = useState(() => openingClip(project)?.id ?? null)
+  const [settingsHost, setSettingsHost] = useState(null)
+  useEffect(() => {
+    if (overlay && panel === 'Clip') setPanel('')
+  }, [overlay])
+  const selectedClip = view === 'timeline' && project.clips.find(c => c.id === selectedItem)
+  const dockFile = selectedClip && files.find(f => f.id === selectedClip.patternId && f.kind)
+  const dockPanel = panel === 'Clip' && !dockFile ? '' : panel
+  // Follow the clip without changing the separate source editor's open tabs.
+  function selectPlacement(id) {
+    selectItem(id)
+    const clip = project.clips.find(c => c.id === id)
+    if (!clip || overlay || focus) return
+    if (files.some(f => f.id === clip.patternId && f.kind)) setPanel('Clip')
+    else if (panel === 'Clip') setPanel('')
+  }
+  useEffect(() => {
+    if (panel === 'Clip' && !dockFile && expanded) setExpanded(false)
+  }, [panel, !!dockFile, expanded])
   const [position, setPosition] = useState(0),
     [selection, setSelection] = useState(null),
     [pausedPerformance, setPausedPerformance] = useState(null),
@@ -867,17 +872,48 @@ function StudioView({ initial, store }) {
     halt()
     trusted.current = null
     clearPerformanceTrace()
-    selectItem(null)
+    selectItem(openingClip(p)?.id ?? null)
     setSelection(null)
     setLogs([])
     setError(null)
     setExpanded(false)
-    setPanel(p.mode === 'arrange' ? '' : 'Visualizer')
+    setPanel(openingClip(p) ? 'Clip' : p.mode === 'arrange' ? '' : 'Visualizer')
     setView(p.mode === 'arrange' ? 'timeline' : 'editor')
     collapse({})
     state.changeProject(p, extra.projects, extra.leaveId, extra.edits, extra.media)
     return true
   }
+  const [requestedDemo, requestDemo] = useState(null)
+  function openDemo() {
+    if (recording || reviewTake || print) return notify('Finish capture before opening the example.')
+    const existing = studio.projects.find(isDemo)
+    const example = existing ?? nightTransit(unique('Night Transit', studio.projects))
+    if (project.id !== example.id && !changeProject(example)) return
+    requestDemo(example.id)
+  }
+  // Switch playback only after the correct project owns the edit history.
+  // A normal project switch or reload still respects the saved playback mode.
+  useEffect(() => {
+    if (requestedDemo !== project.id) return
+    requestDemo(null)
+    switchMode('arrange')
+    const clip = openingClip({ ...project, mode:'arrange' })
+    selectItem(clip?.id ?? null)
+    if (clip) setPanel('Clip')
+    if (!overlay) {
+      inspect(true)
+      showExplorer(true)
+    }
+  }, [requestedDemo, project.id])
+  useEffect(() => {
+    // An explicit demo link opens the example alongside saved projects.
+    // A subsequent ordinary reload should reopen the user's last project.
+    const url = new URL(location.href)
+    if (initial.error || url.hash.startsWith('#phase=') || url.searchParams.get('demo') !== 'night-transit') return
+    openDemo()
+    url.searchParams.delete('demo')
+    window.history.replaceState(window.history.state, '', url)
+  }, [])
   function nameAvailable(text, items, ignore) {
     const name = cleanName(text)
     if (items.some((f) => f.id !== ignore && f.name.toLowerCase() === name.toLowerCase()))
@@ -978,8 +1014,8 @@ function StudioView({ initial, store }) {
     setExpanded(false)
     requestAnimationFrame(() => ed.current?.focus())
   }
-  function changePhrase(payload) {
-    const edits = [{ type: 'phrase', targetId: active, payload }]
+  function changePhrase(payload, id = active) {
+    const edits = [{ type: 'phrase', targetId: id, payload }]
     const song = state.documentSong
     checkBackupLimits(applyBatch(song, { projectId: song.id, revision: song.revision, edits }))
     update(undefined, edits)
@@ -1539,6 +1575,7 @@ function StudioView({ initial, store }) {
       <button onClick={() => projectDialog('New audio')}>
         <AudioLines /> New audio project
       </button>
+      {!studio.projects.some(isDemo) && <button onClick={openDemo}><ListMusic/>Open Night Transit demo</button>}
       <hr />
       <button onClick={() => state.commit(true)}>
         <CheckCheck /> Save project
@@ -1561,28 +1598,24 @@ function StudioView({ initial, store }) {
       </button>
     </>
   )
-  const menuOf = (items, title) => (
-    <MenuButton className="icon more" align="left" aria-label={title} title={title} menu={items}>
-      <Ellipsis />
-    </MenuButton>
-  )
-  const query = filter.trim().toLowerCase()
-  const folded = query ? searchGroups : collapsed
-  const toggleGroup = query ? setSearchGroups : collapse
-  const group = (key, title, add) => (
-    <div className="group">
-      <button
-        aria-expanded={!folded[key]}
-        onClick={() => toggleGroup({ ...folded, [key]: !folded[key] })}
-      >
-        {folded[key] ? <ChevronRight /> : <ChevronDown />}
-        {title}
-      </button>
-      <IconButton title={key === 'files' ? 'New code file' : 'New sound'} onClick={add}>
-        <Plus />
-      </IconButton>
-    </div>
-  )
+  function placePattern(pattern, start) {
+    if (recording || reviewTake || print) return notify('Finish capture before arranging.')
+    if (project.clips.some(c => c.trackId === pattern.homeTrackId && c.frozenPrint))
+      return notify('Restore this track in Mixer before adding a clip.')
+    try {
+      const clock = grid ?? gridFor(project, bpm)
+      const bar = clock.position(start).bar
+      const length = pattern.phrase?.length ?? (clock.tick(bar + 4) - clock.tick(bar))
+      const clip = newClip(uid(), pattern.id, pattern.homeTrackId, start, length)
+      const edits = [addClip(project, clip)]
+      if (!arrange) edits.unshift({ type: 'mode', targetId: project.id, payload: { mode: 'arrange' } })
+      update(undefined, edits)
+      switchMode('arrange', false)
+      selectItem(clip.id)
+      if (playing && arrange) notify('Clip placed at the playhead · Update to hear it')
+    } catch (error) { notify(error.message) }
+  }
+
   function openTool(kind) {
     if (kind === 'tour') {
       if (width <= 820) showExplorer(false)
@@ -1609,15 +1642,14 @@ function StudioView({ initial, store }) {
     setDialog({ kind })
   }
   const mixing = expanded && panel === 'Mixer' && view !== 'lab'
-  const matches = item => item.name.toLowerCase().includes(query)
   const studioNav = (
     <div className="workspace-strip">
       <nav className="studio-nav" aria-label="Studio">
         <div className="playback-mode" role="group" aria-label="Playback mode">
-          <button className={!arrange ? 'active' : ''} aria-pressed={!arrange}
-            title="Live plays all unmuted patterns together" onClick={() => switchMode('live')}><Live />Live</button>
-          <button className={arrange ? 'active' : ''} aria-pressed={arrange}
+          <button className={arrange && view === 'timeline' && !expanded ? 'active' : ''} aria-pressed={arrange}
             title="Arrange plays clips on the timeline" onClick={() => switchMode('arrange')}><ListMusic />Arrange</button>
+          <button className={!arrange && view === 'editor' && !expanded ? 'active' : ''} aria-pressed={!arrange}
+            title="Live plays all unmuted patterns together" onClick={() => switchMode('live')}><Live />Live</button>
         </div>
         <button aria-pressed={view === 'editor' && !expanded} title="Code Editor" aria-label="Code Editor" onClick={() => toggleView('editor')}>
           <CodeXml /><span>Editor</span>
@@ -1636,8 +1668,8 @@ function StudioView({ initial, store }) {
         </button>
       </nav>
       <div className="studio-actions">
-        {referenceKey && view !== 'lab' && <button className="key-readout" data-tip="This project’s reference key is stored in this browser. Change it in the inspector." onClick={() => { setFocus(false); inspect(true) }}>{referenceKey}</button>}
-        <MenuButton className="capture-menu" align="right" aria-label="Capture options"
+        <div className="playback-readout">Playback <strong>{arrange ? 'Arrangement' : 'Live'}</strong></div>
+        <MenuButton className="capture-menu"  align="right" aria-label="Capture options"
           data-tip="Choose what to keep from playback, from played notes to a live stereo mix." menu={<>
             <h4>Capture</h4>
             {(!arrange || reviewTake) && <button disabled={pending && !recording} onClick={toggleCapture}>
@@ -1653,7 +1685,8 @@ function StudioView({ initial, store }) {
           </>}>
           <Scan/><span>Capture</span><ChevronDown/>
         </MenuButton>
-        <IconButton className="focus-workspace" aria-pressed={focus}
+        <IconButton className="action-search" title="Find a command" data-tip="Search tools, patterns and sounds with ⌘ K or Ctrl K." onClick={() => openTool('actions')}><Search/></IconButton>
+        <IconButton className="focus-workspace"  aria-pressed={focus}
           title={focus || expanded ? 'Restore workspace' : 'Focus workspace'}
           data-tip={focus || expanded ? 'Restore the previous layout with Escape.' : 'Hide side panels and the dock. Press F outside text editors and the Sound Lab keyboard.'}
           onClick={toggleFocus}>{focus || expanded ? <Minimize2/> : <Maximize2/>}</IconButton>
@@ -1664,15 +1697,11 @@ function StudioView({ initial, store }) {
       </div>
     </div>
   )
-  const quickSearch = (
-    <button className="quick-search" onClick={() => openTool('actions')} title="Quick actions" aria-label="Quick actions">
-      <Search /><span>Quick actions</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>
-    </button>
-  )
+  const previewFile = dialog?.previewId ? files.find(f => f.id === dialog.previewId) : file
   return (
     <div className={'app studio-shell' + (focus ? ' workspace-focus' : '')} {...state.gestureEvents}
       style={{ '--left-size':leftSize+'px', '--right-size':rightSize+'px' }}>
-      <header className="app-header">
+      <header className="app-header" aria-hidden={dialog?.kind === 'actions' || undefined}>
         <div className="identity">
           <IconButton className="toggle-tree" title={showLeft ? 'Hide explorer (⌘ B)' : 'Show explorer (⌘ B)'}
             aria-expanded={showLeft} onClick={toggleBrowser}>
@@ -1681,10 +1710,12 @@ function StudioView({ initial, store }) {
           <div className="brand"><Logo /><span>Phase</span></div>
           <b className="divide" />
           <MenuButton className="project-selector" title="Projects" menu={projectMenu}>
-            <span>{project.name}</span><ChevronDown size={15} />
+            <span>{project.name}<small aria-hidden="true" data-mode={demo ? 'Demo project' : arrange ? 'Arrangement' : 'Live project'} /></span><ChevronDown size={15} />
           </MenuButton>
         </div>
         <Transport
+          referenceKey={referenceKey} setReferenceKey={setReferenceKey}
+          openRecord={openRecorder} canRecord={canRecord}
           pausedSeconds={resolved?.seconds}
           recording={recording} review={!!reviewTake} toggleCapture={toggleCapture}
           playing={playing}
@@ -1729,93 +1760,17 @@ function StudioView({ initial, store }) {
         {showLeft && (
           <>
             <div className="scrim" onClick={() => showExplorer(false)} />
-            <aside aria-label="Project explorer">
-              {width > 820 && <Splitter side="left" label="Browser width" value={leftSize} min={202} max={leftLimit}
-                change={w => resizeSide('left',w)}/>}
-              <div className="tree">
-                <div className="browser-title">Browser{quickSearch}</div>
-                <label className="filter-project"><Search size={15}/>
-                  <input type="search" aria-label="Filter project" placeholder="Patterns and sounds" value={filter}
-                    onChange={e => { setFilter(e.target.value); setSearchGroups({}) }}/>
-                </label>
-                {query && ![...files,...labSounds].some(matches) && <p className="no-matches">No matches in this project.</p>}
-                <hr />
-                {group('files', 'Patterns', () => createFile())}
-                {!folded.files &&
-                  files.filter(matches).map((f) => (
-                    <div
-                      key={f.id}
-                      className={'tree-row ' + (active === f.id && view === 'editor' ? 'active' : '')}
-                      style={{ '--track': f.color }}
-                      onContextMenu={(e) => contextMenu(e, fileMenu(f))}
-                    >
-                      <button className="tree-item" aria-label={'Open pattern ' + f.name} aria-current={active === f.id && view === 'editor' ? 'page' : undefined} onClick={() => openFile(f.id)}>
-                        {f.kind ? <PatternIcon kind={f.kind} /> : <i className="track-dot" />}
-                        <span>{f.name.replace(/\.strudel$/i, '') || f.name}</span>
-                        {f.solo ? (
-                          <small>S</small>
-                        ) : (
-                          mixLevel(f, files) === 0 && <VolumeX className="muted" size={13} />
-                        )}
-                      </button>
-                      {menuOf(fileMenu(f), 'Options for ' + f.name)}
-                    </div>
-                  ))}
-                <hr />
-                {group('sounds', 'Sounds', () => createSound())}
-                {!folded.sounds &&
-                  labSounds.map((p, i) => matches(p) && (
-                    <div
-                      key={p.id}
-                      className={
-                        'tree-row sound-row ' + (p.id === sound?.id && view === 'lab' ? 'active' : '')
-                      }
-                      style={{ '--track': soundColors[i % soundColors.length] }}
-                      onContextMenu={(e) => contextMenu(e, soundMenu(p))}
-                    >
-                      <button
-                        className="audition"
-                        title={'Preview ' + p.name}
-                        onClick={() => {
-                          const release = previewNote(p.assetId ? voices.find(v => v.slug === p.slug) : p,
-                            p.slug === 'sub_drift' ? 41 : 60)
-                          setTimeout(release, 550)
-                        }}
-                      >
-                        {p.assetId ? <AudioLines className="mini-wave" /> : <MiniWave osc={p.oscA} />}
-                        <Play size={13} fill="currentColor" />
-                      </button>
-                      <button
-                        title={'Edit ' + p.name + ' in Sound Lab'}
-                        className="tree-item"
-                        onClick={() => selectSound(p.id)}
-                      >
-                        <span>{p.name}</span>
-                      </button>
-                      {menuOf(soundMenu(p), 'Options for ' + p.name)}
-                    </div>
-                  ))}
-                {!folded.sounds && !labSounds.length && (
-                  <button className="empty-sounds" onClick={() => createSound()}>
-                    Create a sound
-                  </button>
-                )}
-              </div>
-              <div className="help-links">
-                <button title="Examples &amp; patterns" aria-label="Examples &amp; patterns" onClick={() => openTool('workspace')}>
-                  <PanelsTopLeft/><span>Examples &amp; patterns</span><span className="compact-name">Examples</span>
-                </button>
-                <button onClick={() => openTool('connections')} title="Connections"><Cable/><span>Connections</span><ReturnIndicator/></button>
-                <MenuButton title="Help and shortcuts" aria-label="Help and shortcuts" up menu={<>
-                  <button onClick={() => openTool('tour')}><Compass /> Take the studio tour</button>
-                  <button onClick={() => openTool('reference')}><BookOpen /> Strudel reference</button>
-                  <button onClick={() => openTool('shortcuts')}><Keyboard /> Keyboard shortcuts</button>
-                  <button onClick={() => openTool('actions')}><Search /> Quick actions</button>
-                </>}>
-                  <CircleHelp /><span>Help &amp; shortcuts</span><ChevronRight />
-                </MenuButton>
-              </div>
-            </aside>
+            <Browser key={project.id} {...{
+              project, view, sound, labSounds, voices, filter, setFilter, collapsed, collapse, searchGroups, setSearchGroups,
+              createFile, createSound, contextMenu, fileMenu, soundMenu, openFile, selectSound, openTool,
+              placePattern, placeRecording, editRecording, notify, toggleBrowser, openDemo,
+            }}
+              selected={selectedItem} readAsset={readMedia} mediaRevision={mediaRevision}
+              volume={prefs.volume} playing={playing} modal={!!dialog || !!permission}
+              capturing={!!(recording || reviewTake || print)}
+              cursor={() => arrange ? (playing ? getTick() : position) : 0}
+              splitter={width > 820 && <Splitter side="left" label="Browser width" value={leftSize} min={202} max={leftLimit}
+                change={w => resizeSide('left',w)}/>} />
           </>
         )}
         <div className="workspace" ref={panelRef}>
@@ -1838,7 +1793,8 @@ function StudioView({ initial, store }) {
                   busy={dialog?.kind === 'recorder'} disabled={!canRecord} />}
                 playing={playing} bpm={bpm} position={position} locate={locate}
                 readAsset={readMedia} mediaRevision={mediaRevision} placeRecording={placeRecording}
-                selected={selectedItem} select={selectItem}
+                selected={selectedItem} select={selectPlacement}
+                settingsHost={showRight && !overlay ? settingsHost : null}
                 selection={selection} setSelection={setSelection}
                 history={history} travel={travel} update={update} notify={notify}
                 openFile={openFile} setDialog={setDialog} openCapture={openCapture} patternMenu={patternMenu} />
@@ -1984,8 +1940,20 @@ function StudioView({ initial, store }) {
             </div>
             <Bottom
               projectId={project.id}
-              panel={panel}
+              panel={dockPanel}
               setPanel={setPanel}
+              clipFile={dockFile}
+              openEditor={() => openFile(dockFile.id)}
+              clipEditor={dockFile && dockPanel === 'Clip' && !focus && (
+                <VisualEditor key={dockFile.id + dockFile.kind + selectedClip.id} file={dockFile}
+                  project={{ ...project, active:dockFile.id }} voices={voices}
+                  audio={{...samples,project,sampleHost,readAsset:readMedia,patches:voices,notify}}
+                  editor={dockFile.kind === 'notes' ? PianoRoll : DrumGrid} history={history} travel={travel}
+                  playing={playing} position={position} visible compact offset={selectedClip.offset}
+                  update={payload => changePhrase(payload, dockFile.id)} notify={notify}
+                  preview={() => setDialog({kind:'preview',previewId:dockFile.id})}
+                  unmute={() => changeFile(dockFile.id,{ muted:false })} />
+              )}
               height={clamp(height,110,maxHeight)}
               splitter={<Splitter side="bottom" label="Dock height" min={110} max={maxHeight}
                 value={clamp(height,110,maxHeight)} change={h => resizeSide('bottom',h)} />}
@@ -2030,7 +1998,7 @@ function StudioView({ initial, store }) {
           {overlay && <div className="details-scrim" onClick={() => inspect(false)} />}
           <Inspector project={project} view={view} selected={selectedItem} playing={playing} bpm={bpm}
             grid={grid} position={position} referenceKey={referenceKey} setReferenceKey={setReferenceKey}
-            change={mixChannel} openFile={openFile} openCanvas={openCanvas} openTool={openTool}
+            setSettingsHost={setSettingsHost} desktop={!overlay} change={mixChannel} openFile={openFile} openCanvas={openCanvas} openTool={openTool}
             mix={openMixer} close={() => inspect(false)}
             splitter={!overlay && <Splitter side="right" label="Inspector width" value={rightSize} min={230}
               max={rightLimit} change={w => resizeSide('right',w)}/>} />
@@ -2171,9 +2139,9 @@ function StudioView({ initial, store }) {
             showLab()
             if (innerWidth <= 820) showExplorer(false)
           }} /> :
-      dialog?.kind === 'preview' ? <CodePreview file={file} project={project} close={() => setDialog(null)}
-        apply={changePhrase}
-        detach={source => copyLayer(file.name, { kind: 'code', source }, 'code', playing ? getTick() : position)} /> :
+      dialog?.kind === 'preview' && previewFile ? <CodePreview file={previewFile} project={project} close={() => setDialog(null)}
+        apply={payload => changePhrase(payload, previewFile.id)}
+        detach={source => copyLayer(previewFile.name, { kind: 'code', source }, 'code', playing ? getTick() : position)} /> :
       dialog?.kind === 'capture' ? <CaptureDialog song={project} trace={dialog.trace} clipId={dialog.clipId}
         selection={arrange ? selection : null} close={() => setDialog(null)}
         save={(name, phrase, start) => copyLayer(name, { kind: phraseKind(phrase), phrase }, 'capture', start)} /> :

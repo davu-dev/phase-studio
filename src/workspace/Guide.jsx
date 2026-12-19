@@ -8,7 +8,7 @@ const stops = [
   ['Browser', '.tree, .toggle-tree', 'Find a pattern or sound', 'Open patterns from the project browser. Preview a sound with its waveform or choose its name to edit it. New pattern offers code, piano roll, drums and nodes.'],
   ['Sound design', '.lab-link', 'Shape an instrument', 'Sound Lab lets you layer oscillators, shape filters and play notes. Use Samples to import a recording, label its tempo and key, or turn it into an instrument.'],
   ['Composition', '.graph-link', 'Build with nodes', 'Connect musical ideas on a canvas. Start a new graph here. To work on an existing pattern, open it in Editor and choose Open in nodes.'],
-  ['Editing', '.inspector-toggle, .focus-workspace', 'Give an edit more room', 'Select a clip to see its timing and channel in the inspector. Drag desktop dividers or double-click to reset them. Focus enlarges the work area. Escape restores it.'],
+  ['Editing', '.inspector-toggle, .focus-workspace', 'Give an edit more room', 'Select a clip to see timing and channel controls. Use the piano roll or drum grid below to edit linked clips together. Drag a divider to resize, or use Focus and press Escape to restore.'],
   ['Performance', '.capture-menu', 'Keep a performance', 'In Live, capture pattern and mixer changes as you play. After playback, Capture selection turns recent notes into a muted, editable copy. Record audio in Arrange for a microphone or line input.'],
   ['Save and share', '.export', 'Keep a portable backup', 'Phase saves projects in this browser. Use Export → Project backup to take your work and recordings with you. Find this tour again from the compass or Quick actions.'],
 ]
@@ -77,7 +77,7 @@ export function Walkthrough({ step, setStep, paused }) {
     </div>
     <div aria-live="polite" aria-atomic="true">
       <h2>{target ? target[2] : 'Welcome to Phase'}</h2>
-      <p>{target ? target[3] : 'Take a quick tour of the studio, from playing your first pattern to saving a mix.'}</p>
+      <p>{target ? target[3] : 'Press Play to hear your project, or take a short tour of the studio, from editing a clip to saving a mix.'}</p>
     </div>
     {step > 0 && <div className="tour-progress"><i style={{ width:100 * step / stops.length + '%' }}/></div>}
     <div className="tour-actions">

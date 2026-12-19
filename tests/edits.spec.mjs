@@ -8,6 +8,7 @@ const project = async (page, name) => {
 }
 test('one drag, one undo across project switches and local code undo', async ({ page }) => {
   await page.goto('/')
+  const legacy = await page.evaluate(() => localStorage.getItem('phase.projects.1'))
   await page.getByText('Mixer', { exact: true }).click()
   const fader = page.getByLabel('piano.strudel level')
   const original = await fader.inputValue()
@@ -43,7 +44,7 @@ test('one drag, one undo across project switches and local code undo', async ({ 
   await expect(text).toHaveText('')
   await redo(page)
   await expect(text).toHaveText('s("bd*4")')
-  expect(await page.evaluate(() => localStorage.getItem('phase.projects.1'))).toBeNull()
+  expect(await page.evaluate(() => localStorage.getItem('phase.projects.1'))).toBe(legacy)
 })
 
 test('only playback changes mark playing dirty and Lab follows song undo', async ({ page }) => {

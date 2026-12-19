@@ -264,7 +264,7 @@ export default function PianoRoll({ audio, project, voices: patches, phrase, clo
         audition({ midi: first?.midi ?? 60, ...next }, audio)
       }} />
       <Choice label="Chord" value={chord} options={Object.keys(chords)} change={setChord} />
-      <Choice label="Snap" value={steps} options={[4, 8, 16, 32, 64].map(n => [n, '1/' + n])} change={v => setSteps(+v)} />
+      <Choice label="Snap" name={clock.compact ? 'Note snap' : 'Snap'} value={steps} options={[4, 8, 16, 32, 64].map(n => [n, '1/' + n])} change={v => setSteps(+v)} />
       <Choice label="Scale" value={scale} options={['Off', ...Object.keys(scales)]} change={setScale} />
       {scale !== 'Off' && <Choice label="Root" options={names.map((n, i) => [i, n])} value={root} change={v => setRoot(+v)} />}
       <Choice label="Ghost" value={ghost} options={[['', 'Off'], ...others.map(p => [p.id, p.name])]}

@@ -6,7 +6,9 @@ existing.files[0].code = 's("bd*4")'
 const raw = JSON.stringify({ current: existing.id, projects: [existing] })
 async function seed(page) {
   await page.addInitScript(([key, data]) => {
-    if (!localStorage.getItem(key)) localStorage.setItem(key, data)
+    if (sessionStorage.seeded) return
+    localStorage.setItem(key, data)
+    sessionStorage.seeded = 'yes'
   }, [storageKey, raw])
 }
 const ready = page => expect(page.locator('.project-selector')).toContainText('After dark')

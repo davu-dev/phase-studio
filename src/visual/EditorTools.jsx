@@ -167,7 +167,7 @@ export function Grid({ clock, steps, children, scroll, title, width = 36, classN
   })
   const [leftBar, setLeftBar] = useState(barIndex)
   const first = bars <= 4 ? 0 : Math.max(0, Math.min(leftBar, bars - 1) - 1)
-  const last = bars <= 4 ? bars : Math.min(bars, leftBar + Math.ceil(1.5 / zoom) + 2)
+  const last = bars <= 4 ? bars : Math.min(bars, leftBar + Math.ceil((clock.compact ? 4 : 1.5) / zoom) + 2)
   useLayoutEffect(() => {
     const node = scroll.current
     const view = viewport.current
@@ -222,12 +222,12 @@ export function Grid({ clock, steps, children, scroll, title, width = 36, classN
 }
 
 export function VisualEditor({ file, project, voices, audio, history, travel, preview, unmute, back, playing, position,
-  update, notify, visible, editor: Editor }) {
+  update, notify, visible, compact, offset = 0, editor: Editor }) {
   const pattern = project.patterns.find(p => p.id === file.id)
   const { phrase } = pattern
   const { events, length } = phrase
   const clips = project.clips.filter(c => c.patternId === file.id)
-  const [current, setCurrent] = useState(() => events.length ? Math.floor(Math.min(...events.map(e => e.tick)) / bar) : 0)
+  const [current, setCurrent] = useState(() => compact ? Math.floor(offset % length / bar) : events.length ? Math.floor(Math.min(...events.map(e => e.tick)) / bar) : 0)
   const bars = Math.ceil(length / bar)
   const barIndex = Math.min(bars - 1, current)
   const viewport = useRef({ left: current, target: current })
@@ -238,7 +238,7 @@ export function VisualEditor({ file, project, voices, audio, history, travel, pr
   }
   const drums = pattern.kind === 'drums'
   const [zoom, setZoom] = useState(1)
-  const clock = { bars, barIndex, focusBar, viewport, zoom, changeZoom, length, clips, playing: playing && visible, position, arrange: !!back }
+  const clock = { bars, barIndex, focusBar, viewport, zoom, changeZoom, length, clips, playing: playing && visible, position, arrange: !!back || compact, compact }
   const [selection, select] = useState()
   function changeZoom(next, pointer) {
     if (next === zoom) return
@@ -297,16 +297,16 @@ export function VisualEditor({ file, project, voices, audio, history, travel, pr
     notify('Removed bar ' + (barIndex + 1) + (clips.length ? ' · Clip lengths unchanged' : ''))
   }
   const filled = events.some(e => Math.floor(e.tick / bar) === barIndex)
-  return <section className="visual-editor" style={{ '--track': file.color }}>
+  return <section className={'visual-editor' + (compact ? ' clip-editor' : '')} style={{ '--track': file.color }}>
     <div className="phrase-heading">
       {back && <button onClick={back} title="Back to timeline" aria-label="Timeline"><ArrowLeft /><span>Timeline</span></button>}
       <div className="phrase-info">
-        <strong><PatternIcon kind={file.kind} />{drums ? 'Drums' : 'Piano Roll'}</strong>
+        <strong><PatternIcon kind={file.kind} />{compact ? file.name.replace(/\.strudel$/, "") : drums ? 'Drums' : 'Piano Roll'}</strong>
         <span>{events.length} {events.length === 1 ? 'event' : 'events'} · {length % bar ? length + ' ticks' : bars === 1 ? '1 bar' : bars + ' bars'}</span>
       </div>
-      {clips.length > 1 && <em>Edits all {clips.length} linked clips</em>}
+      {!compact && clips.length > 1 && <em>Edits all {clips.length} linked clips</em>}
       {file.muted && <button className="phrase-muted" onClick={unmute}>Unmute pattern</button>}
-      <div className="grid-tools bar-tools">
+      {!compact && <div className="grid-tools bar-tools">
         <button aria-label="Add bar" title="Append a blank bar" disabled={bars === 64} onClick={() => append('blank')}>
           <Plus /><span>Add bar</span></button>
         <button aria-label="Duplicate bar" title={'Append a copy of bar ' + (barIndex + 1)} disabled={bars === 64}
@@ -316,12 +316,12 @@ export function VisualEditor({ file, project, voices, audio, history, travel, pr
         <button className="remove-bar" aria-label="Remove bar" disabled={bars === 1} onClick={remove}
           title={bars === 1 ? 'Keep at least one bar' : 'Remove bar ' + (barIndex + 1) + ' and close the gap'}>
           <Minus /><span>Remove bar {barIndex + 1}</span></button>
-      </div>
+      </div>}
       <div className="grid-zoom" role="group" aria-label="Horizontal zoom">
-        {visible && <ZoomControls value={zoom} onChange={changeZoom} />}
+        {visible && <ZoomControls compact={compact} value={zoom} onChange={changeZoom} />}
       </div>
-      <IconButton title="Undo project edit" disabled={!history.canUndo} onClick={() => travel('undo')}><Undo2 /></IconButton>
-      <IconButton title="Redo project edit" disabled={!history.canRedo} onClick={() => travel('redo')}><Redo2 /></IconButton>
+      {!compact && <><IconButton title="Undo project edit" disabled={!history.canUndo} onClick={() => travel('undo')}><Undo2 /></IconButton>
+      <IconButton title="Redo project edit" disabled={!history.canRedo} onClick={() => travel('redo')}><Redo2 /></IconButton></>}
       <button className="secondary" onClick={preview}><CodeXml />View Code</button>
     </div>
     <Editor audio={audio} phrase={phrase} voices={voices} clock={clock} save={save} project={project} notify={notify}

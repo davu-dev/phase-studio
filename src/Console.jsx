@@ -14,14 +14,15 @@ import {
   Play,
   Pause,
   Square,
-  Pin,
+  Pin, Piano, Drum, ArrowUpRight,
   Timer,
   RotateCw,
 } from 'lucide-react'
 import { FloatingMonitor, FreezeButton, modes, SourceSelector, Visualizer } from './workspace/Monitor'
 import { getVisualTick, getPosition, getLiveBpm } from './engine'
 import { secondsAt, ticksPerCycle, ticksPerBeat } from './studio/time'
-import { clamp } from './project'
+import { musicalKeys } from './musicTags'
+import { baseName, clamp } from './project'
 import { IconButton, Range, Select } from './ui'
 import Mixer from './mix/Mixer.jsx'
 import HydraSurface from './strudel/HydraSurface.jsx'
@@ -61,6 +62,7 @@ function Time({ playing, bpm, grid, arrange, position, locate, pausedSeconds }) 
   )
 }
 export function Transport({
+  referenceKey, setReferenceKey, canRecord, openRecord,
   playing, pending, run, halt, bpm, setTempo, volume, setVolume, dirty,
   grid, mapped, pause, paused, pausedSeconds, arrange, position, locate, calculated, fixedTempo, recording, review, toggleCapture,
 }) {
@@ -109,6 +111,8 @@ export function Transport({
           <span>{recording ? 'Finish' : 'Capture'}</span>
         </button>
       )}
+      {arrange && <IconButton className="record-timeline" title="Record into arrangement" disabled={!canRecord} onClick={openRecord}
+        data-tip="Start a microphone or studio mix recording from the timeline playhead."><Circle size={14} fill="currentColor"/></IconButton>}
       <b className="divide" />
       <label className="tempo" title={mapped ? 'Edit the tempo map in Arrange → Tempo & meter.' : fixedTempo ? 'Take tempo follows this control. Code tempo commands are ignored.' :
         'Tempo in beats per minute. Code tempo commands take priority.'}>
@@ -133,6 +137,14 @@ export function Transport({
         />
         <span>BPM{fixedTempo && <small>Take</small>}{calculated && <small title="Calculated in code">Calculated</small>}</span>
       </label>
+      <div className="transport-meter" data-tip="Beats in the current bar. Change time signatures in Arrange under Tempo & meter.">
+        <small>Meter</small>{grid?.meter(position)?.numerator ?? 4}/{grid?.meter(position)?.denominator ?? 4}
+      </div>
+      <label className="transport-key" data-tip="Set a project reference for writing and finding sounds. This does not transpose the music.">
+        <small>Key</small><select aria-label="Project key" value={referenceKey} onChange={e => setReferenceKey(e.target.value)}>
+          <option value="">Unset</option>{musicalKeys.map(k => <option key={k}>{k}</option>)}
+        </select>
+      </label>
       <Time grid={grid} pausedSeconds={pausedSeconds} playing={playing} bpm={bpm} arrange={arrange} position={position} locate={locate} />
       <div className="monitor" role="group" aria-label="Monitor volume">
         <IconButton
@@ -155,7 +167,7 @@ export function Transport({
   )
 }
 export default function Bottom({
-  projectId,
+  projectId, clipFile, clipEditor, openEditor,
   panel,
   setPanel,
   logs,
@@ -207,6 +219,11 @@ export default function Bottom({
     >
       {panel && !expanded && splitter}
       <header>
+        {clipFile && <button className={'panel-tab clip-tab ' + (panel === 'Clip' ? 'selected' : '')}
+          aria-label="Clip editor" aria-pressed={panel === 'Clip'} onClick={() => setPanel('Clip')}
+          data-tip="Edit this clip’s source in place. Linked placements share changes.">
+          {clipFile.kind === 'drums' ? <Drum/> : <Piano/>}{clipFile.kind === 'drums' ? 'Drums' : 'Piano Roll'}
+        </button>}
         {[
           ['Visualizer', Activity],
           ['Mixer', SlidersVertical],
@@ -224,6 +241,8 @@ export default function Bottom({
           </button>
         ))}
         <div className="spacer" />
+        {clipFile && panel === 'Clip' && <button className="dock-identity" data-tip="Open this source in the full editor."
+          aria-label="Open full pattern editor" onClick={openEditor} style={{ '--track':clipFile.color }}><i/><span>{baseName(clipFile.name)}</span><ArrowUpRight size={15}/></button>}
         {run && (!!run.spec.devices?.length || !!Object.keys(run.defaults).length) && <Gestures key={projectId + run.id} run={run} projectId={projectId} />}
         {panel === 'Visualizer' && visible !== 'Code' && <div className="analysis-tools">
           <SourceSelector {...{ tracks,source,setSource }}/>
@@ -258,12 +277,13 @@ export default function Bottom({
           title={panel ? 'Collapse panel' : 'Show panel'}
           onClick={() => {
             setExpanded(false)
-            setPanel(panel ? '' : lastPanel.current)
+            setPanel(panel ? '' : lastPanel.current === 'Clip' && !clipFile ? 'Visualizer' : lastPanel.current)
           }}
         >
           {panel ? <ChevronDown /> : <ChevronUp />}
         </IconButton>
       </header>
+      {clipEditor}
       {pinned && <FloatingMonitor {...{ tracks, source, setSource, mode, choose, playing, projectId }} close={() => pin(false)}/>}
       {panel === 'Visualizer' && <div className="viz">
         {playing && <HydraSurface/>}

@@ -47,7 +47,7 @@ function Channel({ track, playing, change }) {
 }
 
 export default function Inspector({ project, view, selected, playing, bpm, grid, position, referenceKey,
-  setReferenceKey, change, openFile, openCanvas, openTool, mix, close, splitter }) {
+  setSettingsHost, desktop, setReferenceKey, change, openFile, openCanvas, openTool, mix, close, splitter }) {
   const clip = view === 'timeline' && project.clips.find(c => c.id === selected)
   const pattern = project.patterns.find(p => p.id === (view === 'timeline' ? clip?.patternId : project.active))
   const asset = clip?.assetId && project.assets.find(a => a.id === clip.assetId)
@@ -75,13 +75,14 @@ export default function Inspector({ project, view, selected, playing, bpm, grid,
         <p data-tip="Editing a pattern changes every linked placement. Make a clip independent before editing just one.">
           <Link2 size={13}/>{copies ? copies + (copies === 1 ? ' placement' : ' linked placements') : 'No placements'}
         </p>
-        {clip && <p>Bar {grid.position(tick).bar} · {(grid.seconds(tick + clip.length) - grid.seconds(tick)).toFixed(2)} s</p>}
-        {clip && pattern && <button className="secondary" onClick={() => openFile(pattern.id)}>Open pattern editor</button>}
+        {clip && <p>{+(grid.bpm(tick)).toFixed(2)} BPM {referenceKey && '· ' + referenceKey} · Bar {grid.position(tick).bar} · {(grid.seconds(tick + clip.length) - grid.seconds(tick)).toFixed(2)} s</p>}
+        {clip && pattern && !desktop && <button className="secondary" onClick={() => openFile(pattern.id)}>Open pattern editor</button>}
         {pattern?.modular && <button className="secondary" onClick={() => openCanvas(pattern.id)}><Cable/>Edit graph</button>}
         {asset && <button className="secondary" onClick={() => openTool('library')}>Manage sample tags</button>}
       </section> : <section><h4>Arrangement</h4><strong>{project.name}</strong>
         <p>{project.tracks.length} tracks · {project.clips.length} clips</p>
         <p>Select a clip to see its source, timing and channel.</p></section>}
+      {desktop && <div ref={setSettingsHost} className="placement-host"/>}
       {track && <Channel track={track} playing={playing} change={fields => change(track,fields)} />}
       <section className="project-detail">
         <h4>Project</h4>
