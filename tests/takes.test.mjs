@@ -7,11 +7,11 @@ import { createDevices } from '../src/platform/devices.js'
 import { assembleTake } from '../src/record/takes.js'
 
 // Run the actual worklet with the audio clock advanced in render quanta.
-function recorder(options) {
+function recorder(options, sampleRate = 48000) {
   const blocks = []
   let processor
   const env = vm.createContext({
-    sampleRate: 48000, Int16Array,
+    sampleRate, Int16Array,
     registerProcessor(name, Class) {
       assert.equal(name, 'phase-capture')
       processor = new Class({ processorOptions: options })
@@ -70,6 +70,65 @@ test('one-second checkpoints preserve individual line inputs and stop at the fra
     const expected = channel === undefined ? [.5, -.75] : [channel ? -.75 : .5]
     assert.deepEqual(wav.channelData.map(signal => signal[0]), expected)
     assert.deepEqual(wav.channelData.map(signal => signal.at(-1)), expected)
+  }
+})
+
+test('a fractional device rate still captures whole stereo frames across checkpoints', async () => {
+  const sampleRate = 47999.75
+  const capture = recorder({ startFrame: 0, channels: 2, limit: 48001 }, sampleRate)
+  const left = new Float32Array(128).fill(.5), right = new Float32Array(128).fill(-.5)
+  for (let i = 0; i <= 48000; i += 128) capture.process(i, left, right)
+  capture.blocks.pop()
+  const take = await assembleTake({ ...meta, sampleRate, channels: 2, frames: 48001 }, capture.blocks)
+  const wav = decodeWav(take.bytes)
+  assert.equal(wav.sampleRate, 48000)
+  assert.equal(take.sampleRate, wav.sampleRate)
+  assert.equal(wav.frames, 48001)
+  assert.deepEqual(wav.channelData.map(signal => signal.at(-1)), [.5, -.5])
+  assert.deepEqual(take.warnings, [])
+})
+
+test('a repeated render block cannot rewind a checkpoint or shift the next samples', async () => {
+  const left = new Float32Array(128).fill(.25), right = new Float32Array(128).fill(-.5)
+  for (const channels of [1, 2]) {
+    const capture = recorder({ startFrame: 0, channels, limit: 96000 })
+    for (let i = 0; i < 48000; i += 128) capture.process(i, left, right)
+    capture.process(47872, right, left) // entirely covered by the first second
+    capture.stop(48003)
+    const next = new Float32Array([0, .5, .75, -.25])
+    assert.equal(capture.process(47999, next, left), false)
+    const done = capture.blocks.pop()
+    assert.deepEqual(capture.blocks.map(b => [b.frame, b.pcm.length / channels]), [[0, 48000], [48000, 3]])
+    assert.equal(done.overlapFrames, 129)
+    const take = await assembleTake({ ...meta, channels, frames: 48003 }, capture.blocks)
+    const [l, r] = decodeWav(take.bytes).channelData
+    assert.deepEqual([...l.slice(-4)], [.25, .5, .75, -.25])
+    if (channels === 2) assert.deepEqual([...r.slice(-4)], [-.5, .25, .25, .25])
+  }
+})
+
+test('saving keeps the first audio in an overlap and only appends the uncovered stereo tail', async () => {
+  const blocks = [
+    { frame: 0, pcm: new Int16Array([1, -1, 2, -2, 3, -3]) },
+    { frame: 1, pcm: new Int16Array([9, -9]) },
+    { frame: 2, pcm: new Int16Array([0, 0, 9, -9, 4, -4]).subarray(2) },
+    { frame: 5, pcm: new Int16Array([6, -6, 7, -7]) },
+  ]
+  const take = await assembleTake({ ...meta, channels: 2, frames: 6 }, blocks)
+  assert.deepEqual([...new Int16Array(take.bytes.buffer, 44)], [1, -1, 2, -2, 3, -3, 4, -4, 0, 0, 6, -6])
+  assert.match(take.warnings.join(' '), /overlap/i)
+  assert.match(take.warnings.join(' '), /missing/i)
+})
+
+test('a valid signed 16-bit view from another realm saves without accepting malformed chunks', async () => {
+  const pcm = vm.runInNewContext('new Int16Array([0, 8192, -16384]).subarray(1)')
+  const take = await assembleTake({ ...meta, frames: 2 }, [{ frame: 0, pcm }])
+  assert.deepEqual([...decodeWav(take.bytes).channelData[0]], [.25, -.5])
+  for (const block of [
+    { frame: -1, pcm }, { frame: .5, pcm }, { frame: 0, pcm: new Int16Array(3) },
+    { frame: 0, pcm: new Float32Array(2) }, { frame: 0, pcm: new Uint16Array(2) },
+  ]) {
+    await assert.rejects(assembleTake({ ...meta, channels: 2, frames: 1 }, [block]), /damaged/i)
   }
 })
 

@@ -84,6 +84,33 @@ async function startTake(page) {
   await expect(page.getByText('Recording', { exact:true })).toBeVisible()
 }
 
+test('Stop and save commits the take when a saved chunk repeats earlier audio', async ({ page }) => {
+  await arrange(page)
+  await startTake(page)
+  // Replay a few already covered frames in the draft without moving its end.
+  await expect.poll(() => page.evaluate(async () => {
+    const { openDrafts } = await import('/src/record/drafts.js')
+    const db = await openDrafts()
+    const tx = db.transaction('chunks', 'readwrite')
+    const chunks = tx.objectStore('chunks')
+    const first = chunks.openCursor()
+    first.onsuccess = () => {
+      if (!first.result) return
+      const { key: [id, frame], value: { pcm } } = first.result
+      chunks.add({ frame: frame + 1, pcm: pcm.slice(1, 129) }, [id, frame + 1])
+    }
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve(!!first.result)
+      tx.onabort = () => reject(tx.error)
+    })
+  })).toBe(true)
+  await button(page, 'Stop and save').click()
+  await expect(page.locator('.clip')).toHaveCount(1)
+  await expect(page.getByText('Saved in this browser', { exact:true })).toBeAttached()
+  await page.reload()
+  await expect(page.locator('.clip')).toHaveCount(1)
+})
+
 test('two independent inputs share a downbeat and fall back to one source if a second device is busy', async ({ page }) => {
   await arrange(page)
   await page.evaluate(() => {

@@ -3,31 +3,47 @@ import { appendChunk, readDraft, discardTake, protectDraft } from './drafts.js'
 
 export { listDrafts, discardTake } from './drafts.js'
 
+function overlapWarning(frames) {
+  return 'Skipped ' + frames + ' overlapping audio frame' + (frames === 1 ? '' : 's') + ' to preserve timing.'
+}
+
 // Keep the full unshifted WAV. Latency correction is a clip edit, so a
 // different offset or a different comp never requires re-recording.
 export async function assembleTake(meta, blocks, warnings = []) {
-  const { frames, sampleRate, channels } = meta
-  const size = frames * channels * 2 + 44
+  const { frames, channels } = meta
+  // WAV stores whole Hz. Keep the device clock unrounded for punch-in and stop.
+  const sampleRate = Math.round(meta.sampleRate)
+  const stride = channels * 2
+  const size = frames * stride + 44
   if (![1, 2].includes(channels) || !Number.isSafeInteger(frames) || frames <= 0 || size > maxWavBytes)
     throw Error('No usable audio recorded. Check the input and record past the count-in.')
   const { waveHeader } = await import('../engine-encoding.js')
   const wav = new Uint8Array(size)
   wav.set(new Uint8Array(waveHeader(frames, sampleRate, channels).buffer))
-  let cursor = 0, missing = 0
+  let cursor = 0, previous = 0, missing = 0, overlap = 0
   for (const { frame, pcm } of blocks) {
-    if (!Number.isSafeInteger(frame) || frame < cursor || !(pcm instanceof Int16Array) || pcm.length % channels)
+    // Check the view's element type independently of the originating JS realm.
+    if (!Number.isSafeInteger(frame) || frame < previous || !ArrayBuffer.isView(pcm) ||
+        pcm[Symbol.toStringTag] !== 'Int16Array' || pcm.length % channels)
       throw Error('Damaged recording chunk. Keep the draft for recovery.')
     if (frame >= frames) break
-    missing += frame - cursor
-    const count = Math.min(frames - frame, pcm.length / channels)
-    const data = new Uint8Array(pcm.buffer, pcm.byteOffset, count * channels * 2)
-    wav.set(data, 44 + frame * channels * 2)
-    cursor = frame + count
+    previous = frame
+    // Drafts are ordered by start frame. Keep the first copy of each frame,
+    // including when a whole chunk is repeated or the last one runs past Stop.
+    const end = Math.min(frames, frame + pcm.length / channels)
+    const start = Math.max(frame, cursor)
+    overlap += Math.min(start, end) - frame
+    if (start >= end) continue
+    missing += start - cursor
+    const offset = pcm.byteOffset + (start - frame) * stride
+    wav.set(new Uint8Array(pcm.buffer, offset, (end - start) * stride), 44 + start * stride)
+    cursor = end
   }
   if (!cursor) throw Error('No audio chunks received. Check the input and try again.')
   missing += frames - cursor
+  if (overlap) warnings.push(overlapWarning(overlap))
   if (missing) warnings.push('Replaced ' + missing + ' missing frames with silence to preserve timing.')
-  return { ...meta, ...await ingestWav(wav, meta.name), warnings }
+  return { ...meta, sampleRate, ...await ingestWav(wav, meta.name), warnings }
 }
 
 export async function recoverTake(id) {
@@ -95,6 +111,7 @@ export function beginTake(input, {
   }
   node.port.onmessage = ({ data }) => {
     if (data.done) {
+      if (data.overlapFrames) warnings.push(overlapWarning(data.overlapFrames))
       complete()
       if (data.limit) interrupt('Reached the 64 MiB WAV limit. Start a new take to continue.')
       return
