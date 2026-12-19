@@ -1,3 +1,4 @@
+import { regionSettings } from '../sampler/regions.js'
 import { returns } from '../mix/returns.js'
 import { fxParameters } from '../mix/automation.js'
 import { auxiliaryDefaults, oscillatorFields, oscillatorKeys } from '../synthPatches.js'
@@ -5,7 +6,7 @@ import { editCsoundNote } from '../arrange/csoundNotes.js'
 import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkMaster, checkStrip, checkTempo, checkTrack, stripRanges, validateSong } from './references.js'
 
 const stripFields = [...Object.keys(stripRanges),'muted','compressFirst','vocal']
-const mixFields = [...stripFields, 'solo', 'reverbSend', 'delaySend', 'duckFrom', 'duckDepth', 'busFrom','duckMode']
+const mixFields = [...stripFields, 'deviceState', 'solo', 'reverbSend', 'delaySend', 'duckFrom', 'duckDepth', 'busFrom','duckMode']
 const controls = [
   ...oscillatorFields, ...Object.keys(auxiliaryDefaults), 'design', 'filter', 'cutoff', 'resonance', 'envAmount', 'attack', 'decay', 'sustain',
   'release', 'lfoShape', 'lfoRate', 'lfoAmount', 'lfoTarget', 'drive', 'delay', 'reverb', 'width', 'volume',
@@ -256,6 +257,18 @@ function apply(song, { type, targetId, payload }) {
       if (!clip?.performance) break
       fields(payload, ['index', 'instrument', 'frequency', 'duration', 'seconds', 'gain', 'midi'], ['index'])
       return replace('clips', { ...clip, performance: editCsoundNote(clip.performance, payload) })
+    case 'renderClip': {
+      if (!clip?.patternId) break
+      fields(payload, ['assetId'], ['assetId'])
+      const recording = song.assets.find(row => row.id === payload.assetId)
+      if (!recording) throw Error('Missing clip recording.')
+      // Keep scene references and the arrangement selection intact. Other
+      // placements continue to read from the editable source pattern.
+      const { id, trackId, start, length, muted } = clip
+      replace('clips', { id, trackId, start, length, muted, assetId:recording.id,
+        offset:0, clock:'local', region:{ ...regionSettings({}, recording), playbackRate:1 } })
+      return
+    }
     case 'clip':
       if (!clip) break
       if (clip.assetId != null) {
@@ -293,6 +306,12 @@ function apply(song, { type, targetId, payload }) {
       replace('patterns', next)
       return
     }
+    case 'nodeGallery':
+      if (!project) break
+      fields(payload,['sketches'],['sketches'])
+      if (Array.isArray(payload.sketches) && !payload.sketches.length) delete song.nodeGallery
+      else song.nodeGallery=structuredClone(payload.sketches)
+      return
     case 'nodeGroups':
       if (!project) break
       fields(payload,['groups'],['groups'])
@@ -383,7 +402,16 @@ function apply(song, { type, targetId, payload }) {
       if (!track) break
       fields(payload, mixFields)
       const next = { ...track, ...payload }
+      // A mixer or routing edit can also reactivate a bypassed device.
+      // Clear just that saved state, leaving the previous snapshot intact.
+      if (track.deviceState && !Object.hasOwn(payload,'deviceState')) {
+        next.deviceState = Object.fromEntries(Object.entries(track.deviceState).filter(([key]) => !next[key]))
+      }
       checkTrack(next)
+      if (next.deviceState) {
+        if (!Object.keys(next.deviceState).length) delete next.deviceState
+        else if (payload.deviceState) next.deviceState = { ...next.deviceState }
+      }
       replace('tracks', next)
       return
     }

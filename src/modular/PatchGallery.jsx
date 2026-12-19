@@ -5,10 +5,6 @@ import {lessons} from './patterns.js'
 import {types} from './graph.js'
 import {readPad,tileSize} from './circuit.js'
 
-// Keep experiments in this tab only. Project saves already preserve the
-// complete canvas alongside its generated source.
-const kept = new Map()
-
 function Thumbnail({nodes,circuit}){
   const blocks = nodes.map(node=>({...node,...tileSize(node,circuit)}))
   const byId = new Map(blocks.map(n=>[n.id,n]))
@@ -40,10 +36,12 @@ function Thumbnail({nodes,circuit}){
   </svg>
 }
 
-export default function PatchGallery({song,nodes,circuit,lesson,valid,load,restore}){
+export default function PatchGallery({song,nodes,circuit,lesson,saveSketches,load,restore}){
   const [open,show]=useState(false)
   const [name,rename]=useState('')
-  const [saved,setSaved]=useState(()=>kept.get(song.id)??[])
+  const saved=song.nodeGallery??[]
+  const [error,fail]=useState('')
+  const valid=nodes.length>0
   const host=useRef(),trigger=useRef(),panel=useRef()
   function close(){show(false);trigger.current.focus({preventScroll:true})}
   useEffect(()=>{
@@ -54,14 +52,13 @@ export default function PatchGallery({song,nodes,circuit,lesson,valid,load,resto
     return ()=>document.removeEventListener('pointerdown',outside,true)
   },[open])
   function update(rows){
-    kept.set(song.id,rows)
-    setSaved(rows)
+    try {saveSketches(rows);fail('');return true}
+    catch(e) {fail(e.message);return false}
   }
   function keep(e){
     e.preventDefault()
     if(!valid||!name.trim()||saved.length>=16)return
-    update([{name:name.trim(),nodes:structuredClone(nodes),circuit},...saved])
-    rename('')
+    if(update([{name:name.trim(),nodes,circuit},...saved]))rename('')
   }
   function card(entry,index,custom){
     const {name,nodes,circuit}=entry
@@ -73,7 +70,7 @@ export default function PatchGallery({song,nodes,circuit,lesson,valid,load,resto
         <small>{nodes.length} nodes · {nodes.some(n=>n.type==='screen')?'Hydra':nodes.some(n=>n.type==='patch')?'Sound Lab':
           nodes.some(n=>n.type==='s')?'Drums':circuit?'Pad':'Notes'}</small>
       </button>
-      {custom&&<IconButton title={'Remove '+name+' from this session'} onClick={()=>update(saved.filter(item=>item!==entry))}>
+      {custom&&<IconButton title={'Remove '+name+' from this project'} onClick={()=>update(saved.filter(item=>item!==entry))}>
         <Trash2/>
       </IconButton>}
     </div>
@@ -81,7 +78,7 @@ export default function PatchGallery({song,nodes,circuit,lesson,valid,load,resto
   return <div className="patch-gallery" ref={host} onKeyDown={e=>{
     if(open&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close()}
   }}>
-    <button ref={trigger} className="secondary" title="Browse canvas presets and keep copies for this tab"
+    <button ref={trigger} className="secondary" title="Browse presets and save sketches in this project"
       aria-label="Patch gallery" aria-expanded={open} onClick={()=>show(!open)}><LayoutGrid/>Gallery</button>
     {open&&<section aria-label="Patch gallery" className="patch-browser" tabIndex={-1} ref={panel}>
       <div className="patch-browser-title"><strong>Patch gallery</strong><IconButton title="Close gallery" onClick={close}><X/></IconButton></div>
@@ -90,9 +87,11 @@ export default function PatchGallery({song,nodes,circuit,lesson,valid,load,resto
         <input type="text" aria-label="Patch name" placeholder={lessons[lesson]?.name??'Patch name'}
           value={name} maxLength={48} onChange={e=>rename(e.target.value)}/>
         <button type="submit" className="secondary" disabled={!valid||!name.trim()||saved.length>=16}
-          title="Keep up to 16 sketches in this tab. Add a pattern to save it to your project."><Save/>Keep copy</button>
+          title="Save a snapshot in this project, even with disconnected nodes. Use Load to continue editing."><Save/>Keep copy</button>
       </form>
-      {!!saved.length&&<><h4>Kept in this tab · {saved.length}/16</h4>
+      {error&&<p role="alert" className="failure">{error}</p>}
+      <small>Keep copy saves a sketch in this project and its backups. You can close Nodes without adding a pattern.</small>
+      {!!saved.length&&<><h4>Project sketches · {saved.length}/16</h4>
         <div className="patch-grid">{saved.map((entry,i)=>card(entry,i,true))}</div></>}
       <h4>Presets</h4>
       <div className="patch-grid">{lessons.map((l,i)=>card({...l,circuit:l.name==='Glass circuit'},i,false))}</div>

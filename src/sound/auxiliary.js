@@ -68,7 +68,7 @@ export function auxiliaryVoices(ctx, output, options) {
         source.buffer = noise(ctx, key)
         source.loop = true
       }
-      source.connect(level).connect(output)
+      source.connect(level).connect(options.routing?.input(pitched ? 'sub' : 'noise') ?? output)
       voices.set(key, { source, level })
       if (!initial) source.start(time)
     }

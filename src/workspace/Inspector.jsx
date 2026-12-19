@@ -166,7 +166,8 @@ export default function Inspector({ project, view, selected, playing, bpm, grid,
           onClick={() => pattern?.kind === 'code' ? openFile(pattern.id) : showDock('Clip')}>
           {asset ? <AudioLines/> : <PatternIcon kind={pattern.kind}/>}Open editor</button>}
         {clip && pattern && !desktop && <button className="secondary" onClick={() => openFile(pattern.id)}>Open pattern editor</button>}
-        {pattern?.modular && <button className="secondary" onClick={() => openCanvas(pattern.id)}><Cable/>Edit graph</button>}
+        {pattern?.kind === 'code' && <button className="secondary" onClick={() => openCanvas(pattern.id,true)}
+          title="View the selected Strudel pattern as a graph"><Cable/>{pattern.modular?'Edit graph':'View in Nodes'}</button>}
         {asset && <button className="secondary" onClick={() => openTool('library')}>Manage sample tags</button>}
       </section> : <section><h4>Arrangement</h4><strong>{project.name}</strong>
         <p>{project.tracks.length} tracks · {project.clips.length} clips</p>

@@ -1,4 +1,5 @@
 import { clamp, effects, randomSequence } from './model.js'
+import { modEnvelope } from '../sound/modEnvelope.js'
 import { period } from '../sampler/pitch.js'
 
 export function extractSignals(buffer) {
@@ -91,14 +92,18 @@ export function macroValues(d, event) {
     return Number.isFinite(+v) ? clamp(+v) : value
   })
 }
-export function modulation(ctx, d, { event, start, cps, source, contour, adsr, duration }) {
+export function modulation(ctx, d, { event, start, cps, source, contour, adsr, duration, gate = duration, elapsed = 0 }) {
+  const envelopes = []
   const cache = new Map(),
     macros = macroValues(d, event)
   function control(key) {
     if (cache.has(key)) return cache.get(key)
     let node
     if (key === 'env' && contour) node = contour
-    else if (key === 'lfo') {
+    else if (key === 'env2' || key === 'env3') {
+      node = source(ctx.createConstantSource())
+      envelopes.push(modEnvelope(node.offset,d,key === 'env2' ? 0 : 1,start,gate,elapsed))
+    } else if (key === 'lfo') {
       const wave = source(ctx.createOscillator())
       wave.type = d.shape
       wave.frequency.value = d.rate
@@ -126,7 +131,7 @@ export function modulation(ctx, d, { event, start, cps, source, contour, adsr, d
     cache.set(key, node)
     return node
   }
-  return function route(target, param, scale, base = param.value, lo = -Infinity, hi = Infinity, inverse) {
+  function route(target, param, scale, base = param.value, lo = -Infinity, hi = Infinity, inverse) {
     const routes = d.routes.filter(row => row.target === target)
     for (const r of routes) {
       const delta = r.amount * scale
@@ -136,9 +141,16 @@ export function modulation(ctx, d, { event, start, cps, source, contour, adsr, d
       if (inverse) signal.connect(gain(ctx, -1)).connect(inverse)
     }
   }
+  route.release = (now, minimum = 0) => {
+    for (const env of envelopes) env.release(now, minimum)
+  }
+  route.update = design => {
+    for (const env of envelopes) env.update(design,ctx.currentTime)
+  }
+  return route
 }
 
-export function rack(ctx, input, items, source, route = () => {}) {
+export function rack(ctx, input, items, source, route = () => {}, onFilter) {
   let current = input
   for (const fx of items) {
     if (!fx.enabled) continue
@@ -226,6 +238,7 @@ export function rack(ctx, input, items, source, route = () => {}) {
       out = gain(ctx, 1)
     // A single modulation signal drives complementary dry and wet gains.
     route(fx.id + '.mix', w.gain, 1, mix, 0, 1, dry.gain)
+    if (onFilter) onFilter(wet, w.gain, dry.gain)
     current.connect(dry).connect(out)
     wet.connect(w).connect(out)
     current = out

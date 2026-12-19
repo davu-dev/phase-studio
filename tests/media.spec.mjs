@@ -168,7 +168,7 @@ test('a large WAV survives reload and restores twice independently in a fresh br
   await saved(page)
   await page.reload()
   await library(page)
-  await expect(page.getByText('voice.wav', { exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Sample library' }).getByText('voice.wav', { exact: true })).toBeVisible()
   await close(page)
   const bundle = await backup(page)
   const fresh = await browser.newPage()
@@ -190,7 +190,7 @@ test('a large WAV survives reload and restores twice independently in a fresh br
     await fresh.locator('.project-selector').click()
     await fresh.locator('.popover button').filter({ hasText: 'Language 2' }).click()
     await library(fresh)
-    await expect(fresh.getByText('voice.wav', { exact: true })).toBeVisible()
+    await expect(fresh.getByRole('dialog', { name: 'Sample library' }).getByText('voice.wav', { exact: true })).toBeVisible()
   } finally {
     await fresh.close()
   }
@@ -224,7 +224,7 @@ test('duplicate WAVs share a searchable, tagged entry and preview uses the origi
   await filter.fill('keys')
   await expect(page.getByText('voice.wav', { exact: true })).toHaveCount(0)
   await filter.fill('VOCAL')
-  await expect(page.getByText('voice.wav', { exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Sample library' }).getByText('voice.wav', { exact: true })).toBeVisible()
   expect(await page.locator('dialog').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true)
 })
 

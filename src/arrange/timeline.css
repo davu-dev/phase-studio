@@ -382,6 +382,7 @@
   border-top: 1px solid var(--border);
   border-bottom: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   padding: 10px 14px;
   flex: none;
@@ -485,7 +486,7 @@
   .rail-label strong small { display: none }
   .timeline .clip { padding: 7px 13px 6px 7px }
   .timeline .clip small { left: 8px }
-  .clip-tools button:first-child { max-width: 30% }
+  .timeline .clip-tools button:first-child:not(.clip) { min-width: 0; max-width: 30% }
   .clip-fields {
     gap: 5px;
   }

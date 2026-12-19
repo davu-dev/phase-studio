@@ -18,7 +18,7 @@ import { discardDough } from './strudel/extensions/dough/host.js'
 import { voices } from './strudel/instruments.js'
 import { drumNames } from './synthDrums.js'
 import { createSynth, supportsSound } from './synth.js'
-import { regionAt, regionTicks, scheduleRegion, sourceRate } from './sampler/regions.js'
+import { regionAt, regionBuffer, regionTicks, scheduleRegion, sourceRate } from './sampler/regions.js'
 import { mixLevel, mixTracks } from './project.js'
 import { orbitGroup } from './mix/orbits.js'
 import { fxReader } from './mix/automation.js'
@@ -254,7 +254,7 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
           const region = regionAt(clip, assets.get(event.value.assetId), tick, clock)
           if (!region) continue
           region.frames = Math.min(region.frames, remaining * sourceRate(buffer, region))
-          const voice = scheduleRegion(context, buffer, region, when, channel)
+          const voice = scheduleRegion(context, buffer, region, when, channel, media.reserve)
           regions.set(key, voice)
           voice.source.onended = () => regions.delete(key)
           continue
@@ -977,6 +977,7 @@ async function start(song, options, levels) {
         const buffer = await media.load(clip.assetId)
         control.signal.throwIfAborted()
         if (!buffer) throw Error('Relink ' + asset.name + ' in Sample library before playing this arrangement.')
+        regionBuffer(context, buffer, clip.region, media.reserve)
       }
     }
     const prepared = []

@@ -251,3 +251,20 @@ dialog:has(.node-studio.circuit) {max-width:calc(100vw - 12px);max-height:99dvh}
 .patch-preview strong {display:block;max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-size:12px;padding-top:3px}
 .patch-preview .icon {position:absolute;right:8px;top:8px;background:#1e2831;width:25px;height:25px}
 .patch-preview .icon svg {width:14px;height:14px}
+
+.node-import-error {
+  display:grid;gap:11px;padding:clamp(12px,2vw,24px);border:1px solid #72513e;
+  border-radius:10px;background:#251f20;color:#ffe2c5;line-height:1.5;overflow-wrap:anywhere
+}
+.node-import-error strong {font-size:16px}
+.node-import-error pre {
+  background:#13161b;border-radius:6px;margin:0;padding:12px;
+  font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color:#dde3ec
+}
+.node-import-error mark {background:#ffc778;color:#1c1918}
+.node-import-error small {color:#d2c4bb}
+.node-code-edit {flex-wrap:wrap}
+.node-code-edit .failure {flex:1 0 100%;overflow-wrap:anywhere}
+@media (max-width:520px) {
+  .node-code-edit textarea {flex-basis:100%}
+}

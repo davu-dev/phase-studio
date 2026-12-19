@@ -98,7 +98,7 @@ const shortcuts = {
   ],
   'Arrange': [
     ['Repeat selected clip', 'R'],
-    ['Toggle Repitch for audio', 'Shift + R'],
+    ['Repitch audio or render a pattern clip', 'Shift + R'],
     ['Switch audio edge behavior', 'Alt + drag edge'],
     ['Split at playhead', 'S'],
     ['Duplicate at playhead', 'D'],

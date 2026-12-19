@@ -212,6 +212,7 @@ export function oscillatorBank(ctx, output, patch, event, options) {
   }
   const auxiliary = auxiliaryVoices(ctx, output, options)
   function update(p, initial = false) {
+    if (!initial) options.routing?.update(p)
     auxiliary(p, initial)
     const time = initial ? start : Math.max(start, ctx.currentTime)
     for (const field of oscillatorFields) {
@@ -233,7 +234,7 @@ export function oscillatorBank(ctx, output, patch, event, options) {
         layer.plan?.target !== motion?.target || layer.plan?.steps !== motion?.steps
       if (rebuild) {
         layer?.retire(time)
-        layer = oscillatorLayer(ctx, output, { ...options, dynamicFM }, motion, tuning.length)
+        layer = oscillatorLayer(ctx, options.routing?.input(field) ?? output, { ...options, dynamicFM }, motion, tuning.length)
         layers.set(field, layer)
       }
       layer.update(osc, p, motion, tuning)

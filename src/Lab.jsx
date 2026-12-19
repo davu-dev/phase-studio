@@ -22,12 +22,12 @@ import {
 import { IconButton, MenuButton, Select } from './ui'
 import Sampler from './sampler/Sampler'
 import { clamp } from './project'
-import { waveSamples, waveTables, newPatch, previewNote, updatePreview, stopPreview } from './synth'
-import { MatrixPage, EffectsPage, InsertFilter } from './workshop/LabPages'
+import { waveSamples, waveTables, newPatch, previewNote, updatePreview, stopPreview, onPreviewStop } from './synth'
+import { MatrixPage, EffectsPage, InsertFilter, secondFilter } from './workshop/LabPages'
 import { Toolbox } from './workshop/Workshop'
-import { keys as rootKeys, scales, chords, engineSpecs, effects, modulationRoute, newDesign, sourceNames } from './workshop/model'
+import { keys as rootKeys, scales, chords, engineSpecs, effects, modulationRoute, modEnvelopes, newDesign, sourceNames, targets } from './workshop/model'
 import { player } from './workshop/performance'
-import { auxiliaryDefaults, subShapes, noiseColors, defaultOscillator, oscillatorFields, oscillatorDefaults, oscillatorLimits } from './synthPatches'
+import { auxiliaryDefaults, subShapes, noiseColors, defaultOscillator, oscillatorFields, oscillatorDefaults, oscillatorLimits, oscillatorRoutes } from './synthPatches'
 import { OscillatorStrip, OscillatorDetails } from './sound/OscillatorPanel'
 import { SourcePanel, Routing } from './sound/VoiceOverview'
 import './sound/voiceOverview.css'
@@ -189,9 +189,44 @@ const tuning = {
   octave: 'Shift by whole octaves',
   semitone: 'Transpose in semitones',
   fine: 'Fine tune in cents, 100 cents per semitone',
-  level: 'Oscillator level before the shared filter',
+  level: 'Oscillator level before filter routing',
 }
-function Oscillator({ osc, id, change, openWave, detailed, focus }) {
+const routeLabels = {
+  serial: 'Serial · Filter 1 → Filter 2',
+  filter1: 'Filter 1 only',
+  filter2: 'Filter 2 only',
+  parallel: 'Parallel · Filter 1 + Filter 2',
+  bypass: 'Bypass both filters',
+}
+
+function FilterRoute({ name, value = 'serial', filter, change }) {
+  const usesSecond = route => route === 'filter2' || route === 'parallel'
+  const off = usesSecond(value) && !filter.active
+  const info = {
+    serial: 'Serial sends this source through Filter 1, then Filter 2 when enabled.',
+    filter1: 'Only Filter 1 shapes this source. It skips Filter 2.',
+    filter2: 'Only Filter 2 shapes this source. It skips Filter 1.',
+    parallel: 'Parallel mixes equal parts Filter 1 and Filter 2. A bypassed filter passes its half through dry.',
+    bypass: 'Out skips both filters. The other effects still apply.',
+  }
+  const hint = info[value] + (filter.full ? ' Free an FX slot to add Filter 2.' :
+    !filter.active ? ' Filter 2 is off.' : '')
+  return <label className="filter-route" data-off={off}>
+    <span aria-hidden="true">{value === 'serial' && !filter.active ?
+      <>F1 <span className="inactive-filter">→ F2</span></> : oscillatorRoutes[value]}</span>
+    <ChevronDown aria-hidden="true"/>
+    <select aria-label={name + ' routing'} aria-description={hint} data-tip={hint}
+      value={value} onChange={e => change(e.target.value)}>
+      {Object.entries(routeLabels).map(([key, label]) => (
+        <option key={key} value={key} disabled={filter.full && usesSecond(key)}>
+          {label}{usesSecond(key) && !filter.active && (filter.full ? ' · Rack full' : filter.index < 0 ? ' · Add Filter 2' : ' · Filter 2 off')}
+        </option>
+      ))}
+    </select>
+  </label>
+}
+
+function Oscillator({ osc, id, change, openWave, detailed, focus, routing }) {
   const set = (fields) => change({ [id]: fields })
   const letter = id[3]
   const [shape, showShape] = useState(!detailed && osc.fm > 0 ? 'fm' : 'position')
@@ -224,15 +259,18 @@ function Oscillator({ osc, id, change, openWave, detailed, focus }) {
           <Maximize2 />
         </IconButton>}
       </header>
-      {!detailed && <div className="lab-osc-row">
+      <div className="lab-osc-row">
+        {detailed ? <span>Filter routing</span> : <>
         {table}
-        <select aria-label={'Oscillator ' + letter + ' unison'} value={osc.voices ?? 'auto'}
+        <select className="osc-voices" aria-label={'Oscillator ' + letter + ' unison'} value={osc.voices ?? 'auto'}
           title="Unison voices. Auto follows stereo width."
           onChange={e => set({ voices: e.target.value === 'auto' ? null : +e.target.value })}>
-          <option value="auto">Auto unison</option>
+          <option value="auto">Auto</option>
           {[1,2,3,4,5,6,7].map(n => <option key={n} value={n}>{n} {n === 1 ? 'voice' : 'voices'}</option>)}
         </select>
-      </div>}
+        </>}
+        {routing(id, 'Oscillator ' + letter, osc.route)}
+      </div>
       <div className="osc-display">
         <Wavetable osc={osc} change={(position) => set({ position })} />
       </div>
@@ -260,7 +298,7 @@ function Oscillator({ osc, id, change, openWave, detailed, focus }) {
     </section>
   )
 }
-function SubNoise({ patch, edit, knob, focusEffects }) {
+function SubNoise({ patch, edit, knob, focusEffects, routing }) {
   const p = { ...auxiliaryDefaults, ...patch }
   return <section className="module lab-auxiliary" aria-label="Sub oscillator and noise">
     {['sub','noise'].map(key => {
@@ -271,11 +309,14 @@ function SubNoise({ patch, edit, knob, focusEffects }) {
       const shape = isSub ? 'subShape' : 'noiseColor'
       const change = fields => edit({ [active]: true, ...fields })
       return <div key={key} className="aux-row" data-enabled={p[active]}>
-        <IconButton title={(p[active] ? 'Disable ' : 'Enable ') + key} aria-pressed={p[active]}
-          onClick={() => edit({ [active]: !p[active] })}><Power/></IconButton>
-        <h3>{name}</h3>
+        <div className="aux-source">
+          <IconButton title={(p[active] ? 'Disable ' : 'Enable ') + key} aria-pressed={p[active]}
+            onClick={() => edit({ [active]: !p[active] })}><Power/></IconButton>
+          <h3>{name}</h3>
+          {routing(key, name, p[key + 'Route'])}
+        </div>
         <select aria-label={isSub ? 'Sub waveform' : 'Noise color'} value={p[shape]}
-          title={isSub ? 'Waveform one or two octaves below the note' : 'Noise spectrum before the synth filter'}
+          title={isSub ? 'Waveform one or two octaves below the note' : 'Noise spectrum before filter routing'}
           onChange={e => change({ [shape]: e.target.value })}>
           {(isSub ? subShapes : noiseColors).map(value =>
             <option value={value} key={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
@@ -378,6 +419,54 @@ function Envelope({ patch: p, edit }) {
       }
     }} />
 }
+
+const contourNames = ['env', 'env2', 'env3']
+function EnvelopeBank({ patch, design, edit, editDesign, knob, selected, choose, openMatrix, zoom, focused }) {
+  const banks = modEnvelopes(design)
+  const gain = selected === 'env'
+  const index = contourNames.indexOf(selected) - 1
+  const contour = gain ? patch : banks[index]
+  const reset = gain ? defaults : modEnvelopes()[index]
+  const name = gain ? 'Amplitude envelope' : 'Envelope ' + (index + 2)
+  const options = targets(design)
+  const links = design.routes.filter(r => r.source === selected).map(r => options[r.target])
+  const help = (gain ? 'Env 1 controls note volume.' : name + ' shapes only the destinations you assign.') +
+    (links.length ? ' Routed to ' + links.join(', ') + '.' : ' Drag onto a highlighted dial or choose a destination in Matrix.')
+  function update(fields) {
+    if (gain) return edit(fields)
+    editDesign({ envelopes: banks.map((row, i) => i === index ? { ...row, ...fields } : row) })
+  }
+  return <section className="module envelope" aria-label="Envelopes" data-bank={selected}>
+    <header>
+      <div className="envelope-tabs" role="group" aria-label="Edit envelope">
+        {contourNames.map((key, i) => !i && patch.assetId ? null :
+          <button key={key} aria-label={'Edit envelope ' + (i + 1)} aria-pressed={selected === key}
+            data-tip={i ? 'Edit an independent modulation envelope. Drag to a destination or assign it in Matrix.' :
+              'Edit the amplitude envelope. It controls the volume of each note.'}
+            draggable onDragStart={e => e.dataTransfer.setData('phase/source', key)}
+            onClick={() => choose(key)}>Env {i + 1}</button>)}
+      </div>
+      <button className="source-tag" draggable aria-label={'Route envelope ' + (index + 2)}
+        data-tip={help + ' Click to open Matrix.'} aria-description={help}
+        onDragStart={event => event.dataTransfer.setData('phase/source', selected)}
+        onClick={() => openMatrix(selected)}>↔ {gain ? 'Amp' : links.length ? '×' + links.length : 'Route'}</button>
+      {zoom('envelope')}
+    </header>
+    {focused && <p className="envelope-help">{help}</p>}
+    <Envelope patch={contour} edit={update}/>
+    <div className="knobs">
+      {['attack', 'decay', 'sustain', 'release'].map(key => {
+        const label = key[0].toUpperCase() + key.slice(1)
+        return knob(key, label, {
+          value: contour[key], reset: reset[key], name: gain ? label : name + ' ' + key,
+          hint: name + ' · ' + label, onChange: value => update({ [key]:value }),
+          ...(key !== 'sustain' && { unit:'s', max:key === 'release' ? 8 : 4, curve:'square' }),
+        })
+      })}
+    </div>
+  </section>
+}
+
 function Lfo({ patch: p, edit, rack }) {
   const count = 1 + (Math.log(p.lfoRate / 0.05) / Math.log(400)) * 5
   const samples = Array.from({ length: 400 }, (_, i) => {
@@ -435,18 +524,23 @@ function Keyboard({ patch, modal, bpm=120 }) {
     mark(Array.from(voices.current.values(), (v) => v.i))
   }
   useEffect(() => {
-    const silence = () => {
+    const releaseKeys = () => {
+      if (!voices.current.size) return
       voices.current.clear()
       performance.stop()
-      stopPreview()
       mark([])
     }
-    window.addEventListener('blur', silence)
+    const unsubscribe = onPreviewStop(releaseKeys)
+    // A rest can schedule an arpeggio before the audio context installs
+    // its first blur listener. Cancel pending keyboard input immediately.
+    window.addEventListener('blur', releaseKeys)
     return () => {
-      window.removeEventListener('blur', silence)
-      silence()
+      window.removeEventListener('blur', releaseKeys)
+      unsubscribe()
+      releaseKeys()
+      stopPreview()
     }
-  }, [octave, octaves, modal, patch.id])
+  }, [octave, octaves, modal, patch.id, performance])
   useEffect(() => {
     const keyDown = (e) => {
       if (modal || e.repeat || e.metaKey || e.ctrlKey || e.altKey ||
@@ -456,11 +550,7 @@ function Keyboard({ patch, modal, bpm=120 }) {
         e.preventDefault()
         press(key, binding.indexOf(key))
       }
-      if (key === '.') {
-        performance.stop()
-        voices.current.clear()
-        mark([])
-      }
+      if (key === '.') stopPreview()
     }
     const keyUp = (e) => {
       const key = e.key.toLowerCase()
@@ -549,7 +639,8 @@ export default function Lab({
   const [field, focus] = useState(null)
   const [page, selectPage] = useState(p.assetId ? 'Sampler' : 'Synth')
   const isEditor = page === 'FX' || page === 'Matrix'
-  const [matrixSource, setMatrixSource] = useState('lfo')
+  const [matrixSource, setMatrixSource] = useState(null)
+  const [envelope, selectEnvelope] = useState(p.assetId ? 'env2' : 'env')
   const [rackLfo, selectRackLfo] = useState(false)
   const sample = patches.find(s => s.assetId)
   const synth = patches.find(s => !s.assetId)
@@ -580,6 +671,7 @@ export default function Lab({
   const [routeError, report] = useState('')
   const empty = useMemo(newDesign, [])
   const design = p.design ?? empty
+  const filter = secondFilter(design.rack)
   const source = design.layers.length ? 'Hybrid' : design.engine && engineSpecs[design.engine.type][0]
   const activeBank = !source || showBank
   const tool = design.layers.length ? 'hybrid' : ['texture', 'drum'].includes(design.engine?.type) ? 'drums' : 'engines'
@@ -625,6 +717,24 @@ export default function Lab({
   function editOsc(fields) {
     const id = oscillatorFields.find(id => fields[id])
     edit(!id || p[id] ? fields : { ...fields, [id]:{ ...defaultOscillator(id), enabled:true, ...fields[id] } })
+  }
+  function routing(id, name, value) {
+    function change(route) {
+      const fields = oscillatorFields.includes(id) ? { [id]:{ route } } : { [id + 'Route']:route }
+      // Only explicit F2 or parallel routing adds a missing filter. Keep a
+      // bypassed insert bypassed, and put both edits in a single undo step.
+      if ((route === 'filter2' || route === 'parallel') && filter.index < 0) {
+        if (filter.full) return report('Free an FX slot to add Filter 2.')
+        fields.design = { ...design, rack:[...design.rack, filter.fx] }
+      }
+      report('')
+      editOsc(fields)
+    }
+    return <FilterRoute {...{name, value, filter, change}}/>
+  }
+  function chooseMatrixSource(key) {
+    setMatrixSource(key)
+    if (contourNames.includes(key) && (!p.assetId || key !== 'env')) selectEnvelope(key)
   }
   const knob = (key, label, params = {}) => (
     <Knob
@@ -757,17 +867,17 @@ export default function Lab({
         <button className="primary" onClick={() => focus(null)}>Done</button>
       </div>}
       {field ? <OscillatorDetails patch={p} field={field} edit={edit} change={editOsc}>
-        <Oscillator osc={p[field] ?? defaultOscillator(field)} id={field} change={editOsc} openWave={openWave} detailed />
+        <Oscillator osc={p[field] ?? defaultOscillator(field)} id={field} change={editOsc} openWave={openWave} routing={routing} detailed />
       </OscillatorDetails> : <div className="modules voice-bank" data-focus={expanded} data-page={page}>
-        {page === 'Matrix' ? <MatrixPage from={matrixSource} pick={setMatrixSource} knob={knob} design={design} change={editDesign} report={report} open={workshop}/> :
+        {page === 'Matrix' ? <MatrixPage from={matrixSource ?? 'lfo'} pick={chooseMatrixSource} knob={knob} design={design} change={editDesign} report={report} open={workshop}/> :
           page === 'FX' ? <EffectsPage routeMacro={id => { setMatrixSource(id); showPage('Matrix') }} design={design} change={editDesign} knob={knob} mapping={mapping}/> :
           activeBank ? oscillatorFields.map(id => (
-          <Oscillator key={id} osc={p[id] ?? defaultOscillator(id)} id={id} change={editOsc} openWave={openWave} focus={focus} />
+          <Oscillator key={id} osc={p[id] ?? defaultOscillator(id)} id={id} change={editOsc} openWave={openWave} focus={focus} routing={routing} />
         )) : <SourcePanel design={design} change={editDesign} open={workshop} />}
         {!p.assetId && <>
         <section className="module filter">
           <header>
-            <h3 title="Shared synth filter before the insert rack">Filter 1</h3>
+            <h3 data-tip="Serial, F1 and parallel sources feed this filter. Choose a path beside each oscillator, sub or noise source.">Filter 1</h3>
             <Select
               title="Filter type"
               value={p.filter}
@@ -792,26 +902,11 @@ export default function Lab({
         </section>
         <InsertFilter design={design} change={editDesign} knob={knob} mapping={mapping}
           Graph={FilterGraph} format={filterHz} open={workshop}/>
-        <section className="module envelope">
-          <header>
-            <h3>Env 1</h3>
-            <button className="source-tag" draggable title="Drag the volume envelope onto a destination or click to open the matrix"
-              onDragStart={event => event.dataTransfer.setData('phase/source','env')}
-              onClick={() => { setMatrixSource('env'); showPage('Matrix') }}>↔ Amp</button>
-            <small title="Attack, decay, sustain and release">ADSR</small>
-            {zoom('envelope')}
-          </header>
-          <Envelope patch={p} edit={edit} />
-          <div className="knobs">
-            {['attack', 'decay', 'sustain', 'release'].map((k, i) =>
-              knob(
-                k,
-                k[0].toUpperCase() + k.slice(1),
-                i === 2 ? {} : { unit: 's', max: i === 3 ? 8 : 4, curve: 'square' },
-              ),
-            )}
-          </div>
-        </section>
+        </>}
+        <EnvelopeBank patch={p} {...{ design, edit, editDesign, knob, zoom }}
+          selected={envelope} choose={chooseMatrixSource} focused={expanded === 'envelope'}
+          openMatrix={key => { chooseMatrixSource(key); showPage('Matrix') }}/>
+        {!p.assetId && <>
         <section className="module lfo">
           <header>
             <button aria-pressed={!rackLfo} title="Synth LFO · Modulate one target and oscillator motion"
@@ -858,7 +953,7 @@ export default function Lab({
           </>}
         </section>
         {page === 'Synth' && !source && expanded !== 'effects' ?
-          <SubNoise patch={p} edit={edit} knob={knob} focusEffects={() => expand('effects')}/> :
+          <SubNoise patch={p} edit={edit} knob={knob} routing={routing} focusEffects={() => expand('effects')}/> :
         <section className="module effects">
           <header>
             <h3>Effects &amp; output</h3>
@@ -883,7 +978,8 @@ export default function Lab({
           </div>
         </section>}
         </>}
-        {!isEditor && <Routing design={design} change={editDesign} open={workshop} knob={knob} connect={connect} />}
+        {!isEditor && <Routing design={design} change={editDesign} open={workshop} knob={knob} connect={connect}
+          from={matrixSource ?? 'm0'} pick={chooseMatrixSource}/>}
       </div>}
       {routeError && <div className="voice-route-error" role="alert">{routeError}
         <button onClick={() => report('')}>Dismiss</button>

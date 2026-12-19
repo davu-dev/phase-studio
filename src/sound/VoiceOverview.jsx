@@ -39,8 +39,7 @@ export function SourcePanel({ design, change, open }) {
   )
 }
 
-export function Routing({ design, change, open, knob, connect }) {
-  const [from, pick] = React.useState('m0')
+export function Routing({ design, change, open, knob, connect, from, pick }) {
   const [to, choose] = React.useState('cutoff')
   const { macros, routes } = design
   const labels = sourceNames(design)

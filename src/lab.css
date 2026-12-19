@@ -763,12 +763,13 @@
   .voice-lab .voice-bank[data-focus=""] .lab-page ~ .voice-macros { --dial: 28px }
   .voice-lab .voice-bank[data-focus=""] .lab-page ~ .voice-macros header { height: 28px }
   .voice-lab .voice-bank[data-focus=""] .lab-page ~ .voice-macros .knobs { margin-top: 0 }
-  .voice-lab.sample-voice .voice-bank:is([data-page=Matrix],[data-page=FX]) {
+  .voice-lab.sample-voice .voice-bank:is([data-page=Matrix],[data-page=FX])[data-focus=""] {
     grid-template-columns: repeat(3,minmax(0,1fr));
     grid-template-rows: 125px minmax(245px,1fr);
   }
   .voice-lab.sample-voice .voice-bank .lab-page { grid-area: 1/1/3/3 }
-  .voice-lab.sample-voice .lab-page ~ .voice-macros { grid-area: 1/3/3/4 }
+  .voice-lab.sample-voice .lab-page ~ .voice-macros { grid-area: 1/3/2/4 }
+  .voice-lab.sample-voice .voice-bank[data-focus=""] .lab-page ~ .envelope { grid-area: 2/3/3/4 }
 }
 @container instrument (max-width: 1150px) {
   .voice-lab .lab-toolbar .lab-switch + code { display: none }
@@ -858,7 +859,7 @@
   height: 21px;
 }
 .voice-lab .voice-bank .lab-osc-row .select:hover { background: var(--control-edge) }
-.voice-lab .voice-bank .lab-osc-row select { flex: 0 0 101px; height: 21px; color: var(--track) }
+.voice-lab .voice-bank .lab-osc-row .osc-voices { flex: 0 0 79px; height: 21px; color: var(--track) }
 .voice-lab .voice-bank .filter { --track: #9ce1cb }
 .voice-lab .voice-bank .insert-filter, .voice-lab .voice-bank .lfo { --track: #a8c4ff }
 .voice-lab .voice-bank .envelope { --track: #f1c386 }
@@ -934,6 +935,32 @@
 .voice-lab .voice-bank .module [data-source] { --track: #9bdbc9 }
 .voice-lab .voice-bank .module [data-source=lfo] { --track: #a8c4ff }
 .voice-lab .voice-bank .module [data-source=env] { --track: #f1c386 }
+.voice-lab .voice-bank :is([data-source=env2],.envelope[data-bank=env2]) { --track: #9ad3ff }
+.voice-lab .voice-bank :is([data-source=env3],.envelope[data-bank=env3]) { --track: #d4adff }
+.voice-lab .envelope-tabs { display: flex; gap: 2px; margin-right: auto }
+.voice-lab .envelope-tabs button {
+  padding: 0 6px;
+  background: var(--control);
+  white-space: nowrap;
+  cursor: grab;
+}
+.voice-lab .envelope-tabs button[aria-pressed=true] {
+  color: var(--track);
+  background: color-mix(in srgb,var(--track) 14%,transparent);
+}
+.voice-lab .envelope .source-tag { white-space: nowrap }
+.voice-lab .envelope-help {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 2px 0 9px;
+  max-height: 4.5em;
+  overflow: auto;
+}
+.voice-lab .voice-bank .lab-source-list button { padding-inline: 5px }
+@container instrument (min-width: 889px) and (max-width: 1050px) {
+  .voice-lab .envelope-tabs button { padding-inline: 4px }
+}
 .voice-lab .voice-bank .voice-routes [data-source] input { accent-color: var(--track) }
 
 .voice-lab .voice-bank .module.lfo header button[aria-pressed] {
@@ -967,9 +994,56 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 21px auto minmax(0,1fr) 48px 36px;
+  grid-template-columns: 70px minmax(0,1fr) 48px 36px;
   align-items: center;
   gap: 5px;
+}
+.voice-lab .aux-source {
+  display: grid;
+  grid-template-columns: 21px 1fr;
+  align-items: center;
+  gap: 2px 4px;
+}
+.voice-lab .aux-source .filter-route { grid-column: 1/-1 }
+.voice-lab .filter-route {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 70px;
+  padding-inline: 3px;
+  height: 21px;
+  gap: 3px;
+  border: 1px solid color-mix(in srgb, var(--track) 22%, transparent);
+  background: color-mix(in srgb, var(--track) 7%, transparent);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--track);
+  font-weight: 580;
+  white-space: nowrap;
+}
+.voice-lab .filter-route svg { width: 12px; height: 12px; flex: none }
+.voice-lab .filter-route .inactive-filter { color: var(--muted) }
+.voice-lab .filter-route[data-off=true] { color: #ffc981; border-style: dashed }
+.voice-lab .filter-route:focus-within { outline: 2px solid var(--accent); outline-offset: 1px }
+.voice-lab .filter-route:hover { background: var(--control-edge) }
+/* Keep the route names explicit in native menus, with a compact signal path
+   in the strip. The select owns all keyboard, pointer and touch interaction. */
+.voice-lab .module .filter-route select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.voice-lab .osc-detail .lab-osc-row { margin-bottom: 6px; color: var(--muted); font-size: 12px }
+.voice-lab .osc-detail .filter-route { flex-basis: 90px }
+@container (max-width: 256px) {
+  .voice-lab .voice-bank .lab-osc-row .osc-voices { flex-basis: 68px; padding-inline: 1px; font-size: 10px }
+  .voice-lab .voice-bank .lab-osc-row .select { font-size: 11px; padding: 0; gap: 1px; min-width: 0 }
+  .voice-lab .voice-bank .lab-osc-row { gap: 3px }
+  .voice-lab .lab-osc-row .filter-route { flex-basis: 60px; font-size: 10px; gap: 1px }
 }
 .voice-lab .aux-row + .aux-row { border-top: 1px solid var(--rack-line) }
 .voice-lab .aux-row h3 { color: var(--track); font-size: 12px; text-transform: uppercase; font-weight: 720; min-width: 39px }
@@ -997,13 +1071,20 @@
   .synth-voice .voice-bank[data-focus=""] .lab-auxiliary { grid-area: 2/1/3/7 }
 }
 @container instrument (max-width: 1070px) {
-  .voice-lab .aux-row { grid-template-columns: 20px auto minmax(0,1fr) 38px 29px; gap: 3px }
+  .voice-lab .aux-row { grid-template-columns: 60px minmax(0,1fr) 38px 29px; gap: 3px }
+  .voice-lab .aux-source .filter-route { font-size: 10px; gap: 1px }
   .voice-lab .aux-row h3 { font-size: 10px; min-width: 32px }
   .voice-lab .aux-row select { padding-inline: 0; font-size: 10px }
   .voice-lab .aux-row button:not(.icon) svg { display: none }
 }
 @container instrument (max-width: 888px) {
-  .voice-lab .aux-row { grid-template-columns: 21px auto minmax(0,1fr) 49px 40px; gap: 6px }
+  .voice-lab .aux-row { grid-template-columns: 76px minmax(0,1fr) 49px 40px; gap: 6px }
   .voice-lab .aux-row h3 { font-size: 12px; min-width: 39px }
   .voice-lab .aux-row select, .voice-lab .aux-row button { font-size: 12px; height: 31px }
+  .voice-lab .aux-source .filter-route, .voice-lab .lab-osc-row .filter-route,
+  .voice-lab .voice-bank .lab-osc-row .osc-voices, .voice-lab .voice-bank .lab-osc-row .select {
+    height: 30px;
+    font-size: 12px;
+  }
+  .voice-lab .voice-bank .envelope header button { height: 31px }
 }

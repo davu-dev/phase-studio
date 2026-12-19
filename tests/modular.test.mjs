@@ -54,3 +54,30 @@ test('insertion, branch remapping, invalid connections, project restore and hand
   broken.project.patterns[0].modular.nodes[1].inputs=[3]
   assert.throws(()=>restoreLive(broken))
 })
+
+test('project gallery snapshots are portable, detached from the canvas and validated, including unfinished sketches',()=>{
+  const song=createStrudelSet('Gallery',[newFile('nodes','s("bd")')])
+  const sketches=[{name:'Sketch',circuit:true,nodes:[node(1,'play',21,37,[null])]}]
+  const save=rows=>edit(song,{type:'nodeGallery',targetId:song.id,payload:{sketches:rows}})
+  const updated=save(sketches)
+  assert.equal(song.nodeGallery,undefined)
+  assert.deepEqual(updated.patterns,song.patterns)
+  assert.deepEqual(restoreLive(exportProject(updated)).nodeGallery,sketches)
+  sketches[0].nodes[0].x=99
+  assert.equal(updated.nodeGallery[0].nodes[0].x,21)
+  assert.throws(()=>save(Array(17).fill(sketches[0])))
+  for(const invalid of [{nodes:[]},{circuit:1},{name:' '},{nodes:[node(2,'play',1,1,[8])]}]){
+    const bad=exportProject(updated)
+    Object.assign(bad.project.nodeGallery[0],invalid)
+    assert.throws(()=>restoreLive(bad))
+  }
+})
+
+test('modular patch routes can use either extra envelope bank',()=>{
+  for(const source of ['env2','env3']) {
+    const canvas=structuredClone(lessons[1].nodes)
+    canvas.find(n=>n.type==='route').params.value=source
+    const {patch}=compileGraph(canvas)
+    assert.equal(patch.design.routes[0].source,source)
+  }
+})

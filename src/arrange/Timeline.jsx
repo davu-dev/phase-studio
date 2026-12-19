@@ -35,7 +35,7 @@ const edgeModes = [
   ['loop', 'Loop', 'Repeat the trimmed source at its original pitch.'],
   ['repitch', 'Repitch', 'Stretch one pass. Longer plays lower, shorter plays higher.'],
 ]
-const alternateMode = clip => regionMode(clip) === 'repitch' ? 'trim' : 'repitch'
+const alternateMode = mode => mode === 'repitch' ? 'trim' : 'repitch'
 function speedLabel(clip) {
   const rate = clip.region?.playbackRate ?? 1
   const shift = +(12 * Math.log2(rate)).toFixed(2)
@@ -57,7 +57,7 @@ function RegionSpeed({ clip, asset, grid, change, error }) {
     {(bpm || key) && <span className="region-meta">Source {[bpm && bpm + ' BPM', key].filter(Boolean).join(' · ')}</span>}
     {error ? <span className="failure" role="alert">{error}</span> :
       <span className="region-key" title={edgeModes.find(m => m[0] === mode)[2]}>
-        {mode === 'repitch' ? 'One pass · longer plays lower' : 'Alt / Option-drag to repitch'} · ⇧ R
+        {mode === 'repitch' ? 'One pass · longer plays lower' : 'Alt / Option-drag to repitch'} · Shift+R
       </span>}
   </div>
 }
@@ -199,7 +199,7 @@ function ClipSettings({ host, current, recording, waveform, children }) {
 
 export default function Timeline({
   song, visible, playing, bpm, position, locate, selection, setSelection,
-  selected, select, readAsset, mediaRevision, placeRecording, recorder, onTranscribe, onEditRecording,
+  selected, select, readAsset, mediaRevision, placeRecording, repitchPattern, recorder, onTranscribe, onEditRecording,
   history, travel, update, notify, openFile, setDialog, openCapture, patternMenu, tools, stopForEdit, settingsHost, dockAudio, targetTrack, hideSamples, timelineLane, setLaneHost, toggleLane,
 }) {
   const [snap, setSnap] = useState(beat / 4)
@@ -296,7 +296,7 @@ export default function Timeline({
   }
   function resize(length, mode) {
     try {
-      edit(recording ? resizeRegion(active, recording, clock, length, mode) : { length })
+      return apply(clipEdit(active, recording ? resizeRegion(active, recording, clock, length, mode) : { length }))
     } catch (e) { notify(e.message) }
   }
   function closeClipSettings() {
@@ -337,7 +337,7 @@ export default function Timeline({
     })
   }
   function keyDown(e) {
-    if (!active || e.target.closest('input,select,dialog,.popover,.wave-handle,.sample-strip') || e.altKey || e.metaKey || e.ctrlKey) return
+    if (!active || e.defaultPrevented || e.nativeEvent.isComposing || e.target.closest('input,textarea,select,[contenteditable=true],dialog,.popover,.wave-handle,.sample-strip') || e.altKey || e.metaKey || e.ctrlKey) return
     const index = visibleTracks.findIndex(t => t.id === active.trackId)
     const at = active.start + (e.shiftKey ? active.length : 0)
     const back = e.key === 'ArrowLeft'
@@ -360,12 +360,25 @@ export default function Timeline({
       }
       case 'delete':
       case 'backspace': apply(remove(active)); break
-      case 'd': duplicate(); break
-      case 'r':
-        if (recording && e.shiftKey) {
-          if (!e.repeat) resize(active.length, alternateMode(active))
-        } else duplicate(true)
+      case 'd':
+        if (!e.repeat && !drag.current) duplicate()
         break
+      case 'r': {
+        // Auto-repeat can keep firing after Shift is released. It must never
+        // turn a single edge-mode change into a series of new placements.
+        if (e.repeat) break
+        if (drag.current) {
+          if (e.shiftKey) drag.current.toggleRepitch()
+        } else if (!e.shiftKey) duplicate(true)
+        else if (!active.assetId) repitchPattern(active)
+        else if (recording) {
+          const mode = alternateMode(regionMode(active))
+          if (resize(active.length, mode)) notify(mode === 'repitch'
+            ? 'Repitch · Drag the right edge to stretch one pass'
+            : 'Trim · Original playback speed')
+        }
+        break
+      }
       case 's': split(); break
       case 'm': edit({ muted: !active.muted }); break
       case 'escape': closeClipSettings(); break
@@ -388,9 +401,26 @@ export default function Timeline({
     }
     // Capture on the stable grid after drag intent, so a click can still double-click.
     const surface = el.closest('.song-grid')
+    let mode = clip && regionMode(clip)
+    let lastLength = clip?.length, alt = e.altKey
     e.target.setPointerCapture(e.pointerId)
     drag.current = {
       id: e.pointerId,
+      previewResize() {
+        // Start from the original region on every move and mode change.
+        try {
+          const edits = clip.assetId
+            ? resizeRegion(clip, assets.get(clip.assetId), clock, lastLength, alt ? alternateMode(mode) : mode)
+            : { length:lastLength }
+          this.result = { clip:{ ...clip, ...edits }, edits }
+        } catch (error) { this.result = { clip, error:error.message } }
+        setPreview(this.result)
+      },
+      toggleRepitch() {
+        if (action !== 'resize' || !clip.assetId) return
+        mode = alternateMode(mode)
+        this.previewResize()
+      },
       move(event) {
         if (!surface.hasPointerCapture(event.pointerId)) {
           if (Math.hypot(event.clientX - x, event.clientY - y) < 3) return
@@ -402,13 +432,10 @@ export default function Timeline({
           const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-row]')
           const trackId = row?.dataset.row ?? clip.trackId
           if (action === 'resize') {
-            const length = !mapped && snap > 0 ? Math.max(snap, round(clip.length + delta))
+            lastLength = !mapped && snap > 0 ? Math.max(snap, round(clip.length + delta))
               : Math.max(snapBounds(clip.start).right, round(clip.start + clip.length + delta)) - clip.start
-            const mode = e.altKey || event.altKey ? alternateMode(clip) : regionMode(clip)
-            try {
-              const edits = clip.assetId ? resizeRegion(clip, assets.get(clip.assetId), clock, length, mode) : { length }
-              this.result = { clip: { ...clip, ...edits }, edits }
-            } catch (error) { this.result = { clip, error: error.message } }
+            alt = e.altKey || event.altKey
+            return this.previewResize()
           } else this.result = { clip: { ...clip, trackId, start: round(clip.start + delta) } }
         } else if (action === 'ruler') {
           this.result = { range: { start: Math.min(start, at), end: Math.max(start, at) } }
@@ -621,7 +648,7 @@ export default function Timeline({
                       <small className="repitch-tag" aria-hidden="true">{speedLabel(clip)}</small>}
                     <i className="resize-edge" title={asset
                       ? (regionMode(clip) === 'repitch' ? 'Repitch · Alt / Option-drag to trim' : 'Resize · Alt / Option-drag to repitch')
-                      : 'Resize clip'} />
+                      : 'Resize to play more or fewer cycles · Shift+R to render and repitch'} />
                   </button>
                 })}
               </div>
@@ -683,6 +710,9 @@ export default function Timeline({
               <option value="local">From clip start</option><option value="song">Follow timeline</option>
             </select></label>}
           </div>
+          {current.patternId && <button className="secondary pattern-repitch" aria-keyshortcuts="Shift+R"
+            title="Render only this placement to audio, then drag its right edge to change pitch (Shift+R)"
+            onClick={() => repitchPattern(active)}><AudioLines/>Render and repitch</button>}
           {recording && <RegionSpeed clip={current} asset={recording} grid={grid} error={preview?.error}
             change={mode => resize(current.length, mode)} />}
         </> : marker ? <div className="clip-fields">

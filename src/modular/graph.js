@@ -1,3 +1,4 @@
+import { parse as parseMini } from '../strudel/upstream/mini/krill-parser.js'
 import { effect, effects, newDesign, destinations } from '../workshop/model.js'
 import { newPatch, validatePatch } from '../synthPatches.js'
 
@@ -16,6 +17,25 @@ export const types={
   chords:spec('Chords',music,[],{value:text('Progression',chords)}),
   pad:spec('Generative pad',music,[],{value:text('Progression',chords),chance:number('Drop chance',.15,0,.95)}),
   voice:operation('Sound',text('Sound name','triangle')),
+  n:spec('Degrees',music,[],{value:text('Values','0 2 4 6')}),
+  midi:spec('MIDI note',music,[],{value:number('Note',60,0,127,1)}),
+  silence:spec('Silence',music,[]),
+  scale:operation('Scale',text('Scale','c:minor')),
+  bank:operation('Bank',text('Bank','tr909')),
+  struct:operation('Rhythm mask',text('Rhythm','x ~ x ~')),
+  layer:operation('Live layer ($:)'),
+  attack:operation('Attack',number('Seconds',.01,0,30,.001)),
+  decay:operation('Decay',number('Seconds',.2,0,30,.001)),
+  sustain:operation('Sustain',amount),
+  release:operation('Release',number('Seconds',.5,0,30,.001)),
+  hpf:operation('High-pass',number('Cutoff (Hz)',240,20,20000,10)),
+  lpq:operation('Resonance',number('Q',1,0,30)),
+  delaytime:operation('Delay time',number('Seconds',.25,0,4,.001)),
+  delayfeedback:operation('Delay feedback',number('Feedback',.3,0,.99)),
+  degradeBy:operation('Drop chance',amount),
+  orbit:operation('Orbit',number('Bus',0,0,15,1)),
+  speed:operation('Speed',number('Rate',1,-16,16)),
+  clip:operation('Clip length',number('Factor',1,0,16)),
   gain:operation('Gain',number('Gain',.65,0,2)),
   room:operation('Room',amount),delay:operation('Delay',amount),
   lpf:operation('Low-pass',number('Cutoff (Hz)',1800,40,20000,10)),
@@ -24,7 +44,7 @@ export const types={
   stack:spec('Stack',music,[music,music]),cat:spec('Alternate',music,[music,music]),
   patch:spec('Lab source',sound,[],{value:text('Patch','')}),
   effect:spec('Lab effect',sound,[sound],{value:list('Effect','chorus',Object.keys(effects)),amount}),
-  route:spec('Modulation',sound,[sound],{value:list('Modulator','lfo',['lfo','env','random','steps','velocity']),
+  route:spec('Modulation',sound,[sound],{value:list('Modulator','lfo',['lfo','env','env2','env3','random','steps','velocity']),
     target:list('Destination','cutoff',Object.keys(destinations)),amount:number('Depth',.45,-1,1)}),
   instrument:spec('Play patch',music,[music,sound]),
   osc:spec('Oscillator',visual,[],{value:number('Frequency',12,1,120,.5)}),
@@ -38,8 +58,9 @@ export const types={
   play:spec('Pattern out',null,[music]),screen:spec('Hydra out',null,[visual]),
 }
 export const palette={
-  Patterns:['note','s','chords','pad','voice','stack','cat','play'],
-  Transform:['fast','slow','rev','transpose','gain','pan','lpf','room','delay'],
+  Patterns:['note','s','n','midi','chords','pad','voice','bank','scale','struct','silence','stack','cat','layer','play'],
+  Transform:['fast','slow','rev','transpose','degradeBy','clip','speed','gain','pan','lpf','hpf','lpq','room','delay',
+    'delaytime','delayfeedback','attack','decay','sustain','release','orbit'],
   'Sound Lab':['patch','effect','route','instrument'],
   Hydra:['osc','noise','shape','kaleid','rotate','hue','blend','modulate','screen'],
 }
@@ -130,16 +151,33 @@ export function pasteGroup(nodes,group,x,y) {
   return {nodes:next,selected:ids.get(group.root)}
 }
 
-const literal=value=>{
-  if(!value.trim() || !/^[a-zA-Z0-9_#.,:\s~<>*+/?|%()!\[\]@^=\-]+$/.test(value))
-    throw Error('Enter a mini-notation pattern without JavaScript or quotes.')
+// Validate card edits with the same grammar as imported mini-notation, without
+// constructing a Strudel pattern. Avoid reparsing every field on each drag.
+const verifiedMini=new Set()
+export function miniLiteral(value) {
+  if(!value.trim())throw Error('Enter a mini-notation pattern.')
+  const invalid=value.search(/[^a-zA-Z0-9_#.,:\s~<>*+/?|%()!\[\]{}@^=\-]/)
+  if(invalid!==-1)throw Object.assign(Error('Unexpected '+JSON.stringify(value[invalid])+' in mini-notation.'),{offset:invalid+1})
+  if(!verifiedMini.has(value)) {
+    try { parseMini('"'+value+'"') } catch(err) {
+      const offset=err.location?.start.offset??0
+      const reason=err.found==='"'?'Check for an unfinished group or missing closing bracket.':err.message
+      throw Object.assign(Error('Invalid mini-notation: '+reason),{offset})
+    }
+    if(verifiedMini.size>=128)verifiedMini.delete(verifiedMini.values().next().value)
+    verifiedMini.add(value)
+  }
   return JSON.stringify(value)
 }
+
+// One plain, single-quoted token is a Strudel atom. Requoting 'bd:2'
+// as mini-notation would turn it into a different sound plus a sample index.
+const literal=value=>/^'[\w:#.-]+'$/.test(value)?value:miniLiteral(value)
 
 // Only names from the fixed node catalogue become method calls. No source
 // strings from the document are evaluated when opening or inspecting a graph.
 export function compileGraph(nodes,patches=[],slug='canvas_voice') {
-  const index=checkNodes(nodes), cache=new Map()
+  const index=checkNodes(nodes), cache=new Map(), layerOutputs=new Set()
   if(!/^[a-z][a-z0-9_]{0,95}$/.test(slug)) throw Error('Invalid patch name.')
   let patch,patchId
   function build(id) {
@@ -147,15 +185,27 @@ export function compileGraph(nodes,patches=[],slug='canvas_voice') {
     const n=index.get(id)
     if(!n) throw Error('Connect the empty input to finish this path.')
     const [a,b]=n.inputs.map(build)
-    const {type,params:{value,amount,chance,target}}=n
+    const {type,params:{value:raw,amount,chance,target}}=n
+    const value=Object.is(raw,-0)?'-0':raw
     let result
+    // A $: label registers a distinct live layer. Keep layers as statements
+    // all the way to Pattern out, never apply a method to just the last line.
+    const layers=n.inputs.filter(input=>layerOutputs.has(input)).length
+    if(layers&&type!=='play'&&(type!=='stack'||layers!==2))
+      throw Error('Apply effects before Live layer ($:). Stack only other live layers after it, then connect to Pattern out.')
+    if(type==='layer'||layers)layerOutputs.add(id)
     switch(type) {
+      case 'layer':result='$: '+a;break
+      case 'silence':result='silence';break
+      case 'midi':result='note('+value+')';break
+      case 'n':result='n('+literal(value)+')';break
+      case 'bank':case 'struct':case 'scale':result=a+'.'+type+'('+literal(value)+')';break
       case 'play':case 'screen':result=a;break
       case 'note':case 'chords':result='note('+literal(value)+')';break
       case 'pad':result='note('+literal(value)+').slow(2).attack(0.3).release(1.2).degradeBy('+chance+')';break
       case 's':result='s('+literal(value)+')';break
       case 'voice':result=a+'.s('+literal(value)+')';break
-      case 'stack':case 'cat':result=type+'('+a+', '+b+')';break
+      case 'stack':case 'cat':result=layers?a+'\n'+b:type+'('+a+', '+b+')';break
       case 'transpose':result=a+'.add(note('+value+'))';break
       case 'rev':result=a+'.rev()';break
       case 'osc':case 'noise':case 'shape':result=type+'('+value+')';break

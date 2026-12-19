@@ -24,11 +24,14 @@ export function patchSlug(name) {
 const oscA = { table: 'Basic', position: 2 / 3, octave: 0, semitone: 0, fine: 0, level: 0.82, enabled: true }
 const oscB = { ...oscA, position: 0, octave: -1, level: 0.35 }
 export const oscillatorFields = ['oscA', 'oscB', 'oscC', 'oscD']
+export const oscillatorRoutes = {
+  serial: 'F1 → F2', filter1: 'F1', filter2: 'F2', parallel: 'F1 + F2', bypass: 'Out',
+}
 export const subShapes = ['sine', 'triangle', 'square', 'sawtooth']
 export const noiseColors = ['white', 'pink', 'brown']
 export const auxiliaryDefaults = {
-  subEnabled: false, subShape: 'sine', subOctave: -1, subLevel: .16,
-  noiseEnabled: false, noiseColor: 'pink', noiseLevel: .04,
+  subEnabled: false, subShape: 'sine', subOctave: -1, subLevel: .16, subRoute: 'serial',
+  noiseEnabled: false, noiseColor: 'pink', noiseLevel: .04, noiseRoute: 'serial',
 }
 export const motionTargets = ['position', 'bend', 'skew', 'fold']
 // Omitting voices preserves the original width-dependent stereo pair.
@@ -39,7 +42,7 @@ export const oscillatorLimits = {
   voices:[1,7], spread:[0,100], fm:[0,12], ratio:[.125,16], sync:[1,8],
   bend:[-1,1], skew:[-1,1], fold:[0,1], lfo:[-1,1], env:[-1,1],
 }
-export const oscillatorKeys = [...Object.keys(oscA), ...Object.keys(oscillatorLimits), 'motion', 'frames']
+export const oscillatorKeys = [...Object.keys(oscA), ...Object.keys(oscillatorLimits), 'motion', 'frames', 'route']
 export function defaultOscillator(field) {
   if (field === 'oscA') return { ...oscA }
   if (field === 'oscB') return { ...oscB }
@@ -96,6 +99,7 @@ function oscillator(data, fallback) {
     const value = number(data[key], oscillatorDefaults[key] ?? 1, ...bounds)
     osc[key] = key === 'voices' ? Math.round(value) : value
   }
+  if ('route' in data) osc.route = typeof data.route === 'string' && Object.hasOwn(oscillatorRoutes, data.route) ? data.route : 'serial'
   if ('motion' in data) osc.motion = motionTargets.includes(data.motion) ? data.motion : 'position'
   return osc
 }
@@ -132,7 +136,8 @@ export function validatePatch(data) {
   for (const [key, fallback] of Object.entries(auxiliaryDefaults)) {
     if (!Object.hasOwn(data, key)) continue
     const value = data[key]
-    if (key === 'subShape') patch[key] = subShapes.includes(value) ? value : fallback
+    if (key === 'subRoute' || key === 'noiseRoute') patch[key] = typeof value === 'string' && Object.hasOwn(oscillatorRoutes, value) ? value : fallback
+    else if (key === 'subShape') patch[key] = subShapes.includes(value) ? value : fallback
     else if (key === 'noiseColor') patch[key] = noiseColors.includes(value) ? value : fallback
     else if (key === 'subOctave') patch[key] = Math.round(number(value, fallback, -2, -1))
     else if (typeof fallback === 'boolean') patch[key] = value === true

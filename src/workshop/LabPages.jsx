@@ -184,13 +184,17 @@ export function EffectsPage({ design, change, knob, mapping, routeMacro }) {
 // Filter 2 is the first filter in the actual insert chain. Editing a dormant
 // panel creates the insert, browsing a patch leaves its saved design intact.
 const filterTypes = ['lowpass', 'highpass', 'bandpass']
-export function InsertFilter({ design, change, knob, mapping, Graph, format, open }) {
-  const { rack } = design
+export function secondFilter(rack) {
   const index = rack.findIndex(fx => filterTypes.includes(fx.type))
   const full = index < 0 && rack.length >= 12
   const id = Math.max(0, ...rack.map(fx => fx.id)) + 1
   const fx = rack[index] ?? effect('bandpass', id)
-  const active = index >= 0 && fx.enabled
+  return { index, full, fx, active: index >= 0 && fx.enabled }
+}
+
+export function InsertFilter({ design, change, knob, mapping, Graph, format, open }) {
+  const { rack } = design
+  const { index, full, fx, active } = secondFilter(rack)
   const fields = effects[fx.type][1]
   function update(patch) {
     if (full) return
@@ -200,7 +204,8 @@ export function InsertFilter({ design, change, knob, mapping, Graph, format, ope
     <header>
       <IconButton title={active ? 'Bypass filter 2' : 'Enable filter 2'} disabled={full}
         aria-pressed={active} onClick={() => update({ enabled: !active })}><Power/></IconButton>
-      <h3 title={index < 0 ? 'Edit to add a series filter to the instrument effects' : 'Insert ' + (index + 1) + ' · Shared with FX'}>Filter 2</h3>
+      <h3 data-tip={index < 0 ? 'Enable Filter 2 to add a filter to the effects rack. Serial, F2 and parallel sources feed this filter.' :
+        'Insert ' + (index + 1) + ' in FX. Serial, F2 and parallel sources feed this filter.'}>Filter 2</h3>
       {!full && <select aria-label="Filter 2 type" value={fx.type} onChange={e => update({ type: e.target.value })}>
         {filterTypes.map(t => <option value={t} key={t}>{effects[t][0]}</option>)}
       </select>}

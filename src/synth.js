@@ -6,6 +6,7 @@ import { loadBuffer } from './sampler/buffers.js'
 import { factoryPatches, clamp, number, oscillatorFields, validatePatch } from './synthPatches.js'
 import { rack, modulation as routes } from './workshop/rack.js'
 import { layeredBank } from './workshop/layers.js'
+import { filterRouting } from './sound/filterRouting.js'
 import { oscillatorBank } from './sound/oscillators.js'
 import { drumNames, drumBuffer, randomSequence } from './synthDrums.js'
 import { colors, resolveVoice, soundKey, eventGain, eventSpeed, eventFrequency } from './synthVoices.js'
@@ -336,7 +337,7 @@ export function createSynth(ctx, destination, patches = [], media) {
     const updates = []
     let length = held ? Infinity : number(duration, 0.25, 0.001, 600)
     const design = custom?.design
-    let signal, toneFilter, sampled, bank, motion, route
+    let signal, sampled, bank, motion, route, routing
     if (sample) {
       const buffers = hit ? media?.packBuffers ?? media?.buffers : media?.buffers
       const buffer = preview?.buffer ?? buffers?.get(sample.assetId)
@@ -383,8 +384,9 @@ export function createSynth(ctx, destination, patches = [], media) {
       }
       if (design) route = routes(ctx,design,{event:e,start,cps:rate,source:createSource,contour:motion,adsr,duration:length})
       const build = design?.layers.length || design?.engine ? layeredBank : oscillatorBank
+      if (build === oscillatorBank) routing = filterRouting(ctx, signal, patch, held, gain)
       bank = build(ctx, signal, patch, e, {
-        start, held, frequency, gain, cps:rate, envelope:motion, createSource, pitchParams, carriers,
+        start, held, frequency, gain, routing, cps:rate, envelope:motion, createSource, pitchParams, carriers,
       },route)
       if (held) updates.push(bank.update)
       if (!sources.length) return
@@ -428,59 +430,76 @@ export function createSynth(ctx, destination, patches = [], media) {
         }
       }
     }
-    if (custom || patch.cutoff < 20000 || patch.envAmount || patch.filter !== 'lowpass') {
-      const tone = filter(ctx, patch.filter, patch.cutoff, filterQ(patch))
-      signal = signal.connect(tone)
-      toneFilter = tone
-      envelope(
-        tone.detune,
-        start,
-        length,
-        adsr.attack,
-        adsr.decay,
-        adsr.sustain,
-        adsr.release,
-        patch.envAmount * 4800,
-      )
-      if (held)
-        updates.push((p) => {
-          tone.type = p.filter
-          tone.frequency.setTargetAtTime(p.cutoff, ctx.currentTime, 0.01)
-          tone.Q.setTargetAtTime(filterQ(p), ctx.currentTime, 0.01)
-          if (p.envAmount !== patch.envAmount || p.sustain !== patch.sustain) {
-            tone.detune.cancelScheduledValues(ctx.currentTime)
-            tone.detune.setTargetAtTime(p.envAmount * 4800 * p.sustain, ctx.currentTime, 0.012)
-          }
-        })
+    const toneFilters = [], controls = []
+    function channel(signal, direct) {
+      if (custom || patch.cutoff < 20000 || patch.envAmount || patch.filter !== 'lowpass') {
+        const tone = filter(ctx, patch.filter, patch.cutoff, filterQ(patch))
+        signal = signal.connect(tone)
+        toneFilters.push(tone)
+        envelope(
+          tone.detune,
+          start,
+          length,
+          adsr.attack,
+          adsr.decay,
+          adsr.sustain,
+          adsr.release,
+          patch.envAmount * 4800,
+        )
+        if (held)
+          updates.push((p) => {
+            tone.type = p.filter
+            tone.frequency.setTargetAtTime(p.cutoff, ctx.currentTime, 0.01)
+            tone.Q.setTargetAtTime(filterQ(p), ctx.currentTime, 0.01)
+            if (p.envAmount !== patch.envAmount || p.sustain !== patch.sustain) {
+              tone.detune.cancelScheduledValues(ctx.currentTime)
+              tone.detune.setTargetAtTime(p.envAmount * 4800 * p.sustain, ctx.currentTime, 0.012)
+            }
+          })
+      }
+      if (direct) {
+        const sum = gain(ctx,1)
+        signal.connect(sum)
+        direct.connect(sum)
+        signal = sum
+      }
+      const drive = e.distort != null ? number(e.distort, 0, 0, 10) / 10 : number(e.drive, patch.drive)
+      if (drive > 0 || held) {
+        const shaper = ctx.createWaveShaper()
+        shaper.curve = drive > 0 ? saturate(drive) : null
+        signal = signal.connect(shaper)
+        if (held)
+          updates.push((p) => {
+            if (p.drive !== patch.drive) shaper.curve = p.drive > 0 ? saturate(p.drive) : null
+          })
+      }
+      signal = strudelFilters(ctx, signal, e, start, length, adsr)
+      const amplitude = gain(ctx, sampled ? 1 : 0)
+      if (!sampled) envelope(amplitude.gain, start, length, adsr.attack, adsr.decay, adsr.sustain, adsr.release)
+      const level = gain(ctx, 0.41 * velocity * (drum || hit ? 1 : patch.volume))
+      const panner = ctx.createStereoPanner()
+      panner.pan.value = number(e.pan, 0.5) * 2 - 1
+      const modLevel = gain(ctx, 1)
+      signal.connect(amplitude).connect(modLevel).connect(level).connect(panner)
+      controls.push({ amplitude, level, modLevel, panner })
+      let output=panner
+      if (design) {
+        route('pan',panner.pan,1,panner.pan.value,-1,1)
+        const controlled=gain(ctx,1)
+        route('level',controlled.gain,1,1,0,2)
+        output=panner.connect(controlled)
+      }
+      return output
     }
-    const drive = e.distort != null ? number(e.distort, 0, 0, 10) / 10 : number(e.drive, patch.drive)
-    if (drive > 0 || held) {
-      const shaper = ctx.createWaveShaper()
-      shaper.curve = drive > 0 ? saturate(drive) : null
-      signal = signal.connect(shaper)
-      if (held)
-        updates.push((p) => {
-          if (p.drive !== patch.drive) shaper.curve = p.drive > 0 ? saturate(p.drive) : null
-        })
-    }
-    signal = strudelFilters(ctx, signal, e, start, length, adsr)
-    const amplitude = gain(ctx, sampled ? 1 : 0)
-    if (!sampled) envelope(amplitude.gain, start, length, adsr.attack, adsr.decay, adsr.sustain, adsr.release)
-    const level = gain(ctx, 0.41 * velocity * (drum || hit ? 1 : patch.volume))
-    const panner = ctx.createStereoPanner()
-    panner.pan.value = number(e.pan, 0.5) * 2 - 1
-    const modLevel = gain(ctx, 1)
-    signal.connect(amplitude).connect(modLevel).connect(level).connect(panner)
-    let output=panner
-    let glide
+    let output = channel(signal,routing?.filter2)
+    const other = routing?.split && channel(routing.filter1,routing.bypass)
     if (design) {
-      if (toneFilter) route('cutoff',toneFilter.detune,3600)
-      route('pan',panner.pan,1,panner.pan.value,-1,1)
-      const controlled=gain(ctx,1)
-      route('level',controlled.gain,1,1,0,2)
+      for (const tone of toneFilters) route('cutoff',tone.detune,3600)
       for (const detune of pitchParams) route('tune',detune,1200)
-      output=rack(ctx,panner.connect(controlled),design.rack,createSource,route)
     }
+    if (other) output = routing.finish(output,other,createSource,route,updates)
+    else if (design) output = rack(ctx,output,design.rack,createSource,route)
+    let glide
     if (held || design || e.labGlide != null) {
       const seconds=number(e.labGlide,design?.play.glide??0,0,2)
       const last=previous.get(key)
@@ -508,14 +527,16 @@ export function createSynth(ctx, destination, patches = [], media) {
         mod.frequency.value = hz
         if (route !== previous) {
           amount.disconnect()
-          if (route === 'cutoff' && toneFilter) amount.connect(toneFilter.detune)
+          if (route === 'cutoff') for (const tone of toneFilters) amount.connect(tone.detune)
           if (route === 'pitch') for (const detune of pitchParams) amount.connect(detune)
-          if (route === 'pan') amount.connect(panner.pan)
-          if (route === 'level') amount.connect(modLevel.gain)
-          if (previous === 'level') modLevel.gain.value = 1
+          for (const {panner, modLevel} of controls) {
+            if (route === 'pan') amount.connect(panner.pan)
+            if (route === 'level') amount.connect(modLevel.gain)
+            if (previous === 'level') modLevel.gain.value = 1
+          }
           previous = route
         }
-        if (route === 'level') modLevel.gain.value = 1 - 0.5 * value
+        if (route === 'level') for (const {modLevel} of controls) modLevel.gain.value = 1 - 0.5 * value
         amount.gain.value = value * { cutoff: 2600, pitch: 120, level: 0.5, pan: 1 }[route]
       }
       setMod(shape, hertz, target, depth)
@@ -546,7 +567,7 @@ export function createSynth(ctx, destination, patches = [], media) {
     const ended = () => {
       if (sampled) for (const source of sources) source.stop()
       voices.delete(stopSources)
-      panner.disconnect()
+      for (const {panner} of controls) panner.disconnect()
     }
     if (sampled) onSampleEnded(sampled, ended)
     else sources[0].onended = ended
@@ -557,10 +578,10 @@ export function createSynth(ctx, destination, patches = [], media) {
       stopSources(start + length + adsr.release + 0.004)
       return true
     }
-    const contours = [amplitude.gain]
+    const contours = controls.map(({amplitude}) => amplitude.gain)
     if (motion) contours.push(motion.offset)
     updates.push((p) => {
-      level.gain.setTargetAtTime(0.41 * velocity * p.volume, ctx.currentTime, 0.01)
+      for (const {level} of controls) level.gain.setTargetAtTime(0.41 * velocity * p.volume, ctx.currentTime, 0.01)
       if (patch.sustain !== p.sustain) {
         for (const param of contours) {
           param.cancelScheduledValues(ctx.currentTime)
@@ -576,12 +597,14 @@ export function createSynth(ctx, destination, patches = [], media) {
         glide.offset.linearRampToValueAtTime(1200*Math.log2(eventFrequency({note})/frequency),now+Math.max(.002,seconds))
       },
       update(next) {
+        route?.update(next.design)
         for (const apply of updates) apply(next)
         patch = next
       },
       release() {
         const now = ctx.currentTime
         const r = Math.max(0.015, patch.release)
+        route?.release(now, now - start < .04 ? .06 : 0)
         // A tap can end before the initial AudioContext.resume() has resolved.
         // Schedule a short key press in audio time so it still produces a note.
         if (now - start < 0.04) {
@@ -589,7 +612,7 @@ export function createSynth(ctx, destination, patches = [], media) {
             param.cancelScheduledValues(start)
             envelope(param, start, 0.06, adsr.attack, adsr.decay, adsr.sustain, r)
           }
-          if (toneFilter) {
+          for (const toneFilter of toneFilters) {
             toneFilter.detune.cancelScheduledValues(start)
             envelope(
               toneFilter.detune,
@@ -605,7 +628,7 @@ export function createSynth(ctx, destination, patches = [], media) {
           stopSources(start + 0.06 + r + 0.004)
         } else {
           for (const param of contours) releaseHeld(param, now, r)
-          if (toneFilter) releaseHeld(toneFilter.detune, now, r)
+          for (const toneFilter of toneFilters) releaseHeld(toneFilter.detune, now, r)
           stopSources(now + r + 0.004)
         }
       },
@@ -775,7 +798,16 @@ export function updatePreview(rawPatch) {
   for (const voice of heldKeys) voice.update?.(patch)
 }
 
+// Stopping the graph alone leaves the next arpeggiator tick free to start
+// a fresh voice. Cancel keyboard schedules and held indicators with it.
+const previewStops = new Set()
+export function onPreviewStop(stop) {
+  previewStops.add(stop)
+  return () => previewStops.delete(stop)
+}
+
 export function stopPreview() {
+  for (const stop of previewStops) stop()
   lastSample = undefined
   for (const { control } of pendingSamples.values()) control.abort()
   pendingSamples.clear()

@@ -199,10 +199,8 @@ export default function Bottom({
   splitter,
 }) {
   const lastPanel = useRef('Visualizer')
-  const deviceMemory = useRef(new Map())
-  useEffect(()=>{deviceMemory.current.clear()}, [projectId])
   const dock = (name,target=channelOptions.target) => (
-    <TrackDock key={projectId+name+target} files={tracks} panel={name} memory={deviceMemory.current}
+    <TrackDock key={projectId+name+target} files={tracks} panel={name}
       {...{onMix,lanes,saveLane,playing}} {...mixOptions} {...channelOptions} target={target}/>
   )
   useEffect(() => { if (panel) lastPanel.current = panel }, [panel])

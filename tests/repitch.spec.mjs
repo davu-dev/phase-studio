@@ -117,7 +117,11 @@ test('live playback and a resumed source seek use the same repitch speed as the 
     const prototype = AudioBufferSourceNode.prototype
     const { start } = prototype
     prototype.start = function (when, offset) {
-      if (this.buffer?.length === left.length) seen.push([this.playbackRate.value, offset, this.loop])
+      if (this.buffer?.length === left.length) {
+        // Playback and seek are in source seconds even for a different device rate.
+        const ratio = this.buffer.sampleRate / rate
+        seen.push([+(this.playbackRate.value * ratio).toFixed(5), +(offset * ratio).toFixed(5), this.loop])
+      }
       return start.apply(this, arguments)
     }
     try {
@@ -130,4 +134,54 @@ test('live playback and a resumed source seek use the same repitch speed as the 
     }
   })
   expect(started).toEqual([[.5, 0, false], [.5, .5, false]])
+})
+
+test('high-rate WAVs keep both channels through the last frame when slowed, split and sought',async({page})=>{
+  await page.goto('/')
+  const results=await page.evaluate(async()=>{
+    const {newRegion,resizeRegion,regionAt,scheduleRegion,splitRegion}=await import('/src/sampler/regions.js')
+    const results=[]
+    for(const sampleRate of [48000,96000]){
+      const ctx=new OfflineAudioContext(2,44100*3,44100)
+      const buf=ctx.createBuffer(2,sampleRate,sampleRate)
+      for(let c=0;c<2;c++){
+        const channel=buf.getChannelData(c)
+        for(let i=0;i<sampleRate;i++) channel[i]=(c===0?1:-1)*(.2+i/sampleRate*.6)
+      }
+      const asset={sampleRate,frames:sampleRate,id:'input'}
+      const original=newRegion('a',asset,'voice',0,120)
+      const clip={...original,...resizeRegion(original,asset,120,7680,'repitch')}
+      const parts=splitRegion(clip,3400,'b',asset,120)
+      let copies=0
+      for(const part of parts){
+        const from=Math.max(part.start,1920)
+        scheduleRegion(ctx,buf,regionAt(part,asset,from,120),(from-1920)/1920,ctx.destination,()=>copies++)
+      }
+      const audio=await ctx.startRendering()
+      const channels=[]
+      for(let c=0;c<2;c++){
+        const data=audio.getChannelData(c)
+        // Check each render quantum, including the splice and last partial
+        // block. Native resamplers smooth the individual samples at a cut.
+        let largest=0
+        for(let i=0;i<data.length;i+=128){
+          const block=data.subarray(i,i+128)
+          const mean=block.reduce((sum,x)=>sum+x,0)/block.length
+          const time=(i+(block.length-1)/2)/44100
+          const expected=(c===0?1:-1)*(.2+((1+time)/4)*.6)
+          largest=Math.max(largest,Math.abs(mean-expected))
+        }
+        channels.push([largest,data.at(-1)])
+      }
+      results.push({copies,channels})
+    }
+    return results
+  })
+  for(const {copies,channels} of results){
+    expect(copies).toBe(1)
+    for(const [error,tail] of channels) {
+      expect(error).toBeLessThan(.025)
+      expect(Math.abs(tail)).toBeGreaterThan(.01)
+    }
+  }
 })

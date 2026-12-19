@@ -114,9 +114,19 @@ export function engine(type, source) {
   }
 }
 export const macroNames = ['color', 'space', 'edge', 'motion']
+// Independent modulation contours. ENV 1 remains the voice's amplitude
+// envelope. Reading either bank never adds data to a legacy patch.
+export function modEnvelopes(design) {
+  return design?.envelopes?.map(row => ({ ...row })) ?? [
+    { attack: .008, decay: .28, sustain: .25, release: .4 },
+    { attack: .32, decay: .55, sustain: .72, release: 1.2 },
+  ]
+}
 export const sources = {
   lfo: 'LFO',
   env: 'Envelope',
+  env2: 'Env 2',
+  env3: 'Env 3',
   random: 'Random',
   steps: 'Steps',
   velocity: 'Velocity',
@@ -292,7 +302,16 @@ export function checkPlay(p) {
   range(p.gate, 0.05, 1)
 }
 export function checkDesign(d, validatePatch) {
-  record(d, [...Object.keys(newDesign()), 'engine', 'snapshots', 'generations'])
+  record(d, [...Object.keys(newDesign()), 'engine', 'snapshots', 'generations', 'envelopes'])
+  if ('envelopes' in d) {
+    for (const e of list(d.envelopes, 2, 2)) {
+      record(e, ['attack','decay','sustain','release'])
+      range(e.attack, 0, 4)
+      range(e.decay, 0, 4)
+      range(e.sustain)
+      range(e.release, 0, 8)
+    }
+  }
   validateRack(d.rack, 12)
   range(d.rate, 0.05, 16)
   one(d.shape, waves)

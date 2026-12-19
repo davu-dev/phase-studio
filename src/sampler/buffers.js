@@ -158,5 +158,5 @@ export function sampleLibrary(ctx, song, { readAsset, signal, onWarning, samples
       }
     }
   }
-  return { instruments, buffers, packBuffers:samples?.buffers, impulses, preload, load, groups, plan }
+  return { instruments, buffers, reserve, packBuffers:samples?.buffers, impulses, preload, load, groups, plan }
 }

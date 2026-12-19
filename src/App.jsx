@@ -371,7 +371,7 @@ function StudioView({ initial, store }) {
   const currentChannel = selectedClip?.trackId ?? project.tracks.find(t=>t.id===selectedItem)?.id
   useEffect(()=>{if(currentChannel) rememberChannel(currentChannel)},[currentChannel])
   const targetTrack = currentChannel ?? (view==='timeline' && project.tracks.find(t=>t.id===lastChannel)?.id || project.patterns.find(p=>p.id===active)?.homeTrackId)
-  const graph = project.patterns.find(p=>p.id===(view==='timeline'?selectedClip?.patternId:active) && p.modular)
+  const graph = project.patterns.find(p=>p.id===(view==='timeline'?selectedClip?.patternId:active) && p.kind==='code')
   function showDock(name) {
     revealDock()
     if (view==='lab') toggleView(arrange?'timeline':'editor')
@@ -770,6 +770,16 @@ function StudioView({ initial, store }) {
     setView(next)
     if (innerWidth <= 820) { showExplorer(false); showLabBrowser(false) }
   }
+  function repitchPattern(clip) {
+    if (recording || reviewTake || print) return notify('Finish capture before rendering a clip.')
+    state.commit()
+    const open = () => {
+      if (playing || pending || paused) halt()
+      stopPreview()
+      setDialog({kind:'repitch-clip', clipId:clip.id})
+    }
+    if (!requestTrust(open, false, true)) open()
+  }
   function openResample(patternId) {
     if (recording || reviewTake || print) return notify('Finish capture before resampling.')
     state.commit()
@@ -991,14 +1001,15 @@ function StudioView({ initial, store }) {
       },
     })
   }
-  function openFile(id, line) {
+  function openFile(id, line, column) {
     const current = history.current
     if (!current.patterns.some(p => p.id === id)) return
-    selectItem(null)
+    // Return to the same placement after editing its linked source.
+    if (!current.clips.some(c => c.id === selectedItem && c.patternId === id)) selectItem(null)
     update({ active: id, open: current.open.includes(id) ? current.open : [...current.open, id] })
     setExpanded(false)
     toggleView('editor')
-    if (line) requestAnimationFrame(() => ed.current?.goToLine(line))
+    if (line) requestAnimationFrame(() => ed.current?.goToLine(line,column))
   }
   function addFileEdit({ id, name, code, ...mix }) {
     const homeTrackId = uid()
@@ -1062,6 +1073,12 @@ function StudioView({ initial, store }) {
     stopPreview()
     if(playing||pending) halt()
     setDialog({kind:'modular',id,performance})
+  }
+  function saveSketches(sketches) {
+    const song=state.documentSong
+    const edits=[{type:'nodeGallery',targetId:song.id,payload:{sketches}}]
+    checkBackupLimits(applyBatch(song,{projectId:song.id,revision:song.revision,edits}))
+    update(undefined,edits)
   }
   function saveCanvas({source,nodes,patch,replaceId,groups,place}) {
     const edits=[]
@@ -1426,7 +1443,7 @@ function StudioView({ initial, store }) {
       </>
     )
   }
-  async function load(list, signal, { relinkId, newSet, onStatus, derivedFrom, stretch, syllables, freeze } = {}) {
+  async function load(list, signal, { relinkId, newSet, onStatus, derivedFrom, stretch, syllables, freeze, renderClip } = {}) {
     const revision = history.current.revision
     function checkTarget() {
       signal.throwIfAborted()
@@ -1482,6 +1499,14 @@ function StudioView({ initial, store }) {
         payload:{...project.sampleLocks,detached:detached.filter(id=>!incoming.has(id))},
       })
       let selection
+      if (renderClip) {
+        if (renderClip.revision !== revision) throw Error('The project changed during rendering. Try again.')
+        // Keep the audible clock when the last code-driven placement becomes
+        // audio. Stopped edits and reloading must use that same duration.
+        if (!project.tempoMap?.length && project.bpm !== renderClip.bpm)
+          edits.push({type:'tempo',targetId:project.id,payload:{bpm:renderClip.bpm}})
+        edits.push({type:'renderClip',targetId:renderClip.id,payload:{assetId:incoming.values().next().value.asset.id}})
+      }
       if (freeze) edits.push({type:'freeze',targetId:freeze.id,payload:{
         id:uid(),length:freeze.length,assetId:incoming.values().next().value.asset.id,
       }})
@@ -1510,7 +1535,11 @@ function StudioView({ initial, store }) {
       if (edits.length) update(selection, edits, media)
       else if (media.length) update({ active }, [], media)
       if (media.length) refreshMedia(r => r + 1)
-      notify(freeze ? 'Track frozen · Restore from Mixer' : stretch ? 'Created a new instrument · Original kept' :
+      if (renderClip) {
+        selectItem(renderClip.id)
+        if (!overlay && !focus) setPanel('Clip')
+      }
+      notify(renderClip ? 'Repitch · Drag the right edge to stretch one pass' : freeze ? 'Track frozen · Restore from Mixer' : stretch ? 'Created a new instrument · Original kept' :
         edits.some(e=>e.type==='add') ? 'Added to Sample library' : edits.length || media.length ? 'Audio relinked' : 'Already in Sample library')
       const first = incoming.values().next().value.asset
       return project.assets.find(a => a.id === first.id) ?? first
@@ -1711,7 +1740,7 @@ function StudioView({ initial, store }) {
         <button className="lab-link" aria-pressed={view === 'lab'} title="Sound Lab" aria-label="Sound Lab" onClick={() => toggleView('lab')}>
           <AudioLines /><span>Sound Lab</span>
         </button>
-        <button className="graph-link" aria-label="Nodes" data-tip="Open the selected graph or start a new circuit. Stops project playback." onClick={() => openCanvas(graph?.id,true)}>
+        <button className="graph-link" aria-label="Nodes" data-tip="View the selected Strudel pattern in Nodes or start a new circuit. Stops project playback." onClick={() => openCanvas(graph?.id,true)}>
           <Workflow /><span>Nodes</span>
         </button>
         <button className="library-launch" title="Sample library" aria-label="Sample library" onClick={() => openTool('library')}>
@@ -1857,7 +1886,7 @@ function StudioView({ initial, store }) {
                 recorder={<RecordButton song={state.documentSong} open={openRecorder} saved={state.status.saved}
                   busy={dialog?.kind === 'recorder'} disabled={!canRecord} />}
                 playing={playing} bpm={bpm} position={position} locate={locate}
-                readAsset={readMedia} mediaRevision={mediaRevision} placeRecording={placeRecording}
+                readAsset={readMedia} mediaRevision={mediaRevision} placeRecording={placeRecording} repitchPattern={repitchPattern}
                 selected={selectedItem} select={selectPlacement}
                 settingsHost={showRight && !overlay ? settingsHost : null}
                 dockAudio={!!dockRecording && !overlay && !!dockPanel && !focus}
@@ -2246,7 +2275,11 @@ function StudioView({ initial, store }) {
         selection={arrange ? selection : null} close={() => setDialog(null)}
         save={(name, phrase, start) => copyLayer(name, { kind: phraseKind(phrase), phrase }, 'capture', start)} /> :
       dialog?.kind === 'modular' ? <Canvas performance={dialog.performance} song={state.documentSong} pattern={project.patterns.find(p=>p.id===dialog.id)}
+        saveSketches={saveSketches} editSource={(line,column)=>{setDialog(null);openFile(dialog.id,line,column)}}
         save={saveCanvas} volume={prefs.volume} readAsset={readMedia} close={()=>setDialog(null)}/> :
+      dialog?.kind === 'repitch-clip' ? <Freeze song={state.documentSong} clipId={dialog.clipId}
+        readAsset={readMedia} sampleHost={sampleHost} close={()=>setDialog(null)}
+        save={(file,signal,renderClip)=>load([file],signal,{renderClip})}/> :
       dialog?.kind === 'freeze' ? <Freeze song={state.documentSong} track={dialog.track} readAsset={readMedia}
         sampleHost={sampleHost} close={()=>setDialog(null)} save={(file,signal,freeze)=>load([file],signal,{freeze})}/> :
       dialog?.kind === 'trust' ? <TrustDialog song={project} confirm={dialog.confirm} close={()=>setDialog(null)}/> :

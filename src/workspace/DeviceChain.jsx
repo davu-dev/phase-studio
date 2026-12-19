@@ -45,30 +45,29 @@ function Signal({ asset, readAsset, Wave, pattern }) {
 }
 
 export default function DeviceChain(props) {
-  const { track, song, onMix, onShowAutomation, memory, clip, readAsset, Wave, editRecording, openInstrument, picker } = props
+  const { track, song, onMix, onShowAutomation, clip, readAsset, Wave, editRecording, openInstrument, picker } = props
   const [routing,showRouting] = useState(false)
-  const remember = memory.get(track.id) ?? {}
-  const [removed,setRemoved] = useState([])
+  // Bypass remembers a nonzero setting. A removed device instead uses
+  // null, so revisiting a channel does not reopen an empty insert.
+  const remember = track.deviceState ?? {}
   const source = clip?.trackId===track.id ? clip : song.clips.find(c=>c.trackId===track.id)
   const asset = song.assets.find(a=>a.id===source?.assetId)
   const pattern = song.patterns.find(p=>p.id===source?.patternId) ?? song.patterns.find(p=>p.homeTrackId===track.id)
   const slug = pattern?.phrase?.events[0]?.sound
   const change = updates=>onMix(track,updates)
   const inserts = track.compressFirst ? ['compression','eqGain'] : ['eqGain','compression']
-  const enabled = key => (!!track[key] || !removed.includes(key) && (inserts.includes(key) || key in remember || (key==='deEss' && track.vocal)))
+  const enabled = key => (!!track[key] || remember[key] !== null && (inserts.includes(key) || key in remember || (key==='deEss' && track.vocal)))
   const list = ['deEss',...inserts,'reverbSend','delaySend']
-  function setValue(key,value) {
-    if (value) setRemoved(old=>old.filter(k=>k!==key))
-    change({[key]:value,...(key==='deEss' ? {vocal:true} : {})})
+  function setValue(key,value,remove=false) {
+    const updates = {[key]:value}
+    if (key==='deEss') updates.vocal = !remove
+    if (remove || (!value && track[key])) {
+      updates.deviceState = {...remember, [key]:remove ? null : track[key]}
+    }
+    change(updates)
   }
   function bypass(key,remove) {
-    const next = {...remember}
-    if (remove) {
-      delete next[key]
-      setRemoved(old=>[...old,key])
-    } else if (track[key]) next[key]=track[key]
-    memory.set(track.id,next)
-    setValue(key,remove || track[key] ? 0 : remember[key] ?? devices[key][2])
+    setValue(key,remove || track[key] ? 0 : remember[key] ?? devices[key][2],remove)
   }
   function slider(key,label,value,min,max,step,unit) {
     return <label>{label}<Range title={track.name+' device '+(label==='Send'?devices[key][0]:label).toLowerCase()} {...{value,min,max,step}}

@@ -51,6 +51,9 @@ function Envelope({ points, active, select, add, move, end, label, min, max, tim
 export function Lane({ lane, parameter, track, save, close, playing, duration=0, laneHost, picker }) {
   const continuous=Object.hasOwn(mixParameters,parameter)
   const [writing,arm]=useState(false)
+  // A transport stop or pause ends the pass. Keep the editable points,
+  // but never resume overwriting the channel without a new Record action.
+  useEffect(()=>{ if (!playing) arm(false) },[playing])
   useEffect(()=>{
     if(writing) return ()=>writeMix(track.id,parameter,null)
   },[writing,track.id,parameter])

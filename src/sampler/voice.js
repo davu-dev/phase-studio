@@ -197,10 +197,12 @@ export function sampleVoice(ctx, buffer, settings, event) {
     output = output.connect(ctx.createStereoPanner())
     output.pan.value = pan
   }
+  let modulationRelease
   if (settings.design?.routes.length || settings.design?.rack.length) {
     const d=settings.design, controls=[]
     const add = node => {controls.push(node);return node}
-    const route=modulation(ctx,d,{event:event.value??{},start,cps:event.cps??.5,source:add,adsr,duration:length})
+    const route=modulation(ctx,d,{event:event.value??{},start,cps:event.cps??.5,source:add,adsr,duration:length,gate,elapsed})
+    modulationRelease = route.release
     const pan=ctx.createStereoPanner(), level=ctx.createGain()
     if(d.routes.some(r=>r.target==='cutoff')){
       const tone=ctx.createBiquadFilter()
@@ -224,6 +226,7 @@ export function sampleVoice(ctx, buffer, settings, event) {
     release() {
       if (finished || !loop) return
       finished = true
+      modulationRelease?.(ctx.currentTime,.06)
       amplitude.cancelScheduledValues(start)
       schedule(Math.max(.06, ctx.currentTime - start))
     },

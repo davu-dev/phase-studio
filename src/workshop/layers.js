@@ -1,6 +1,7 @@
 import { clamp, engineSpecs } from './model.js'
 import { engineBuffer } from './engines.js'
 import { rack } from './rack.js'
+import { filterRouting } from '../sound/filterRouting.js'
 import { oscillatorBank } from '../sound/oscillators.js'
 import { validatePatch } from '../synthPatches.js'
 
@@ -60,7 +61,7 @@ export function layeredBank(ctx, output, patch, event, options, route) {
     const level = d.layers.length ? volume[i] : 1
     if (!l.enabled || (!level && !options.held)) continue
     const hz = frequency * 2 ** (l.tune / 12)
-    let signal
+    let signal, routed
     if (l.engine) {
       const e = eventEngine(l.engine, event)
       const src = createSource(ctx.createBufferSource())
@@ -76,13 +77,28 @@ export function layeredBank(ctx, output, patch, event, options, route) {
       signal = src
     } else {
       const voice = validatePatch(l.synth)
-      signal = gain(ctx, voice.volume)
-      oscillatorBank(ctx, signal, voice, event, { ...options, frequency: hz, held: false })
-      const filter = ctx.createBiquadFilter()
-      filter.type = voice.filter
-      filter.frequency.value = voice.cutoff
-      filter.Q.value = voice.resonance * 10
-      signal = signal.connect(filter)
+      const input = gain(ctx, 1)
+      const routing = filterRouting(ctx,input,{ ...voice, design:{rack:l.rack} },false,gain)
+      oscillatorBank(ctx, input, voice, event, { ...options, routing, frequency: hz, held: false })
+      // A copied synth layer uses its own filter and its own insert rack.
+      // Its routes never skip the enclosing instrument's master filter.
+      const path = (inlet, direct) => {
+        const filter = ctx.createBiquadFilter()
+        filter.type = voice.filter
+        filter.frequency.value = voice.cutoff
+        filter.Q.value = voice.resonance * 10
+        const filtered = inlet.connect(gain(ctx,voice.volume)).connect(filter)
+        if (!direct) return filtered
+        const sum = gain(ctx,1)
+        filtered.connect(sum)
+        direct.connect(gain(ctx,voice.volume)).connect(sum)
+        return sum
+      }
+      signal = path(input,routing?.filter2)
+      if (routing?.split) {
+        signal = routing.finish(signal,path(routing.filter1,routing.bypass),createSource)
+        routed = true
+      }
     }
     const pan = ctx.createStereoPanner(),
       fader = gain(ctx, level)
@@ -90,7 +106,8 @@ export function layeredBank(ctx, output, patch, event, options, route) {
     pan.pan.value = l.pan
     const trim = gain(ctx, 1)
     route('layer' + i, trim.gain, 1, 1, 0, 2)
-    rack(ctx, signal, l.rack, createSource).connect(trim).connect(fader).connect(pan).connect(output)
+    if (!routed) signal = rack(ctx,signal,l.rack,createSource)
+    signal.connect(trim).connect(fader).connect(pan).connect(output)
   }
   return {
     update(p) {

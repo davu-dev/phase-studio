@@ -143,6 +143,7 @@ test('new Arrange patterns, linked edits, fixed placement lengths and transport 
   await button(page, 'Stop (⌘ .)').click()
   await button(page, 'Duplicate bar').click()
   await button(page, 'Timeline').click()
+  await expect(page.locator('.clip[aria-pressed=true]')).toHaveAttribute('aria-description', /^Bar 2, 1 bar/)
   await expect(page.getByLabel('Length in beats')).toHaveValue('4')
 })
 

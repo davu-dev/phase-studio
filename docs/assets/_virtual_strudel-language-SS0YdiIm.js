@@ -192,6 +192,8 @@ function engine(A, B) {
 const macroNames = ["color", "space", "edge", "motion"], sources = {
   lfo: "LFO",
   env: "Envelope",
+  env2: "Env 2",
+  env3: "Env 3",
   random: "Random",
   steps: "Steps",
   velocity: "Velocity",
@@ -287,7 +289,10 @@ function checkPlay(A) {
   record(A, Object.keys(playDefaults)), integer(A.key, 0, 11), one(A.scale, Object.keys(scales)), one(A.chord, Object.keys(chords$2)), one(A.order, orders), one(A.curve, curves$1), one(A.octaves, [1, 2, 3]), one(A.division, [1, 2, 3, 4, 6, 8]), check(typeof A.steps == "string" && /^[xX.\\-]{1,32}$/.test(A.steps) && typeof A.legato == "boolean"), range$5(A.glide, 0, 2), range$5(A.velocity, 0.01, 1), range$5(A.gate, 0.05, 1);
 }
 function checkDesign(A, B) {
-  record(A, [...Object.keys(newDesign()), "engine", "snapshots", "generations"]), validateRack(A.rack, 12), range$5(A.rate, 0.05, 16), one(A.shape, waves), range$5(A.x), range$5(A.y), checkPlay(A.play);
+  if (record(A, [...Object.keys(newDesign()), "engine", "snapshots", "generations", "envelopes"]), "envelopes" in A)
+    for (const E of list$1(A.envelopes, 2, 2))
+      record(E, ["attack", "decay", "sustain", "release"]), range$5(E.attack, 0, 4), range$5(E.decay, 0, 4), range$5(E.sustain), range$5(E.release, 0, 8);
+  validateRack(A.rack, 12), range$5(A.rate, 0.05, 16), one(A.shape, waves), range$5(A.x), range$5(A.y), checkPlay(A.play);
   const Q = /* @__PURE__ */ new Set();
   for (const E of list$1(A.macros, 4, 4))
     record(E, ["name", "value"]), check(typeof E.name == "string" && /^[a-z][a-z0-9_]{0,15}$/.test(E.name) && !Q.has(E.name)), Q.add(E.name), range$5(E.value);
@@ -350,14 +355,22 @@ const waveTables = ["Basic", "Hollow", "Prism", "Reed"], clamp$2 = (A, B = 0, Q 
 function patchSlug(A) {
   return String(A || "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 64).replace(/^_+|_+$/g, "") || "patch";
 }
-const oscA = { table: "Basic", position: 2 / 3, octave: 0, semitone: 0, fine: 0, level: 0.82, enabled: !0 }, oscB = { ...oscA, position: 0, octave: -1, level: 0.35 }, subShapes = ["sine", "triangle", "square", "sawtooth"], noiseColors = ["white", "pink", "brown"], auxiliaryDefaults = {
+const oscA = { table: "Basic", position: 2 / 3, octave: 0, semitone: 0, fine: 0, level: 0.82, enabled: !0 }, oscB = { ...oscA, position: 0, octave: -1, level: 0.35 }, oscillatorRoutes = {
+  serial: "F1 → F2",
+  filter1: "F1",
+  filter2: "F2",
+  parallel: "F1 + F2",
+  bypass: "Out"
+}, subShapes = ["sine", "triangle", "square", "sawtooth"], noiseColors = ["white", "pink", "brown"], auxiliaryDefaults = {
   subEnabled: !1,
   subShape: "sine",
   subOctave: -1,
   subLevel: 0.16,
+  subRoute: "serial",
   noiseEnabled: !1,
   noiseColor: "pink",
-  noiseLevel: 0.04
+  noiseLevel: 0.04,
+  noiseRoute: "serial"
 }, motionTargets = ["position", "bend", "skew", "fold"], oscillatorDefaults = {
   spread: 12,
   fm: 0,
@@ -440,7 +453,7 @@ function oscillator(A, B) {
     const w = number$1(A[g], oscillatorDefaults[g] ?? 1, ...E);
     Q[g] = g === "voices" ? Math.round(w) : w;
   }
-  return "motion" in A && (Q.motion = motionTargets.includes(A.motion) ? A.motion : "position"), Q;
+  return "route" in A && (Q.route = typeof A.route == "string" && Object.hasOwn(oscillatorRoutes, A.route) ? A.route : "serial"), "motion" in A && (Q.motion = motionTargets.includes(A.motion) ? A.motion : "position"), Q;
 }
 function validatePatch(A) {
   const B = (e) => e && typeof e == "object" && !Array.isArray(e);
@@ -464,7 +477,7 @@ function validatePatch(A) {
   for (const [e, c] of Object.entries(auxiliaryDefaults)) {
     if (!Object.hasOwn(A, e)) continue;
     const D = A[e];
-    e === "subShape" ? E[e] = subShapes.includes(D) ? D : c : e === "noiseColor" ? E[e] = noiseColors.includes(D) ? D : c : e === "subOctave" ? E[e] = Math.round(number$1(D, c, -2, -1)) : typeof c == "boolean" ? E[e] = D === !0 : E[e] = number$1(D, c);
+    e === "subRoute" || e === "noiseRoute" ? E[e] = typeof D == "string" && Object.hasOwn(oscillatorRoutes, D) ? D : c : e === "subShape" ? E[e] = subShapes.includes(D) ? D : c : e === "noiseColor" ? E[e] = noiseColors.includes(D) ? D : c : e === "subOctave" ? E[e] = Math.round(number$1(D, c, -2, -1)) : typeof c == "boolean" ? E[e] = D === !0 : E[e] = number$1(D, c);
   }
   const w = {
     cutoff: [40, 2e4],

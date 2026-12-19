@@ -181,12 +181,28 @@ export function regionAt(clip, asset, tick, clock) {
     ...(region.playbackRate != null && { playbackRate: region.playbackRate }) }
 }
 
-export function scheduleRegion(ctx, buffer, region, when, output) {
+// Chromium can stop a slowed, higher-rate AudioBuffer early (a 48 kHz
+// recording at half speed loses its tail in a 44.1 kHz mix). Give the
+// source the context clock and express the entire ratio in playbackRate.
+// Reuse the exact sample frames across placements, seeks and split clips.
+const clocked = new WeakMap()
+export function regionBuffer(ctx, buffer, region, reserve) {
+  if (!(region?.playbackRate < 1 && buffer.sampleRate > ctx.sampleRate)) return buffer
+  const cached = clocked.get(buffer)
+  if (cached?.sampleRate === ctx.sampleRate) return cached
+  reserve?.(buffer.length, buffer.numberOfChannels)
+  const copy = ctx.createBuffer(buffer.numberOfChannels, buffer.length, ctx.sampleRate)
+  for (let c = 0; c < buffer.numberOfChannels; c++) copy.copyToChannel(buffer.getChannelData(c), c)
+  clocked.set(buffer, copy)
+  return copy
+}
+
+export function scheduleRegion(ctx, buffer, region, when, output, reserve) {
   const { sourceFrame, fraction = 0, frames, fades, loopFrames } = region
   const rate = sourceRate(buffer, region)
   const source = ctx.createBufferSource()
-  source.buffer = buffer
-  if (region.playbackRate != null) source.playbackRate.value = region.playbackRate
+  source.buffer = regionBuffer(ctx, buffer, region, reserve)
+  if (region.playbackRate != null) source.playbackRate.value = rate / source.buffer.sampleRate
   if (loopFrames) {
     source.loop = true
     source.loopStart = loopFrames.start / buffer.sampleRate
@@ -202,7 +218,7 @@ export function scheduleRegion(ctx, buffer, region, when, output) {
   // Web Audio may quantize buffer offsets. Carry fractional phase into
   // audio time while the gain is still gated, where preroll is available.
   const lead = Math.min(fraction / rate, Math.max(0, when - ctx.currentTime))
-  source.start(when - lead, Math.max(0, (sourceFrame + fraction - lead * rate) / buffer.sampleRate))
+  source.start(when - lead, Math.max(0, (sourceFrame + fraction - lead * rate) / source.buffer.sampleRate))
   const end = when + frames / rate
   source.stop(end)
   return { source, stop: (at = ctx.currentTime) => source.stop(Math.min(at, end)) }

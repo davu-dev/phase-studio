@@ -1,7 +1,7 @@
 import { returns } from '../mix/returns.js'
 import { checkDesign } from '../workshop/model.js'
 import { checkConductor } from './conductor.js'
-import { checkCanvas, checkLibrary } from '../modular/graph.js'
+import { checkCanvas, checkLibrary, checkNodes } from '../modular/graph.js'
 import { fxParameters, validateFx } from '../mix/automation.js'
 import { checkPlayed } from '../arrange/played.js'
 import { checkProfile, runtimePin } from '../strudel/profile.js'
@@ -203,6 +203,18 @@ export function checkTrack(track) {
       typeof track.muted !== 'boolean' || typeof track.solo !== 'boolean' || typeof track.color !== 'string')
     throw Error('Invalid track mix.')
   checkStrip(track)
+  // Only inactive inserts and sends need state. Null means removed, while
+  // a finite nonzero setting is the amount to restore when bypass ends.
+  if (Object.hasOwn(track, 'deviceState')) {
+    const state = track.deviceState
+    if (!state || Object.getPrototypeOf(state) !== Object.prototype)
+      throw Error('Invalid track device state.')
+    for (const [key, value] of Object.entries(state)) {
+      if (!['eqGain','compression','deEss','reverbSend','delaySend'].includes(key) || track[key] ||
+          (value !== null && (!value || !bounded(value, ...(stripRanges[key] ?? [0, 1])))))
+        throw Error('Invalid track device setting.')
+    }
+  }
 }
 
 export const stripRanges = {
@@ -252,6 +264,15 @@ function inspectSong(song, newId) {
     song.runtimePin = runtimePin
   }
   checkProfile(song.profile, song.runtimePin)
+  if ('nodeGallery' in song) {
+    if (!Array.isArray(song.nodeGallery) || song.nodeGallery.length > 16)
+      throw Error('Keep up to 16 sketches per project.')
+    for (const entry of song.nodeGallery) {
+      if (!entry || typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length>48 ||
+          typeof entry.circuit !== 'boolean' || Object.keys(entry).length!==3 || !checkNodes(entry.nodes).size)
+        throw Error('Invalid gallery sketch.')
+    }
+  }
   if ('nodeGroups' in song) checkLibrary(song.nodeGroups)
   checkName(song.name)
   if ('samplePacks' in song) checkPacks(song.samplePacks)

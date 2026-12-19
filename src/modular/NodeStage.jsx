@@ -1,5 +1,5 @@
 import React,{useEffect,useImperativeHandle,useLayoutEffect,useRef,useState} from 'react'
-import {ArrowRight,Cable,GripHorizontal,Maximize,Minus,Plus,Search,X} from 'lucide-react'
+import {ArrowRight,Cable,Focus,GripHorizontal,Maximize,Minus,Plus,Search,X} from 'lucide-react'
 import {IconButton} from '../ui.jsx'
 import CircuitControls from './CircuitControls.jsx'
 import {tileSize} from './circuit.js'
@@ -160,6 +160,13 @@ export default function NodeStage({ref,nodes,selected,select,move,link,spawn,loa
   const center={x:size.w/2,y:size.h/2}
   const zoom=factor=>position(zoomAt(view,center,factor))
   const fit=()=>position(null)
+  function focusSelected(actual=false){
+    const node=index.get(selected)
+    if(!node)return zoom(1/view.z)
+    if(!actual)return position(fitNodes([node],size.w,size.h,circuit))
+    const {w,h}=tileSize(node,circuit)
+    position({x:center.x-node.x-w/2,y:center.y-node.y-h/2,z:1})
+  }
   function reveal(n){
     if(!n||!size.w)return
     const {x,y,z}=view
@@ -280,7 +287,7 @@ export default function NodeStage({ref,nodes,selected,select,move,link,spawn,loa
     if(key==='f'){e.preventDefault();fit()}
     if(key==='+'||key==='='){e.preventDefault();zoom(1.25)}
     if(key==='-'){e.preventDefault();zoom(.8)}
-    if(key==='0'){e.preventDefault();zoom(1/view.z)}
+    if(key==='0'){e.preventDefault();focusSelected(true)}
     if((key==='delete'||key==='backspace')&&index.has(selected)){e.preventDefault();remove()}
     if(e.target===pane.current&&e.key.startsWith('Arrow')){
       e.preventDefault()
@@ -324,8 +331,9 @@ export default function NodeStage({ref,nodes,selected,select,move,link,spawn,loa
     </div>}
     <div className="node-map-tools">
       <IconButton title="Zoom out (−)" disabled={view.z<=minZoom} onClick={()=>zoom(.8)}><Minus/></IconButton>
-      <button title="Actual size (0)" aria-label="Actual size" onClick={()=>zoom(1/view.z)}>{Math.round(view.z*100)}%</button>
+      <button title="Center selection at actual size (0)" aria-label="Actual size" onClick={()=>focusSelected(true)}>{Math.round(view.z*100)}%</button>
       <IconButton title="Zoom in (+)" disabled={view.z>=maxZoom} onClick={()=>zoom(1.25)}><Plus/></IconButton>
+      <IconButton title="Focus selected node" disabled={!index.has(selected)} onClick={()=>focusSelected()}><Focus/></IconButton>
       <IconButton title="Fit nodes (F)" onClick={fit}><Maximize/></IconButton>
     </div>
     {!origin&&<Overview {...{nodes,view,size,position,circuit}}/>}

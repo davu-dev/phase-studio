@@ -491,12 +491,13 @@ const Editor = forwardRef(function Editor(props, ref) {
         view.dispatch({ ...view.state.replaceSelection(text), scrollIntoView: true, userEvent: 'input' })
         view.focus()
       },
-      goToLine(n) {
+      goToLine(n, column = 1) {
         const view = editor.current
         const line = view.state.doc.line(Math.max(1, Math.min(Math.trunc(n) || 1, view.state.doc.lines)))
+        const anchor = Math.min(line.to, line.from + Math.max(0, (Math.trunc(column) || 1) - 1))
         view.dispatch({
-          selection: { anchor: line.from },
-          effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
+          selection: { anchor },
+          effects: EditorView.scrollIntoView(anchor, { y: 'center' }),
         })
         view.focus()
       },
