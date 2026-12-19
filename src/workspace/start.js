@@ -1,14 +1,14 @@
 import { loadStudio, storageKey, uid, upgradeStudio } from '../project.js'
 import { nightTransit } from './nightTransit.js'
 
-// Called by the first-run transaction only. Never change the active project
+// Called on first run only. Never change the active project
 // when opening an existing database, migrating old work or following a share.
-export function firstStudio() {
+export async function firstStudio() {
   const saved = loadStudio()
   if (localStorage.getItem(storageKey) != null || location.hash.startsWith('#phase=')) return saved
   const studio = upgradeStudio(saved, uid)
-  const demo = nightTransit()
-  return { ...studio, current: demo.id, projects: [demo, ...studio.projects] }
+  const { song: demo, media } = await nightTransit()
+  return { ...studio, current: demo.id, projects: [demo, ...studio.projects], initialMedia: media }
 }
 
 export function isDemo(song) {

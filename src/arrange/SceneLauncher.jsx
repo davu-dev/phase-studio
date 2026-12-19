@@ -1,12 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { Circle, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { AudioLines, Circle, Layers, Minus, Pencil, Play, Plus, Save, Square, Trash2 } from 'lucide-react'
 import { getTick, playSong, stop } from '../engine.js'
-import { cleanName, uid, unique } from '../project.js'
+import { baseName, cleanName, uid, unique } from '../project.js'
+import { PatternIcon } from '../visual/CodePreview.jsx'
 import { IconButton, Modal } from '../ui.jsx'
 import { gridFor } from '../studio/conductor.js'
 import { applyBatch } from '../studio/edits.js'
 import { checkBackupLimits } from '../studio/song.js'
-import { appendTick, scenePerformance } from './scenes.js'
+import { appendTick, scenePerformance, sectionScenes } from './scenes.js'
 import './scenes.css'
 
 function location(grid,tick) {
@@ -14,7 +15,7 @@ function location(grid,tick) {
   return 'Bar ' + bar + ' · Beat ' + beat
 }
 
-function SceneEditor({ song, scene, save, cancel }) {
+function SceneEditor({ song, scene, focusTrack, save, cancel }) {
   const [name,rename] = useState(scene.name)
   const [slots,setSlots] = useState(scene.slots)
   const grid = gridFor(song)
@@ -28,7 +29,7 @@ function SceneEditor({ song, scene, save, cancel }) {
   }
   return <form onSubmit={e=>{e.preventDefault(); save({...scene,name,slots})}}>
     <label className="dialog-line">Scene name
-      <input data-initial="" required maxLength={72} value={name} onChange={e=>rename(e.target.value)} />
+      <input autoFocus={!focusTrack} required maxLength={72} value={name} onChange={e=>rename(e.target.value)} />
     </label>
     <p>Choose a pattern or clip for each track. Each launch restarts the selected sources together.</p>
     <div className="scene-slots">
@@ -38,7 +39,7 @@ function SceneEditor({ song, scene, save, cancel }) {
         const choices = clips.filter(c=>c.trackId===track.id || c.id===slot?.clipId)
         return <label className="dialog-line" key={track.id}>
           <span style={{borderColor:track.color}}>{track.name}{track.muted && ' · Muted'}</span>
-          <select aria-label={'Source for ' + track.name} value={value} onChange={e=>choose(track.id,e.target.value)}>
+          <select autoFocus={focusTrack===track.id} aria-label={'Source for ' + track.name} value={value} onChange={e=>choose(track.id,e.target.value)}>
             <option value="">Silence</option>
             {!!choices.length && <optgroup label="Clips on this track">
               {choices.map((c,i)=><option key={c.id} value={'c:'+c.id}>
@@ -59,11 +60,63 @@ function SceneEditor({ song, scene, save, cancel }) {
   </form>
 }
 
+function SceneMatrix({ song, columns, presets, active, queued, busy, locked, launch, edit, remove }) {
+  const sources = useMemo(() => {
+    const byId = new Map([...song.patterns, ...song.assets].map(p => [p.id, p]))
+    for (const clip of song.clips) byId.set(clip.id, byId.get(clip.patternId ?? clip.assetId))
+    return columns.map(scene => new Map(scene.slots.map(slot =>
+      [slot.trackId, byId.get(slot.clipId ?? slot.patternId)])))
+  }, [song.patterns, song.assets, song.clips, columns])
+  return <div className="scene-list">
+    <table className="scene-matrix" aria-label="Launch grid"
+      style={{ minWidth:'calc(var(--scene-rail) + ' + (columns.length * 122 + 6) + 'px)' }}>
+      <thead><tr>
+        <th scope="col"><Layers/>Track / Scene</th>
+        {columns.map(scene => <th key={scene.id} scope="col">
+          <button className="scene-launch" disabled={locked} aria-label={'Launch ' + scene.name}
+            aria-pressed={active === scene.id} data-queued={queued === scene.id} onClick={() => launch(scene.id)}>
+            <Play fill="currentColor"/><span title={scene.name}>{scene.name}</span>
+            <small>{queued === scene.id ? 'Queued' : active === scene.id ? 'Playing' :
+              presets.includes(scene) ? 'Section' : scene.slots.length + (scene.slots.length === 1 ? ' track' : ' tracks')}</small>
+          </button>
+        </th>)}
+      </tr></thead>
+      <tbody>{song.tracks.map(track => <tr key={track.id} style={{ '--scene-color':track.color }}>
+        <th scope="row"><span title={track.name}>{baseName(track.name) || track.name}</span>
+          {track.muted && <small>Muted</small>}</th>
+        {columns.map((scene, i) => {
+          const source = sources[i].get(track.id)
+          const name = source ? baseName(source.name) || source.name : 'Silence'
+          return <td key={scene.id}>
+            <button className="scene-cell" disabled={busy} data-empty={!source}
+              data-playing={active === scene.id && !!source && !track.muted}
+              aria-label={'Edit ' + track.name + ' in ' + scene.name + ' · ' + name}
+              title={name + ' · ' + scene.name} onClick={() => edit(scene, track.id)}>
+              {!source ? <Minus/> : <>{source.format ? <AudioLines/> : <PatternIcon kind={source.kind}/>}<span>{name}</span></>}
+            </button>
+          </td>
+        })}
+      </tr>)}</tbody>
+      <tfoot><tr><th scope="row">Scene actions</th>
+        {columns.map(scene => <td key={scene.id}>
+          {presets.includes(scene) ? <button className="save-section" aria-label={'Save ' + scene.name + ' as scene'}
+            disabled={busy} onClick={() => edit(scene)}><Save/>Save as scene</button> : <>
+            <IconButton title={'Edit '+scene.name} disabled={busy} onClick={() => edit(scene)}><Pencil /></IconButton>
+            <IconButton title={'Delete '+scene.name} disabled={busy} onClick={() => remove(scene)}><Trash2 /></IconButton>
+          </>}
+        </td>)}
+      </tr></tfoot>
+    </table>
+  </div>
+}
+
 export default function SceneLauncher({ song, position, sampleHost, readAsset, update, close, placed }) {
   const {scenes = []} = song
+  const presets = useMemo(() => sectionScenes(song), [song.clips, song.markers, song.scenes])
+  const columns = useMemo(() => [...(song.scenes ?? []), ...presets], [song.scenes, presets])
   const grid = gridFor(song)
   const [editing,edit] = useState(null)
-  const [unit,setUnit] = useState('bar')
+  const [unit,setUnit] = useState(!scenes.length && presets.length ? '4 bars' : 'bar')
   const [append,setAppend] = useState(true)
   const [record,arm] = useState(false)
   const [running,run] = useState(false)
@@ -107,6 +160,10 @@ export default function SceneLauncher({ song, position, sampleHost, readAsset, u
       fail('')
     } catch (e) { fail(e.message) }
   }
+  function editColumn(scene, focusTrack) {
+    fail('')
+    edit({ scene:presets.includes(scene) ? { ...scene, id:uid() } : scene, focusTrack })
+  }
   function create() {
     const slots = []
     for (const track of song.tracks) {
@@ -119,7 +176,7 @@ export default function SceneLauncher({ song, position, sampleHost, readAsset, u
       else if (pattern) slots.push({trackId:track.id,patternId:pattern.id})
     }
     fail('')
-    edit({id:uid(),name:unique('Scene '+(scenes.length+1),scenes),slots})
+    editColumn({id:uid(),name:unique('Scene '+(scenes.length+1),columns),slots})
   }
   function finish() {
     const current = session.current
@@ -151,7 +208,7 @@ export default function SceneLauncher({ song, position, sampleHost, readAsset, u
       fail(e.message)
     }
     try {
-      const performance = scenePerformance(song,id,unit,start)
+      const performance = scenePerformance({ ...song, mode:'arrange', scenes:columns },id,unit,start)
       session.current = {performance,control}
       stop()
       await playSong(performance.song,{sampleHost,readAsset,signal:control.signal,from:start,loop:null,
@@ -163,7 +220,7 @@ export default function SceneLauncher({ song, position, sampleHost, readAsset, u
   }
   function keep() {
     try {
-      commit(take)
+      commit(song.mode === 'arrange' ? take : [{ type:'mode', targetId:song.id, payload:{ mode:'arrange' } }, ...take])
       placed(start,take.length)
     } catch (e) { fail(e.message) }
   }
@@ -174,8 +231,8 @@ export default function SceneLauncher({ song, position, sampleHost, readAsset, u
     close()
   }
 
-  return <Modal title="Scene launcher" width={600} onClose={dismiss}>
-    {editing ? <SceneEditor song={song} scene={editing} save={store} cancel={dismiss} /> : <>
+  return <Modal title="Scene launcher" width={editing ? 600 : 880} onClose={dismiss}>
+    {editing ? <SceneEditor song={song} {...editing} save={store} cancel={dismiss} /> : <>
       <div className="scene-settings">
         <label>Launch and loop
           <select aria-label="Launch and loop" value={unit} disabled={busy} onChange={e=>setUnit(e.target.value)}>
@@ -199,19 +256,10 @@ export default function SceneLauncher({ song, position, sampleHost, readAsset, u
           take ? 'Take ready' : record ? 'Armed' : 'Preview'}</span>
       </div>
       {!song.tracks.length ? <p>Add a pattern or place a recording in Arrange to create your first scene.</p> :
-        !scenes.length && <p>Build your first scene from clips at the playhead or choose patterns. Launch a scene to start the clock, then choose another to queue it.</p>}
-      <div className="scene-list">
-        {scenes.map(scene=><div key={scene.id} className="scene-row">
-          <button className="scene-launch" disabled={loading || !!take} aria-label={'Launch ' + scene.name}
-            aria-pressed={status.active===scene.id} data-queued={status.queued===scene.id} onClick={()=>launch(scene.id)}>
-            <Play fill="currentColor"/><span>{scene.name}</span>
-            <small>{status.queued===scene.id ? 'Queued' : status.active===scene.id ? 'Playing' :
-              scene.slots.length + (scene.slots.length===1?' track':' tracks')}</small>
-          </button>
-          <IconButton title={'Edit '+scene.name} disabled={busy} onClick={()=>edit(scene)}><Pencil /></IconButton>
-          <IconButton title={'Delete '+scene.name} disabled={busy} onClick={()=>store(scene,true)}><Trash2 /></IconButton>
-        </div>)}
-      </div>
+        !columns.length && <p>Build your first scene from clips at the playhead or choose patterns. Launch a scene to start the clock, then choose another to queue it.</p>}
+      {!!columns.length && <SceneMatrix {...{song, columns, presets, busy, launch}} active={status.active}
+        queued={status.queued} locked={loading || !!take} edit={editColumn} remove={scene => store(scene,true)} />}
+      {!!presets.length && !take && <p className="section-hint">Sections restart the clips at each marker. Choose a cell to edit its source. Save a scene to keep the links.</p>}
       {take ? <>
         <p>{take.length} editable clips, including the final {unit}. The clips follow their source patterns, so random notes can change on replay.</p>
         <footer>

@@ -166,3 +166,88 @@ dialog:has(.node-studio.expanded) {max-height:99dvh;max-width:calc(100vw - 12px)
   .node-inspect .node-save button {width:auto}
   .dialog-content .node-save input:not([type=checkbox]) {min-width:0;font-size:13px;padding:7px}
 }
+
+/* Large instrument cards use the same world coordinates and typed ports as
+   the compact lessons. Keep all direct manipulation inside the canvas. */
+.node-world path.node-cut {pointer-events:stroke;stroke:transparent;stroke-width:12;cursor:pointer}
+.node-world path.node-cut:hover {stroke:#ff8e9775;stroke-width:7}
+.node-picker.node-wheel {
+  width:224px;height:224px;max-height:224px;border-radius:50%;display:grid;
+  grid-template-columns:1fr 1fr;gap:4px;padding:8px;overflow:hidden;transform:rotate(45deg)
+}
+.node-wheel button {transform:rotate(-45deg);height:100%;width:100%;font-size:12px;color:#dcecef}
+.node-wheel button:not(.icon):hover {background:#34434e;color:var(--music);border-radius:50%}
+.node-wheel .icon {position:absolute;left:92px;top:92px;width:40px;height:40px;background:#10171d;border-radius:50%}
+dialog:has(.node-studio.circuit) {max-width:calc(100vw - 12px);max-height:99dvh}
+.circuit .node-work.wide {grid-template-columns:minmax(0,1fr)}
+@media(min-width:751px) {
+  .circuit .node-work {height:max(300px,calc(98dvh - 257px))}
+  .circuit.expanded .node-work {height:max(320px,calc(98dvh - 191px))}
+  .circuit.expanded .node-code {display:none}
+  .circuit .circuit-play {margin-left:auto}
+}
+.node-studio .circuit-play {min-height:34px;height:34px}
+.circuit .node-toolbar code {font:13px var(--mono)}
+.circuit .node-toolbar button[aria-pressed=true] {color:var(--music);border-color:var(--music)}
+.circuit .node-tile {background:#222830;--wire:var(--sound);border-color:#444d57}
+.circuit .node-tile:is([data-kind=note],[data-kind=s]) {--wire:var(--music)}
+.circuit .node-tile[data-kind=voice],.circuit .node-tile.visual {--wire:var(--visual)}
+.circuit .node-tile.selected {border-color:var(--wire)}
+.circuit .node-face {height:46px;flex-direction:row;justify-content:flex-start;align-items:center;padding:0 16px;gap:10px;border-bottom:1px solid #ffffff12;border-radius:8px 8px 0 0}
+.circuit .node-face::before {content:'';width:8px;height:8px;border-radius:50%;background:var(--wire)}
+.circuit .node-face strong {text-transform:uppercase;font-size:12px;letter-spacing:.12em}
+.circuit .node-more {position:absolute;right:11px;top:8px;width:32px;height:30px;background:transparent;color:#d5dce6;letter-spacing:2px}
+.circuit .node-more:hover {background:#ffffff14}
+.circuit-controls {display:flex;flex-direction:column;gap:8px;padding:12px;height:calc(100% - 46px);cursor:default}
+.circuit-controls select,.circuit-controls button {font-size:11px;padding:3px;min-height:25px}
+.circuit-controls label {display:grid;gap:6px}
+.circuit-controls small {font-size:11px}
+.circuit-wave {width:100%;flex:1;min-height:0;border:1px solid var(--edge);border-radius:5px;background-color:#11161c;
+  background-image:linear-gradient(#ffffff12 1px,transparent 1px),linear-gradient(90deg,#ffffff12 1px,transparent 1px);background-size:22px 18px}
+.circuit-wave :is(polyline,path) {fill:none;stroke:var(--wire);stroke-width:1.5}
+.circuit-wave text {font-size:11px;fill:var(--wire)}
+.circuit-wave line {stroke:white;animation:nodeScan linear forwards}
+@keyframes nodeScan {to{transform:translateX(160px)}}
+.circuit-pads {display:grid;grid-template-columns:repeat(var(--cols),1fr);grid-template-rows:repeat(8,1fr) 15px;gap:4px;flex:1;min-height:0}
+.circuit-pads button {background:#353c46;color:#bdcad5;padding:0;min-width:0;min-height:0;border:1px solid #ffffff0a;font:10px var(--mono)}
+.circuit-pads button[aria-pressed=true] {background:#9de5d4;color:#092d2b;font-weight:700}
+.circuit-pads button:not(:disabled):hover {background:#65ac9f;color:#102124}
+.circuit-pads span {color:#a8b8c6;text-align:center;font:10px var(--mono)}
+.circuit-pad-tools {display:flex;align-items:center;gap:3px}
+.circuit-pad-tools select {flex:1 1 auto;font-size:10px;padding:4px 1px}
+.circuit-pad-tools svg {width:14px;height:14px}
+.circuit-pads[style*="16"] button {font-size:8px}
+.circuit-dials {display:flex;gap:8px;justify-content:space-evenly;font-size:11px}
+.circuit-dials label {text-align:center;justify-items:center;gap:4px}
+.circuit-dials label>span {width:46px;height:46px;border-radius:50%;position:relative;
+  background:radial-gradient(closest-side,#232932 80%,transparent 83%),conic-gradient(from 225deg,var(--wire) var(--angle),#48525f var(--angle) 270deg,transparent 270deg)}
+.circuit-dials label>span::before {content:'';width:2px;height:13px;position:absolute;left:22px;top:3px;background:var(--wire);transform-origin:50% 20px;transform:rotate(calc(var(--angle) - 135deg))}
+.circuit-dials label>span:focus-within {outline:2px solid var(--wire)}
+.dialog-content .circuit-dials input[type=range] {position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;margin:0;cursor:ew-resize;touch-action:none}
+.circuit-dials output {font:11px var(--mono);color:var(--wire)}
+.circuit-detail {overflow:hidden;overflow-wrap:anywhere;white-space:normal;color:#c7cfde}
+.node-code-edit {display:flex;align-items:center;gap:7px}
+.node-code-edit textarea {min-width:0;flex:1}
+.circuit:has(.node-code-edit) .node-work {height:max(260px,calc(98dvh - 340px))}
+.node-toolbar .node-place {color:var(--music);border-color:#41615b}
+
+.node-toolbar {position:relative}
+.patch-browser {position:absolute;top:calc(100% + 5px);left:0;width:min(516px,100%);z-index:6;padding:14px;
+  max-height:min(65dvh,560px);overflow:auto;overscroll-behavior:contain;
+  background:#1a212a;border:1px solid #43525f;border-radius:10px;box-shadow:0 15px 44px #0008}
+.patch-browser:focus {outline:none}
+.patch-browser-title,.patch-browser form {display:flex;align-items:center;gap:7px;justify-content:space-between}
+.patch-browser-title strong {font-size:15px}
+.patch-browser small {font-size:11px;color:#b2bfcb;line-height:1.5}
+.patch-browser form {margin-top:10px}
+.dialog-content .patch-browser input[type=text] {flex:1;min-width:0;height:34px;font-size:12px}
+.patch-browser h4 {color:var(--music);text-transform:uppercase;font:11px var(--mono);letter-spacing:.08em;margin:15px 0 7px}
+.patch-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(133px,100%),1fr));gap:7px}
+.patch-preview {position:relative;min-width:0}
+.patch-preview>button:first-child {width:100%;display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;
+  padding:6px;border-radius:6px;background:#222b35;border:1px solid #374451;gap:3px;text-align:left}
+.patch-preview>button:first-child:is(:focus-visible,:hover) {border-color:var(--music);background:#25333c}
+.patch-preview>button:first-child svg {width:100%;height:70px;background:radial-gradient(#37434b .75px, transparent 1px) 0 0 / 11px 11px #10151b;border-radius:4px;padding:4px}
+.patch-preview strong {display:block;max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-size:12px;padding-top:3px}
+.patch-preview .icon {position:absolute;right:8px;top:8px;background:#1e2831;width:25px;height:25px}
+.patch-preview .icon svg {width:14px;height:14px}

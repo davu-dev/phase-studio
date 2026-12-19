@@ -63,3 +63,91 @@
 .fx-write .range {flex:1;min-width:110px}
 .fx-write button[aria-pressed=true] {color:#ffa69d}
 @media(max-width:480px){.mixer-strip .range{min-width:10px;width:28px}.mix-peak{width:18px}.mixer-strip small{width:30px}}
+
+/* Expanded console. The compact mixer continues to use horizontal strips. */
+.mixer.desk-view {
+  display:flex;flex-direction:column;min-height:0;flex:1;gap:10px;
+  padding:10px;overflow:auto;--strip-border:#3b4651;
+}
+.desk-bar,.desk-details>div:first-child {
+  display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;color:#dae4ee;font-size:12px;
+}
+.desk-bar {gap:6px}
+.desk-bar b {font-size:14px}
+.desk-bar>span {font-size:11px;color:#bfccd9;border:1px solid #35404b;border-radius:4px;padding:3px 5px}
+.desk-bar>button {height:28px;padding:0 6px;gap:5px;color:#b4c2d0;font-size:12px}
+.desk-bar>button[aria-pressed=true] {color:var(--accent)}
+.desk-bar svg {width:14px;height:14px}
+.desk-devices {flex:0 0 clamp(184px,39%,330px);display:flex;flex-direction:column;min-width:0;overflow:auto;
+  border-top:1px solid #37444e;margin:0 -10px -10px;background:#161c23}
+.desk-bar .mix-group {margin:0 0 0 auto;gap:5px}
+.desk-bar .mix-group input {font:12px var(--mono);width:118px}
+.desk-bar .mix-group button,.desk-details>div:first-child button {font-size:12px;min-height:29px;height:29px;padding:0 8px}
+.desk-bank {display:flex;gap:5px;flex:1;overflow:auto;padding-bottom:3px;min-height:343px;isolation:isolate}
+.console-strip {
+  display:flex;flex:1 0 99px;max-width:135px;flex-direction:column;overflow:hidden;color:#e0e4ed;
+  background:#1d2730;border:1px solid var(--strip-border);border-top:3px solid var(--track);
+  border-radius:6px;box-shadow:0 2px 7px #0002;
+}
+.console-strip:focus-within,.console-strip[data-selected=true] {border-color:var(--track)}
+.console-strip.master-fader {position:sticky;right:0;z-index:1;box-shadow:-7px 0 12px #0005;margin-left:auto;background:#252f36}
+.console-strip .strip-name,.strip-effect,.strip-switches button {
+  display:flex;align-items:center;background:#2a3440;color:#d6dfe6;
+  padding:0 6px;font-size:11px;gap:5px;height:23px;border:1px solid var(--strip-border);border-radius:4px
+}
+.console-strip .strip-name {flex:none;height:32px;width:100%;justify-content:flex-start;border:0;border-radius:0;color:#f4f6fa}
+.strip-name strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.strip-info {font:10px/20px var(--mono);height:20px;color:#9fafbd;margin-inline:6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.strip-name i {display:grid;place-items:center;color:var(--track);flex:none}
+.strip-effect::before {content:'';display:block;width:6px;height:6px;border-radius:50%;flex:none;background:var(--track)}
+.strip-name i.lit:not(.off) {filter:drop-shadow(0 0 4px var(--track))}
+.strip-effect::before {background:#778593}
+.strip-effect[data-active=true]::before {background:var(--accent)}
+.strip-effect {justify-content:flex-start;text-align:left;font-size:10px;height:19px;padding:0 4px;gap:4px}
+.strip-inserts,.strip-knobs {display:grid;gap:3px;margin:4px 5px 0}
+.strip-knobs {gap:0}
+.console-quick {display:grid;align-items:center;grid-template-columns:18px 1fr 19px;gap:2px;font:10px var(--mono);color:#c0ccd5}
+.console-quick .range {min-width:0;width:100%;height:16px;--track:var(--accent)}
+.console-quick .range::-webkit-slider-thumb {background:var(--accent)}
+.console-quick .range::-moz-range-thumb {background:var(--accent)}
+.console-quick small {text-align:right;font-size:9px}
+.strip-switches {display:flex;justify-content:center;gap:4px;margin:5px 0}
+.strip-switches button {width:23px;height:21px;justify-content:center}
+.strip-switches button[aria-pressed=true] {color:#132126;background:var(--accent)}
+.strip-switches button:first-child[aria-pressed=true] {background:#ffbe89}
+.strip-switches button[aria-expanded=true] {border-color:var(--track);color:var(--track)}
+.strip-fader {display:flex;align-items:stretch;justify-content:center;gap:5px;flex:1;min-height:90px;padding:4px 0}
+.strip-fader>div:first-child {display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;font:11px var(--mono);color:#aeb9c6}
+.strip-fader .console-level {
+  writing-mode:vertical-lr;direction:rtl;width:29px;height:100%;min-height:0;appearance:none;
+  margin:0;cursor:ns-resize;background:linear-gradient(90deg,#303843,#101419 38% 62%,#303843) center/6px 100% no-repeat
+}
+.console-level::-webkit-slider-thumb {
+  appearance:none;background:linear-gradient(#eef0f4,#adbac5 41%,#697078 47% 53%,#b1bfca 59%,#83919e);
+  width:26px;height:14px;border:1px solid #657482;border-radius:3px;box-shadow:0 2px 5px #0008
+}
+.console-level::-moz-range-thumb {
+  background:linear-gradient(#eef0f4,#adbac5 41%,#697078 47% 53%,#b1bfca 59%,#83919e);
+  width:26px;height:14px;border:1px solid #657482;border-radius:3px;box-shadow:0 2px 5px #0008
+}
+.strip-fader .mix-peak {width:6px;height:auto;background:#0b131a;outline:1px solid #313d47}
+.strip-fader .mix-peak::before {width:100%;height:100%;background:linear-gradient(#fd8982,#efd58c 12%,#83debf 36%);
+  clip-path:inset(calc(100% - var(--peak)) 0 0 0);mask-image:repeating-linear-gradient(#000 0 3px,transparent 3px 4px)}
+.strip-fader .mix-peak.over::after {bottom:auto;top:0;padding:2px;background:#391d24;border-radius:3px}
+.strip-db {font:600 12px var(--mono);text-align:center;padding:5px 0 8px}
+.strip-destination {display:block;width:100%;line-height:27px;height:27px;border:none;border-top:1px solid var(--strip-border);
+  color:#e3eae9;font:11px/27px var(--mono);text-align:center;text-overflow:ellipsis;background:#28333b;padding:0 4px}
+.desk-details {flex:0 0 auto;background:#192027;border-radius:6px;max-height:41%;overflow:auto}
+.desk-details>div:first-child {justify-content:space-between;padding:4px 10px;position:sticky;top:0;background:#26313b;z-index:1}
+.desk-details .mix-routing {background:transparent}
+@media(max-width:530px) {
+  .desk-bar .mix-group {margin-left:0}
+  .console-strip {flex-basis:101px}
+  .console-strip.master-fader {position:relative}
+}
+
+.strip-fader .mix-peak+.mix-peak {margin-left:-2px}
+@media(max-height:760px) {
+  .desk-devices {flex-basis:184px}
+  .desk-bank {min-height:320px}
+}

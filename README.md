@@ -2,9 +2,9 @@
 
 [Open Phase on GitHub Pages](https://davu-dev.github.io/phase-studio/)
 
-Phase is a browser-based DAW built around Strudel. On a first visit, press **Play** to hear [Night Transit](https://davu-dev.github.io/phase-studio/?demo=night-transit), a 16-bar arrangement at 124 BPM in C minor. Its six tracks and 17 clips use built-in instruments. On desktop, select a clip to edit the piano roll or drum grid below the timeline. Edits update every linked placement. Use **Make independent** in the inspector to change just one clip.
+Phase is a browser-based DAW built around Strudel. On a first visit, press **Play** to hear [Night Transit](https://davu-dev.github.io/phase-studio/?demo=night-transit), a 16-bar arrangement at 124 BPM in C minor. Its six tracks and 17 clips combine editable notes and drums with four audio regions. Phase synthesizes the WAVs locally, including three alternate vocal textures. On desktop, select a clip to edit the piano roll or drum grid below the timeline. Edits update every linked placement. Use **Make independent** in the inspector to change just one clip.
 
-Phase reopens your last project. Choose **Night Transit** in the left browser to open the example alongside your work. The project menu also contains **Language**, a four-bar Live arrangement of the drop from Porter Robinson’s “Language”. Its five Strudel files separate the lead, piano, chords, bass and drums. Edit the melody, then press **⌘ Enter** to update. **⌘ .** stops the music.
+Phase reopens your last project. Choose **Night Transit** in the left browser to open the example alongside your work. If you have the earlier pattern-only example, opening this link adds a separate audio edition. Keep both versions in the project menu. The project menu also contains **Language**, a four-bar Live arrangement of the drop from Porter Robinson’s “Language”. Its five Strudel files separate the lead, piano, chords, bass and drums. Edit the melody, then press **⌘ Enter** to update. **⌘ .** stops the music.
 
 Projects stay in your browser. To move work to another copy of Phase, choose **Export → Project backup** in the original, then **Import** the `.phase.json` or `.phase.zip` in the destination. Phase does not upload projects to GitHub. Use a build with sampler support to open an audio project.
 
@@ -16,12 +16,19 @@ Choose the project name at the top left to create or switch projects. **New blan
 
 On your first visit, choose **Start tour** or **Skip tour**. The compass in the workspace bar reopens the walkthrough. Hover over a control or focus it with the keyboard for a tip.
 
+On a wide desktop, **Metronome** adds a beat to the monitor during playback. Recording uses its own click setting. The metronome stays out of exports.
+
 Use **Live** to play all unmuted patterns or **Arrange** to play clips on the timeline. The workspace bar opens **Editor**, **Mix**, **Sound Lab**, **Nodes** and **Samples**. Use **+** beside the open tabs to create a code file, piano roll or drum grid. The **…** menu on each pattern contains actions such as mute, duplicate and rename.
 
+- **Nodes** opens an editable pad sequencer. Change pitches, scale and voice, drag a wire between ports, then use **Audition** to play the graph. **Arrange** places four bars at the playhead. Select that clip and reopen **Nodes** to keep editing.
+- **Sound Lab** opens full-width. Use **Synth** to edit the four oscillator slots, modulation, filter and output. **Filter 2** is a serial insert shared with **FX**. Use **Matrix** to edit routes. Night Transit’s Glass Keys starts with five effects and seven mappings.
+- **Devices** follows the selected track. Bypass or reorder EQ and compression, add effects and open **Routing** for sends, ducking and group outputs. **Mix** opens the full mixer with the device chain below the channel strips. Reverb and Delay have separate return strips.
+- **Automation** edits one parameter at a time. Use **Show on timeline** in Arrange to draw on the same curve beneath the track. Drag a point or set its beat, value and transition. Choose **Apply lane** to save the edit.
+- **Takes** lets you audition and switch recorded passes. In Night Transit, select **Vox take 02** and open **Takes**. Drag over one bar of the ruler and choose **Use range** on another take. Undo restores the previous selection of takes.
 - **Inspector** follows the selected pattern or clip. Set a project reference key here for this browser. In **Samples**, enter a recording’s BPM and key to save them as searchable tags with the project. These labels leave the music unchanged.
 - On desktop, drag the browser, inspector or bottom panel divider. Use the arrow keys for small adjustments and double-click or press Home to reset. Press **F** outside text fields and Sound Lab to focus the workspace. Press **Escape** to restore it.
 - Use **Alt / Option + scroll** over the timeline, piano roll, drums or a waveform to zoom around the pointer. Select the zoom percentage to return to 100%.
-- **Visualizer** offers Waves, Scope, Spectrum, Spectrogram, Events and Pitch wheel, plus Code for patterns that supply visuals. Choose a channel or the master, freeze a frame or pin the display while mixing.
+- The **Visualizer** dropdown offers Waves, Scope, Spectrum, Spectrogram, Events and Pitch wheel, plus Code for patterns that supply visuals. Choose a channel or the master, freeze a frame or pin the display while mixing.
 - **Capture** brings together Live performance takes, recently played notes, stereo mix recording and resampling. In Arrange, choose **Audio input** to record to the timeline.
 
 Press **⌘ K** on Mac or **Ctrl K** on Windows and Linux to search tools, patterns and sounds. Use the arrow keys and Enter to choose a result, or Escape to go back. On a phone, tap the sidebar icon at the top left for **Quick actions**.

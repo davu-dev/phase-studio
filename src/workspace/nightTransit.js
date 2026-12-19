@@ -1,5 +1,9 @@
 import { checkLive, createAudioProject, uid } from '../project.js'
 import { newClip } from '../arrange/placements.js'
+import { newRegion } from '../sampler/regions.js'
+import { glassRoom } from '../workshop/glassRoom.js'
+import { defaultOscillator } from '../synthPatches.js'
+import { nightRecordings } from './nightRecordings.js'
 import { validateSong } from '../studio/references.js'
 import { checkBackupLimits } from '../studio/song.js'
 import { ticksPerCycle as bar } from '../studio/time.js'
@@ -66,19 +70,36 @@ function lead() {
     [[0, 3, .7, 75], [6, 2, .64, 74], [10, 6, .76, 72]]])
 }
 
-export function nightTransit(name = 'Night Transit') {
+export async function nightTransit(name = 'Night Transit') {
   const song = createAudioProject(name)
   song.bpm = 124
+  // This arrangement owns its instruments. Leave the factory presets and
+  // every previously saved set unchanged.
+  song.patches = song.patches.map(p=>p.slug==='velvet_keys' ? {
+    ...p, name:'Glass Keys', design:glassRoom(),
+    subEnabled:true, subShape:'sine', subOctave:-1, subLevel:.16,
+    noiseEnabled:true, noiseColor:'pink', noiseLevel:.04,
+    oscC:{...defaultOscillator('oscC'),enabled:true,octave:0,voices:1,level:.15,fm:1.45,ratio:2},
+  } : p)
   song.markers = sections.map((name, i) => ({ id: uid(), name, tick: i * 4 * bar }))
   const rhythm = { id: uid(), name: 'Rhythm', collapsed: false }
   song.folders = [rhythm]
+  const group = { id:uid(), name:'Rhythm bus', outputId:'master', volume:10 ** (-3/20), muted:false }
+  song.buses = [group]
+  Object.assign(song.master, {
+    volume:10 ** (-2/20), reverbReturn:{volume:10 ** (-12/20)}, delayReturn:{volume:10 ** (-16/20)},
+  })
 
-  function part(channel, source, color, db, phrase, placements, mix = {}) {
-    const track = { id: uid(), name: channel, color, outputId: 'master', volume: 10 ** (db / 20),
+  function channel(name, color, db, mix) {
+    const track = { id: uid(), name, color, outputId: 'master', volume: 10 ** (db / 20),
       muted: false, solo: false, pan: 0, ...mix }
+    song.tracks.push(track)
+    return track
+  }
+  function part(name, source, color, db, phrase, placements, mix = {}) {
+    const track = channel(name, color, db, mix)
     const pattern = { id: uid(), name: source + '.strudel', kind: phrase.kit ? 'drums' : 'notes',
       phrase, homeTrackId: track.id }
-    song.tracks.push(track)
     song.patterns.push(pattern)
     for (const [startBar, offset = 0, length = 4] of placements) {
       const clip = newClip(uid(), pattern.id, track.id, (startBar - 1) * bar, length * bar)
@@ -88,27 +109,41 @@ export function nightTransit(name = 'Night Transit') {
   }
 
   const pulse = part('Pulse Drums', 'Pulse groove', '#ffcb69', -6, drums(),
-    [[1, 4], [5], [9], [13, 8]], { folderId: rhythm.id })
+    [[1, 4], [5], [9], [13, 8]], { folderId: rhythm.id, outputId:group.id, eqGain:1.5, compression:.18 })
   const sub = part('Sub Bass', 'Sub ostinato', '#ed96ad', -9, bass(),
-    [[5], [9], [13]], { folderId: rhythm.id })
+    [[5], [9], [13]], { folderId: rhythm.id, outputId:group.id, eqGain:1.5, compression:.18 })
   // The first placement of the active phrase is the Verse at bar 5.
   song.active = part('Glass Keys', 'Glass chords', '#73deca', -11.5, keys(),
-    [[5], [9], [1], [13]], { pan: -.12, reverbSend: .28 })
+    [[5], [9], [1], [13]], { pan: -.12, reverbSend: .28, delaySend:.12, eqGain:2.5, eqHz:1800, compression:.26 })
+  song.lanes = [{
+    id:uid(), targetId:song.tracks[2].id, parameter:'mixVolume',
+    points:[.9,1.44,1.78,1.24,.76].map((value,i)=>({tick:4*i*bar,value,curve:i?'linear':'hold'})),
+  }]
   part('Air Lead', 'Air motif', '#b49efb', -13, lead(), [[9], [13, 4]], { pan: .14 })
-  // Use local synth voices for the two texture lanes so the demo remains
-  // editable and a plain project backup contains everything needed to play.
-  part('Vocal Texture', 'Vox phrases', '#87b9ff', -14, notes('flute', [
-    [[2, 6, .66, 67], [10, 5, .76, 70]], [[0, 7, .7, 72]],
-    [[5, 5, .64, 65], [11, 4, .66, 68]], [[0, 8, .78, 67]],
-    [[0, 9, .65, 72]], [[5, 3, .74, 70], [9, 6, .78, 67]],
-    [[0, 8, .76, 63]], [[8, 4, .68, 67], [12, 4, .63, 65]],
-  ]), [[5], [9, 4]], { pan: .28, reverbSend: .43 })
-  const air = [48, 55, 51, 53, 48, 55, 58, 53, 60, 63, 67, 68, 67, 63, 60, 48]
-  part('Atmosphere', 'Room air', '#a1b0c6', -17,
-    notes('pad', air.map(pitch => [[0, 16, .68, pitch]])),
-    [[1, 0, 8], [9, 8, 8]], { pan: -.24, reverbSend: .36 })
+  const media = await nightRecordings(song.bpm)
+  const vox = channel('Vocal Texture', '#87b9ff', -14, { pan: .28, reverbSend: .43 })
+  const air = channel('Atmosphere', '#a1b0c6', -17, { pan: -.24, reverbSend: .36 })
+  song.assets = media.map(m => m.asset)
+  // Take 02 is the only one on the timeline. The others are available for
+  // audition and comping without doubling the voice during playback.
+  const [take2, phrases, room, rise, take1, take3] = media
+  song.takes = [take1, take2, take3].map(({ asset }) => ({
+    id: uid(), assetId: asset.id, trackId: vox.id, start: 4 * bar, offsetFrames: 0,
+    frames: asset.frames, sampleRate: asset.sampleRate,
+    tempoMap: [{ seconds: 0, cycle: 0, cps: song.bpm / 240 }],
+  }))
+  function place({ asset }, track, start, length, take) {
+    const clip = newRegion(uid(), asset, track.id, (start - 1) * bar, song.bpm)
+    if (take) clip.takeId = take.id
+    // Keep bar boundaries exact when WAV duration rounds to a partial tick.
+    song.clips.push({ ...clip, length: length * bar })
+  }
+  place(take2, vox, 5, 4, song.takes[1])
+  place(phrases, vox, 9, 4)
+  place(room, air, 1, 8)
+  place(rise, air, 9, 8)
   song.open = [song.active, pulse, sub]
   validateSong(song)
   checkBackupLimits(song)
-  return checkLive(song)
+  return { song: checkLive(song), media }
 }

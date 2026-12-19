@@ -29,18 +29,19 @@ const help = {
   generate: 'Lock parameters, generate variations and recall previous seeds.',
   playing: 'Set scale, chord, arpeggiator and glide. Capture keyboard notes into Piano Roll.',
 }
-export function Toolbox({ open, patch }) {
+export function Toolbox({ open, patch, expanded }) {
   const d = patch.design
   const activeSource = d?.layers.length ? 'hybrid' : d?.engine ?
     (['drum', 'texture'].includes(d.engine.type) ? 'drums' : 'engines') : null
   return (
-    <div className="ws-tools" role="group" aria-label="Sound design">
+    <div className="ws-tools" data-expanded={expanded || undefined} role="group" aria-label="Sound design">
       {Object.entries(tools).map(([key, [name, Icon]]) => (
         <button key={key} onClick={() => open(key)} title={help[key]} data-source={key === activeSource || undefined}>
           <Icon />
           {name}
           {key === 'rack' && d?.rack.length > 0 ? ' · ' + d.rack.length : ''}
           {key === 'hybrid' && d?.layers.length > 0 ? ' · ' + d.layers.length : ''}
+          {expanded && <small aria-hidden="true">{help[key]}</small>}
         </button>
       ))}
     </div>

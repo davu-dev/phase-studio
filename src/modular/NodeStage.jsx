@@ -1,15 +1,22 @@
 import React,{useEffect,useImperativeHandle,useLayoutEffect,useRef,useState} from 'react'
 import {ArrowRight,Cable,GripHorizontal,Maximize,Minus,Plus,Search,X} from 'lucide-react'
 import {IconButton} from '../ui.jsx'
+import CircuitControls from './CircuitControls.jsx'
+import {tileSize} from './circuit.js'
 import {palette,types} from './graph.js'
 import {canLink,canSpawn,fitNodes,height,maxZoom,minZoom,nodePosition,signalKind,toWorld,width,zoomAt} from './viewport.js'
 
 export const title=n=>types[n.type].label+' · '+n.id
 const portKey=p=>p.node.id+'-'+(p.slot??'out')
-const portY=(n,i)=>n.y+(i==null?height/2:height*(i+1)/(n.inputs.length+1))
-const anchor=({node,slot})=>({x:node.x+(slot==null?width:0),y:portY(node,slot)})
+const portY=(n,i,circuit)=>n.y+(circuit?24+(i??0)*38:(i==null?height/2:height*(i+1)/(n.inputs.length+1)))
+const anchor=({node,slot},circuit)=>({x:node.x+(slot==null?tileSize(node,circuit).w:0),y:portY(node,slot,circuit)})
 
-function wire(a,b){
+function wire(a,b,circuit){
+  if(circuit&&b.x<a.x&&b.y-a.y>=200){
+    const y=b.y-52
+    return 'M'+a.x+' '+a.y+' q32 0 32 32 V'+(y-32)+' q0 32 -32 32 H'+b.x+
+      ' c-38 0 -38 52 0 52'
+  }
   const bend=Math.max(20,Math.abs(b.x-a.x)*.42)
   if(b.x<a.x && Math.abs(a.y-b.y)<height){
     const y=Math.min(a.y,b.y)-height*.8
@@ -18,24 +25,24 @@ function wire(a,b){
   }
   return 'M'+a.x+' '+a.y+' C'+(a.x+bend)+' '+a.y+' '+(b.x-bend)+' '+b.y+' '+b.x+' '+b.y
 }
-function Port({node,slot,connecting,activate}){
+function Port({node,slot,connecting,activate,circuit}){
   const port={node,slot},kind=signalKind(port),output=slot==null
   const label=output?'Connect from '+title(node):'Connect '+kind+' input '+(slot+1)+' of '+title(node)
   const current=connecting&&portKey(port)===portKey(connecting)
   return <button className={(output?'node-out ':'node-in ')+kind} data-port={portKey(port)}
     data-wired={output||!!node.inputs[slot]} data-match={connecting&&canLink(port,connecting)}
-    style={{top:portY(node,slot)-node.y}} aria-label={label} aria-pressed={!!current}
+    style={{top:portY(node,slot,circuit)-node.y}} aria-label={label} aria-pressed={!!current}
     title={label+'. Drag to a matching port or to empty space to create a node.'}
     onClick={()=>activate(port)}/>
 }
-function Tile({node,selected,connecting,activate,select,move,edit}){
+function Tile({node,selected,connecting,activate,select,move,edit,circuit,sounds,wave,inspect}){
   const def=types[node.type],label=title(node)
   const control=Object.entries(def.fields).find(([,s])=>typeof s.value==='number')
   const [param,spec]=control??[]
   const detail=Object.values(node.params).filter(v=>v!=='').join(' · ')||
     ({patch:'New synth',play:'Strudel',screen:'Hydra'})[node.type]||'Connected inputs'
   return <div data-node={node.id} className={'node-tile '+(def.kind??'output')+(selected?' selected':'')}
-    style={{left:node.x,top:node.y,width,height}}>
+    data-kind={node.type} style={{left:node.x,top:node.y,width:tileSize(node,circuit).w,height:tileSize(node,circuit).h}}>
     <button className="node-face" aria-pressed={selected} aria-label={label}
       title={label+' · '+detail+'. Drag or use arrow keys to move. Select to edit.'}
       onClick={()=>select(node.id)} onKeyDown={e=>{
@@ -46,20 +53,26 @@ function Tile({node,selected,connecting,activate,select,move,edit}){
           move(node.id,nodePosition(node.x+delta[0]*unit,node.y+delta[1]*unit),false)
         }
       }}>
-      <span><GripHorizontal size={14}/> {def.kind??'output'} · {node.id}</span>
-      <strong>{def.label}</strong>
-      <code>{detail}</code>
+      {!circuit&&<span><GripHorizontal size={14}/> {def.kind??'output'} · {node.id}</span>}
+      <strong>{circuit?({note:'Pad',play:'Scope',lpf:'LPF'}[node.type]??def.label):def.label}</strong>
+      {!circuit&&<code>{detail}</code>}
     </button>
-    {control&&<input className="node-inline" type="range" aria-label={'Quick adjust '+label}
+    {circuit&&<>
+      <button className="node-more" aria-label={'Inspect '+label} title={'Inspect '+label}
+        onClick={()=>{select(node.id);inspect(true)}}>•••</button>
+      <CircuitControls {...{node,edit,sounds,wave,select,inspect}}/>
+    </>}
+    {!circuit&&control&&<input className="node-inline" type="range" aria-label={'Quick adjust '+label}
       title={spec.label+' · '+node.params[param]+' · double-click to reset'} min={spec.min} max={spec.max} step={spec.step}
       value={node.params[param]} onFocus={()=>select(node.id)} onPointerDown={()=>select(node.id)}
       onChange={e=>edit(param,+e.target.value,true,node)} onDoubleClick={()=>edit(param,spec.value,false,node)}/>}
-    {def.inputs.map((kind,i)=><Port key={i} slot={i} {...{node,connecting,activate}}/>)}
-    {def.kind&&<Port {...{node,connecting,activate}}/>}
+    {def.inputs.map((kind,i)=><Port key={i} slot={i} {...{node,connecting,activate,circuit}}/>)}
+    {def.kind&&<Port {...{node,connecting,activate,circuit}}/>}
   </div>
 }
 
 function NodePicker({nodes,menu,choose,close}){
+  const [radial,setRadial]=useState(menu.radial)
   const [query,search]=useState('')
   const input=useRef()
   const k=menu.port&&signalKind(menu.port)
@@ -67,19 +80,25 @@ function NodePicker({nodes,menu,choose,close}){
     .filter(type=>canSpawn(nodes,type,menu.port))
     .filter(type=>(types[type].label+' '+group+' '+type).toLowerCase().includes(query.trim().toLowerCase()))
     .map(type=>({group,type})))
-  useLayoutEffect(()=>{input.current.focus({preventScroll:true})},[])
+  useLayoutEffect(()=>{input.current?.focus({preventScroll:true})},[radial])
   function navigate(e){
     if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return}
     if(e.key==='Enter'&&e.target===input.current){
       e.preventDefault();if(matches.length)choose(matches[0].type)
     }
-    if(['ArrowDown','ArrowUp'].includes(e.key)){
+    if(!radial&&['ArrowDown','ArrowUp'].includes(e.key)){
       e.preventDefault()
       const options=[input.current,...e.currentTarget.querySelectorAll('.node-choices button')]
       options[(options.indexOf(e.target)+(e.key==='ArrowDown'?1:options.length-1))%options.length]?.focus()
     }
   }
-  return <div className="node-picker" role="group" aria-label="Choose a node" onKeyDown={navigate}
+  if(radial)return <div className="node-picker node-wheel" role="group" aria-label="Add a node by category"
+    style={{left:menu.cx,top:menu.cy}} onKeyDown={navigate}>
+    {['Patterns','Transform','Sound Lab','Hydra'].map(group=><button key={group}
+      title={'Browse '+group+' nodes'} onClick={()=>{search(group);setRadial(false)}}>{group}</button>)}
+    <IconButton title="Search all nodes" onClick={()=>setRadial(false)}><Search/></IconButton>
+  </div>
+  return <div className="node-picker"  role="group" aria-label="Choose a node" onKeyDown={navigate}
     style={{left:menu.left,top:menu.top}} onBlur={e=>{
       if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))close(false)
     }}>
@@ -97,11 +116,11 @@ function NodePicker({nodes,menu,choose,close}){
   </div>
 }
 
-function Overview({nodes,view,size,position}){
+function Overview({nodes,view,size,position,circuit}){
   if(nodes.length<2||size.w<490||size.h<265)return null
   const left=-view.x/view.z,top=-view.y/view.z,w=size.w/view.z,h=size.h/view.z
   const x=Math.min(left,...nodes.map(n=>n.x)),y=Math.min(top,...nodes.map(n=>n.y))
-  const dx=Math.max(left+w,...nodes.map(n=>n.x+width))-x,dy=Math.max(top+h,...nodes.map(n=>n.y+height))-y
+  const dx=Math.max(left+w,...nodes.map(n=>n.x+tileSize(n,circuit).w))-x,dy=Math.max(top+h,...nodes.map(n=>n.y+tileSize(n,circuit).h))-y
   const scale=Math.min(114/dx,56/dy)
   const x0=x-(128/scale-dx)/2,y0=y-(70/scale-dy)/2
   function jump(e){
@@ -112,7 +131,7 @@ function Overview({nodes,view,size,position}){
   }
   return <button className="node-overview" aria-label="Recenter canvas" title="Click the map to pan to that area" onClick={jump}>
     <svg viewBox="0 0 128 70" aria-hidden="true">
-      {nodes.map(n=><rect key={n.id} x={(n.x-x0)*scale} y={(n.y-y0)*scale} width={width*scale} height={height*scale}
+      {nodes.map(n=><rect key={n.id} x={(n.x-x0)*scale} y={(n.y-y0)*scale} width={tileSize(n,circuit).w*scale} height={tileSize(n,circuit).h*scale}
         rx={1} fill={'var(--'+(types[n.type].kind??'output')+')'}/>)}
       <rect x={(left-x0)*scale} y={(top-y0)*scale} width={w*scale} height={h*scale} rx={2}
         fill="var(--tint)" stroke="var(--music)"/>
@@ -122,11 +141,11 @@ function Overview({nodes,view,size,position}){
 
 // Keep viewport coordinates outside the song. Only world positions and links
 // belong in the graph, so fitting or panning never dirties a saved project.
-export default function NodeStage({ref,nodes,selected,select,move,link,spawn,load,fail,remove,travel,edit}){
+export default function NodeStage({ref,nodes,selected,select,move,link,spawn,load,fail,remove,travel,edit,circuit,sounds,wave,inspect}){
   const pane=useRef(),drag=useRef(null),skipClick=useRef(false)
   const [menu,open]=useState(null),[connecting,connect]=useState(null),[line,draw]=useState(null)
   const [camera,position]=useState(null),[size,resize]=useState({w:0,h:0})
-  const view=camera??fitNodes(nodes,size.w,size.h)
+  const view=camera??fitNodes(nodes,size.w,size.h,circuit)
   const index=new Map(nodes.map(n=>[n.id,n]))
   const resolve=key=>{
     if(!key)return null
@@ -145,18 +164,18 @@ export default function NodeStage({ref,nodes,selected,select,move,link,spawn,loa
     if(!n||!size.w)return
     const {x,y,z}=view
     const x1=x+n.x*z,y1=y+n.y*z
-    const dx=Math.max(22-x1,0)-Math.max(x1+width*z+22-size.w,0)
-    const dy=Math.max(18-y1,0)-Math.max(y1+height*z+55-size.h,0)
+    const dx=Math.max(22-x1,0)-Math.max(x1+tileSize(n,circuit).w*z+22-size.w,0)
+    const dy=Math.max(18-y1,0)-Math.max(y1+tileSize(n,circuit).h*z+55-size.h,0)
     if(dx||dy)position({x:x+dx,y:y+dy,z})
   }
   function closeMenu(focus=true){
     open(null);connect(null)
     if(focus)pane.current.focus({preventScroll:true})
   }
-  function picker(point=center,port=null,quick=false){
+  function picker(point=center,port=null,quick=false,radial=false){
     const p=toWorld(view,point)
     open({left:Math.max(6,Math.min(point.x-40,size.w-310)),top:Math.max(6,Math.min(point.y-20,size.h-324)),
-      at:{x:p.x-width/2,y:p.y-height/2},port,quick})
+      radial,cx:Math.max(4,Math.min(point.x-112,size.w-228)),cy:Math.max(4,Math.min(point.y-112,size.h-228)),at:{x:p.x-width/2,y:p.y-height/2},port,quick})
   }
   useImperativeHandle(ref,()=>({
     search:()=>picker(center,null,true),
@@ -202,7 +221,7 @@ export default function NodeStage({ref,nodes,selected,select,move,link,spawn,loa
     connect(portKey(port));select(port.node.id);fail('')
   }
   function start(e){
-    if(e.button!==0||drag.current||e.target.closest('.node-picker,.node-map-tools,.node-empty,.node-link-cancel,.node-overview,.node-inline'))return
+    if(e.button!==0||drag.current||e.target.closest('.node-picker,.node-map-tools,.node-empty,.node-link-cancel,.node-overview,.node-inline,.node-more,.circuit-controls,.node-cut'))return
     skipClick.current=false
     const port=resolve(e.target.closest('[data-port]')?.dataset.port)
     const node=index.get(+e.target.closest('[data-node]')?.dataset.node)
@@ -243,15 +262,16 @@ export default function NodeStage({ref,nodes,selected,select,move,link,spawn,loa
       if(matches.length===1)return join(g.port,matches[0])
       return fail('Drop on a matching port to choose its input.')
     }
-    if(!target.closest('.node-map-tools'))picker(relative(e),g.port)
+    if(!target.closest('.node-map-tools'))picker(relative(e),g.port,false,circuit)
   }
   function keys(e){
     skipClick.current=false
-    if(e.target.closest('.node-picker,.node-inline'))return
+    if(e.target.closest('.node-inline,.circuit-controls'))return
     const key=e.key.toLowerCase()
     if(key==='escape'&&(menu||origin||line)){
       e.preventDefault();e.stopPropagation();drag.current=null;draw(null);closeMenu();return
     }
+    if(e.target.closest('.node-picker'))return
     if(e.metaKey||e.ctrlKey){
       if(key==='z'){e.preventDefault();travel(!e.shiftKey)}
       return
@@ -275,8 +295,8 @@ export default function NodeStage({ref,nodes,selected,select,move,link,spawn,loa
     onLostPointerCapture={end} onKeyDown={keys}
     onFocus={e=>{if(!drag.current&&e.target.matches(':focus-visible'))reveal(index.get(+e.target.closest('[data-node]')?.dataset.node))}}
     onContextMenu={e=>{
-      if(e.target.closest('button,.node-picker'))return
-      e.preventDefault();picker(relative(e))
+      if(e.target.closest('button,.node-picker,.circuit-controls'))return
+      e.preventDefault();picker(relative(e),null,false,true)
     }}>
     <span className="node-announcement" role="status">{origin?
       'Selected '+signalKind(origin)+' '+(origin.slot==null?'output':'input')+'. Choose a matching port or press Escape to cancel.':
@@ -284,12 +304,18 @@ export default function NodeStage({ref,nodes,selected,select,move,link,spawn,loa
     <div className="node-world" style={{transform:'translate('+view.x+'px,'+view.y+'px) scale('+view.z+')'}}>
       <svg aria-hidden="true">{nodes.map(n=>n.inputs.map((id,i)=>{
         const a=index.get(id)
-        return a&&<path key={n.id+'-'+i} className={types[a.type].kind}
-          d={wire(anchor({node:a}),anchor({node:n,slot:i}))}/>
+        if(!a)return null
+        const d=wire(anchor({node:a},circuit),anchor({node:n,slot:i},circuit),circuit)
+        return <g key={n.id+'-'+i}>
+          <path className={types[a.type].kind} d={d}/>
+          <path className="node-cut" d={d} onClick={()=>link(n,i,null)}>
+            <title>{'Disconnect '+title(a)+' from '+title(n)}</title>
+          </path>
+        </g>
       }))}
       {line&&origin&&<path className={'node-pending '+signalKind(origin)}
-        d={origin.slot==null?wire(anchor(origin),line):wire(line,anchor(origin))}/>}</svg>
-      {nodes.map(node=><Tile key={node.id} {...{node,activate,select,move,edit}} selected={selected===node.id} connecting={origin}/>)}
+        d={origin.slot==null?wire(anchor(origin,circuit),line):wire(line,anchor(origin,circuit))}/>}</svg>
+      {nodes.map(node=><Tile key={node.id} {...{node,activate,select,move,edit,circuit,sounds,wave,inspect}} selected={selected===node.id} connecting={origin}/>)}
     </div>
     {!nodes.length&&<div className="node-empty">
       <Cable/><strong>Build a new pattern</strong>
@@ -302,7 +328,7 @@ export default function NodeStage({ref,nodes,selected,select,move,link,spawn,loa
       <IconButton title="Zoom in (+)" disabled={view.z>=maxZoom} onClick={()=>zoom(1.25)}><Plus/></IconButton>
       <IconButton title="Fit nodes (F)" onClick={fit}><Maximize/></IconButton>
     </div>
-    {!origin&&<Overview {...{nodes,view,size,position}}/>}
+    {!origin&&<Overview {...{nodes,view,size,position,circuit}}/>}
     {origin&&<button className="node-link-cancel" title="Cancel connection (Esc)" onClick={()=>connect(null)}>
       <X size={15}/> {signalKind(origin)} {origin.slot==null?'output':'input'}</button>}
     {menu&&<NodePicker {...{nodes,menu}} close={closeMenu} choose={type=>{

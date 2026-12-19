@@ -6,7 +6,9 @@ import {
 } from 'lucide-react'
 import { IconButton, MenuButton } from '../ui'
 import { mixLevel, soundColors } from '../project'
-import { previewNote, waveSamples } from '../synth'
+import { previewEvent, previewNote, waveSamples } from '../synth'
+import { sampleKey } from '../strudel/sampleRegistry'
+import { secondsAt, ticksPerCycle } from '../studio/time'
 import { previewWav } from '../platform/media'
 import { musicalTags } from '../musicTags'
 import { useOverviews } from '../sampler/RegionEditor'
@@ -89,6 +91,96 @@ function SourcePreview({ asset, readAsset, mediaRevision, playing, audition }) {
   </div>
 }
 
+// Preview editable note data only. Never compile project code or run a sample
+// registration as a side effect of selecting a browser row.
+function playPhrase(phrase, bpm, audio, controller, finish) {
+  const step = ticksPerCycle / (phrase.steps ?? 16)
+  const notes = []
+  for (const event of [...phrase.events].sort((a,b) => a.tick - b.tick)) {
+    if (notes.length >= 96 || secondsAt(event.tick, bpm) >= 8) break
+    // A sample or pack may trigger asynchronous loading or a one-shot that
+    // cannot be released. Leave those patterns to the full transport.
+    const key = sampleKey(event.sound, event.sample?.bank)
+    if (audio.registry.has(key) || audio.local.has(key)) {
+      audio.notify('This pattern uses samples. Open it and use Play to hear all its sounds.')
+      finish()
+      return
+    }
+    let { tick, duration, rolls = 1, chance = 1 } = event
+    if (phrase.swing && tick % (2 * step) === step) {
+      const delay = Math.min(phrase.length - tick - 1, Math.round(step * phrase.swing))
+      tick += delay
+      duration = Math.max(1, duration - delay)
+    }
+    if (Math.random() >= chance) continue
+    for (let i = 0; i < rolls && notes.length < 96; i++) {
+      const at = secondsAt(tick + i * duration / rolls, bpm)
+      if (at >= 8) break
+      notes.push({ event: { ...event, duration: duration / rolls }, at })
+    }
+  }
+  if (!notes.length) {
+    audio.notify('No notes in this preview. Open the pattern to hear the full part.')
+    finish()
+    return
+  }
+  const timers = new Set(), voices = new Set()
+  function schedule(fn, seconds) {
+    const timer = setTimeout(() => {
+      timers.delete(timer)
+      if (!controller.signal.aborted) fn()
+    }, seconds * 1000)
+    timers.add(timer)
+  }
+  controller.signal.addEventListener('abort', () => {
+    for (const timer of timers) clearTimeout(timer)
+    for (const release of voices) release()
+    finish()
+  }, { once: true })
+  const end = Math.min(8, secondsAt(phrase.length, bpm))
+  const started = performance.now()
+  function trigger({ event, at }) {
+    if (controller.signal.aborted || performance.now() - started > (at + .25) * 1000) return
+    try {
+      const release = previewEvent(event, audio)
+      voices.add(release)
+      schedule(() => { voices.delete(release); release() }, secondsAt(event.duration, bpm))
+    } catch (err) {
+      controller.abort()
+      audio.notify(err.message)
+    }
+  }
+  for (const note of notes) {
+    if (controller.signal.aborted) return
+    if (!note.at) trigger(note)
+    else schedule(() => trigger(note), note.at)
+  }
+  schedule(() => controller.abort(), end)
+}
+
+function PatternPreview({ pattern, bpm, heard, toggle, color }) {
+  const { phrase, kind } = pattern
+  const notes = phrase.events.slice(0, 256)
+  const pitches = notes.map(e => e.midi ?? phrase.kit?.indexOf(e.sound) ?? 0)
+  const low = Math.min(...pitches)
+  const span = Math.max(3, Math.max(...pitches) - low)
+  return <div className="browser-preview browser-pattern" style={{ '--track':color }}>
+    <div>
+      <Headphones/>
+      <ItemName name={pattern.name.replace(/\.strudel$/i,'')}
+        detail={+bpm.toFixed(2) + ' BPM · ' + (kind === 'drums' ? 'Drum grid' : 'Piano roll')}/>
+      <IconButton title={heard ? 'Stop selected pattern' : 'Play selected pattern'} disabled={!notes.length}
+        onClick={() => toggle(pattern)}>{heard ? <Square/> : <Play/>}</IconButton>
+    </div>
+    <svg className="browser-notes" viewBox="0 0 200 32" preserveAspectRatio="none" aria-label="Pattern notes" role="img">
+      {notes.map((e,i) => <rect key={i} x={e.tick / phrase.length * 200} y={28 - (pitches[i] - low) / span * 26}
+        width={kind === 'drums' ? 2 : Math.max(1, e.duration / phrase.length * 195)} height="2.6" rx=".7"
+        opacity={.35 + .65 * e.velocity}/>)}
+    </svg>
+    <small>Use + to place a clip in Arrange.</small>
+  </div>
+}
+
 function Footer({ openTool, openDemo }) {
   return <div className="browser-footer">
     {openDemo && <button className="browser-demo" aria-label="Open Night Transit demo"
@@ -118,7 +210,7 @@ export default function Browser({
   project, view, selected, sound, labSounds, voices, filter, setFilter, collapsed, collapse, searchGroups, setSearchGroups,
   createFile, createSound, contextMenu, fileMenu, soundMenu, openFile, selectSound, openTool, openDemo, toggleBrowser,
   placePattern, placeRecording, editRecording, notify, readAsset, mediaRevision, volume, playing, modal, capturing,
-  cursor, splitter,
+  cursor, splitter, audio, bpm = project.bpm,
 }) {
   const { files, patterns, assets } = project
   const id = useId()
@@ -138,6 +230,7 @@ export default function Browser({
   const clip = view === 'timeline' && project.clips.find(c => c.id === selected)
   const activeFile = view === 'editor' ? project.active : clip?.patternId
   const previewAsset = recordings.find(a => a.id === (audible ?? clip?.assetId))
+  const previewPattern = patterns.find(p => p.phrase && p.id === (audible ?? activeFile))
   const arrange = project.mode === 'arrange'
   const showFiles = tab === 'Project' && (!query || matchedFiles.length > 0)
   const showSamples = tab !== 'Sounds' && (recordings.length > 0 || (tab === 'Samples' && !query))
@@ -146,8 +239,21 @@ export default function Browser({
   // A browser audition is independent of transport playback and held Lab keys.
   useEffect(() => {
     setAudible(null)
-    return () => preview.current?.abort()
-  }, [modal, playing, capturing, volume, filter, tab])
+    const stop = () => preview.current?.abort()
+    const escape = e => { if (e.key === 'Escape' || (e.key === '.' && (e.metaKey || e.ctrlKey))) stop() }
+    const onControl = e => {
+      if (e.target.closest?.('.transport .stop, .studio-nav button, .panel-tab, .browser-demo')) stop()
+    }
+    document.addEventListener('click', onControl, true)
+    window.addEventListener('blur', stop)
+    window.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('click', onControl, true)
+      window.removeEventListener('blur', stop)
+      window.removeEventListener('keydown', escape)
+      stop()
+    }
+  }, [modal, playing, capturing, volume, filter, tab, view, selected, project.active, bpm])
   useEffect(() => { results.current.scrollTop = 0 }, [filter, tab])
 
   async function audition(asset) {
@@ -163,6 +269,16 @@ export default function Browser({
     } finally {
       if (preview.current === controller) setAudible(null)
     }
+  }
+  function auditionPattern(pattern) {
+    preview.current?.abort()
+    if (audible === pattern.id || !pattern.phrase || !audio) return
+    const controller = new AbortController()
+    preview.current = controller
+    setAudible(pattern.id)
+    playPhrase(pattern.phrase, bpm, audio, controller, () => {
+      if (preview.current === controller) setAudible(null)
+    })
   }
   function playSound(patch) {
     preview.current?.abort()
@@ -216,6 +332,7 @@ export default function Browser({
         {!folded.files && matchedFiles.map(file => {
           const pattern = patterns.find(p => p.id === file.id)
           const active = file.id === activeFile
+          const heard = audible === file.id
           const graph = pattern.modular?.printed === pattern.source && !!pattern.modular
           const detail = graph ? 'Modular graph' : file.kind === 'notes' ? 'Piano roll' :
             file.kind === 'drums' ? 'Drum grid' : 'Strudel code'
@@ -228,6 +345,11 @@ export default function Browser({
               <ItemName name={file.name.replace(/\.strudel$/i, '') || file.name} detail={detail}/>
               {file.solo ? <small>S</small> : mixLevel(file, files) === 0 && <VolumeX className="muted"/>}
             </button>
+            {audio && pattern.phrase && <IconButton className="browser-play" aria-pressed={heard}
+              title={(heard ? 'Stop pattern ' : 'Play pattern ') + file.name}
+              disabled={!pattern.phrase.events.length || capturing}
+              data-tip={heard ? 'Stop this pattern preview' : 'Audition up to 8 seconds or 96 notes without changing playback.'}
+              onClick={() => auditionPattern(pattern)}>{heard ? <Square/> : <Play/>}</IconButton>}
             {place(pattern, placePattern)}
             <Options name={file.name} menu={fileMenu(file)}/>
           </div>
@@ -280,6 +402,9 @@ export default function Browser({
     </div>
     {showSamples && previewAsset && <SourcePreview key={previewAsset.id} asset={previewAsset} readAsset={readAsset}
       mediaRevision={mediaRevision} playing={audible === previewAsset.id} audition={audition}/>}
+    {audio && !capturing && showFiles && !previewAsset && previewPattern && matches(previewPattern) &&
+      <PatternPreview pattern={previewPattern} bpm={bpm} heard={audible === previewPattern.id}
+        toggle={auditionPattern} color={files.find(file => file.id === previewPattern.id)?.color}/>}
     <Footer openTool={openTool} openDemo={openDemo}/>
   </aside>
 }

@@ -1,12 +1,13 @@
+import { returns } from '../mix/returns.js'
 import { fxParameters } from '../mix/automation.js'
-import { oscillatorFields, oscillatorKeys } from '../synthPatches.js'
+import { auxiliaryDefaults, oscillatorFields, oscillatorKeys } from '../synthPatches.js'
 import { editCsoundNote } from '../arrange/csoundNotes.js'
-import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkStrip, checkTempo, checkTrack, stripRanges, validateSong } from './references.js'
+import { checkName, checkPerformanceLane, checkPatch, checkPattern, checkMaster, checkStrip, checkTempo, checkTrack, stripRanges, validateSong } from './references.js'
 
 const stripFields = [...Object.keys(stripRanges),'muted','compressFirst','vocal']
 const mixFields = [...stripFields, 'solo', 'reverbSend', 'delaySend', 'duckFrom', 'duckDepth', 'busFrom','duckMode']
 const controls = [
-  ...oscillatorFields, 'design', 'filter', 'cutoff', 'resonance', 'envAmount', 'attack', 'decay', 'sustain',
+  ...oscillatorFields, ...Object.keys(auxiliaryDefaults), 'design', 'filter', 'cutoff', 'resonance', 'envAmount', 'attack', 'decay', 'sustain',
   'release', 'lfoShape', 'lfoRate', 'lfoAmount', 'lfoTarget', 'drive', 'delay', 'reverb', 'width', 'volume',
 ]
 
@@ -348,11 +349,15 @@ function apply(song, { type, targetId, payload }) {
       const master = targetId==='master'
       const row = master ? song.master : song.buses.find(match)
       if (!row) break
-      fields(payload,stripFields)
-      const next = {...row,...payload}
-      checkStrip(next)
-      if (master) song.master = next
-      else replace('buses', next)
+      fields(payload,master ? [...stripFields, ...returns.map(r=>r.field)] : stripFields)
+      const next = {...row,...structuredClone(payload)}
+      if (master) {
+        checkMaster(next)
+        song.master = next
+      } else {
+        checkStrip(next)
+        replace('buses', next)
+      }
       return
     }
     case 'freeze': {

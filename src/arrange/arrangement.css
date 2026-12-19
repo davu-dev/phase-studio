@@ -255,3 +255,12 @@
   .timeline .timeline-scroll { --bar-height: 25px }
   .timeline .inspector { max-height: 36vh; overflow-y: auto }
 }
+
+@container (max-width: 425px) {
+  .timeline .timeline-tools { padding-inline:3px; gap:1px }
+  .timeline .timeline-tools > button:not(.clip) {
+    width:clamp(25px,calc((100cqw - 19px) / 12),33px);
+    min-width:0; padding:0;
+  }
+  .timeline .timeline-scroll { --rail-height:59px }
+}

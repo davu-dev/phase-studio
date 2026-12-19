@@ -24,6 +24,12 @@ export function patchSlug(name) {
 const oscA = { table: 'Basic', position: 2 / 3, octave: 0, semitone: 0, fine: 0, level: 0.82, enabled: true }
 const oscB = { ...oscA, position: 0, octave: -1, level: 0.35 }
 export const oscillatorFields = ['oscA', 'oscB', 'oscC', 'oscD']
+export const subShapes = ['sine', 'triangle', 'square', 'sawtooth']
+export const noiseColors = ['white', 'pink', 'brown']
+export const auxiliaryDefaults = {
+  subEnabled: false, subShape: 'sine', subOctave: -1, subLevel: .16,
+  noiseEnabled: false, noiseColor: 'pink', noiseLevel: .04,
+}
 export const motionTargets = ['position', 'bend', 'skew', 'fold']
 // Omitting voices preserves the original width-dependent stereo pair.
 export const oscillatorDefaults = {
@@ -121,6 +127,16 @@ export function validatePatch(data) {
     if (!(key in data)) continue
     if (!record(data[key])) throw Error('Invalid oscillator ' + key[3] + '.')
     patch[key] = oscillator(data[key], defaultOscillator(key))
+  }
+  // Leave pre-existing patches byte-for-byte unchanged until the first edit.
+  for (const [key, fallback] of Object.entries(auxiliaryDefaults)) {
+    if (!Object.hasOwn(data, key)) continue
+    const value = data[key]
+    if (key === 'subShape') patch[key] = subShapes.includes(value) ? value : fallback
+    else if (key === 'noiseColor') patch[key] = noiseColors.includes(value) ? value : fallback
+    else if (key === 'subOctave') patch[key] = Math.round(number(value, fallback, -2, -1))
+    else if (typeof fallback === 'boolean') patch[key] = value === true
+    else patch[key] = number(value, fallback)
   }
   const bounds = {
     cutoff: [40, 20000],

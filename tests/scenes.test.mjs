@@ -5,7 +5,8 @@ import { applyBatch } from '../src/studio/edits.js'
 import { exportProjectV2, restoreProjectV2, upgradeStudio, scoreInput } from '../src/studio/song.js'
 import { playback, scheduleWindow } from '../src/studio/transport.js'
 import { compileScore } from '../src/studio/score.js'
-import { appendTick, scenePerformance } from '../src/arrange/scenes.js'
+import { appendTick, scenePerformance, sectionScenes } from '../src/arrange/scenes.js'
+import { nightTransit } from '../src/workspace/nightTransit.js'
 import { newClip } from '../src/arrange/placements.js'
 
 const project=createProject('Set')
@@ -85,4 +86,43 @@ test('multi-bar launches cross changes in time signature and keep a complete fin
   perf.windows(2900,5550)
   const edits=perf.capture(5300,uid)
   assert.deepEqual(edits.map(e=>e.payload.clip.length),[5280,3200])
+})
+
+test('Night Transit sections launch notes and WAVs without locking the original clips', async () => {
+  const { song } = await nightTransit()
+  const sections = sectionScenes(song)
+  assert.deepEqual(sections.map(s => [s.name, s.slots.length]), [
+    ['Intro', 3], ['Verse', 5], ['Lift', 6], ['Outro', 5],
+  ])
+  const perf = scenePerformance({ ...song, scenes:sections }, sections[0].id, '4 bars', 0)
+  const score = await compileScore(scoreInput(perf.song))
+  const bar = 3840
+  for (const [i, section] of sections.entries()) {
+    perf.queue(section.id)
+    const [window] = perf.windows(i * bar * 4, (i + 1) * bar * 4)
+    assert.equal(perf.status(window.range.start).active, section.id)
+    const audio = score.events(window.range).filter(e => e.sourceFrame != null)
+    assert.equal(audio.length, i === 1 || i === 2 ? 2 : 1)
+    assert.ok(audio.every(e => e.tick === window.range.start))
+  }
+  const edits = perf.capture(15 * bar, uid)
+  assert.equal(edits.length, 19)
+  const result = apply(song, ...edits)
+  assert.equal(result.clips.length, song.clips.length + 19)
+  assert.equal(song.scenes?.length ?? 0, 0)
+  const first = sections[0].slots[0].clipId
+  const removed = apply(song, { type:'remove', targetId:first })
+  assert.ok(!removed.clips.some(c => c.id === first))
+})
+
+test('Section hints skip muted and frozen material, choose the newest overlap and defer to saved scenes', () => {
+  const hit = { ...clip, start:0 }
+  const into = { ...hit, id:'late', start:400 }
+  const markers = [{ name:'Solo', id:'a', tick:480 }, { name:'INTRO', id:'b', tick:0 }]
+  const data = { ...song, clips:[hit, into], markers }
+  const [solo] = sectionScenes(data)
+  assert.equal(sectionScenes(data).length, 1)
+  assert.equal(solo.slots[0].clipId, into.id)
+  assert.equal(sectionScenes({ ...data, clips:[hit, { ...into, muted:true }] })[0].slots[0].clipId, hit.id)
+  assert.deepEqual(sectionScenes({ ...data, clips:[hit, { ...into, frozenPrint:true }] }), [])
 })

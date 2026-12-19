@@ -1,3 +1,4 @@
+import { returns } from './returns.js'
 import { effects } from '../synth.js'
 import { channelRack, peakProbe, automationWindows, scheduleLane } from './strip.js'
 import { mixParameters } from './automation.js'
@@ -95,7 +96,14 @@ export function createMixGraph(ctx, destination, tracks, {
   }
   const main=output(master)
   for(const group of buses) output(group)
-  const fx = sharedReturns(ctx, print.get(null) ?? main.input, count, bpm)
+  // Give each shared wet signal its own post-effect processing. Keep the
+  // stem print destination separate from the dry path and process all pairs.
+  const wet = returns.map(({id,field,send})=>{
+    const rack=channelRack(ctx,count)
+    rack.output.connect(print.get(null) ?? main.input)
+    meters.set(id,peakProbe(ctx,rack.output))
+    return {field,send,rack,fx:sharedReturns(ctx,rack.input,count,bpm)}
+  })
   const strips = new Map()
   for (const [id, { channel, synth }] of tracks) {
     const output=ctx.createGain(), trigger=ctx.createGain(),fader=ctx.createGain()
@@ -124,7 +132,7 @@ export function createMixGraph(ctx, destination, tracks, {
         strip.sendBus=strip.output.connect(ctx.createGain())
         strip.sendBus.gain.value=strip.sendLevel??1
       }
-      strip.sendBus.connect(node).connect(fx.input(kind))
+      strip.sendBus.connect(node).connect(wet.find(r=>r.send===kind).fx.input(kind))
       strip.rack.bind(name,node.gain)
     }
     if (!strip.rack.automated(name)) set(strip[kind].gain, amount, initial)
@@ -183,7 +191,7 @@ export function createMixGraph(ctx, destination, tracks, {
   }
   return {
     connectBuses,
-    peak: id=>meters.get(id)?.()??0,
+    peak: id=>typeof id==='object'&&id ? meters.get(id.id)?.(id.side)??0 : meters.get(id)?.()??0,
     // Only tap a channel when requested. The analyser has no outgoing
     // connection and cannot double the channel in playback or renders.
     analyse(id) {
@@ -237,6 +245,11 @@ export function createMixGraph(ctx, destination, tracks, {
       }
     },
     mix(levels, rows, initial = false, groups=buses, masterRow=master) {
+      for (const {rack,field} of wet) {
+        const row=masterRow[field]??{}
+        rack.update(row,initial)
+        set(rack.output.gain,row.muted ? 0 : row.volume??1,initial)
+      }
       for (const row of [masterRow,...groups]) {
         const rack=outputs.get(row.id)??output(row)
         rack.update(row,initial)
@@ -295,7 +308,7 @@ export function createMixGraph(ctx, destination, tracks, {
         strip.channel.disconnect()
         strip.output.disconnect()
       }
-      fx.close()
+      for(const {fx,rack} of wet) {fx.close();rack.output.disconnect()}
       for (const rack of outputs.values()) rack.output.disconnect()
     },
   }

@@ -589,3 +589,421 @@
   .osc-strip button span { display: none }
   .osc-control input[type=number] { height: 33px; font-size: .9375rem }
 }
+
+/* Instrument pages share the keyboard, history and project patch. */
+.lab.voice-lab .lab-pages,
+.lab.voice-lab .lab-listen,
+.lab.voice-lab .lab-osc-nav,
+.lab.voice-lab .lab-playing,
+.lab.voice-lab .lab-osc-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.voice-lab .lab-pages strong { font-size: 13px; margin-right: 5px }
+.voice-lab .lab-pages button, .voice-lab .lab-listen, .voice-lab .lab-playing button,
+.voice-lab .lab-osc-nav > button, .voice-lab .lab-page button {
+  font-size: 11.5px;
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  gap: 5px;
+  color: #c0cad6;
+}
+.lab.voice-lab .lab-osc-nav > .primary { color: #112823 }
+.voice-lab .lab-pages button[aria-pressed=true], .voice-lab .lab-page button[aria-pressed=true] {
+  background: #2c4342;
+  color: #a8edda;
+  box-shadow: inset 0 0 0 1px #3e5f59;
+}
+.voice-lab .lab-pages { margin-right: auto }
+.voice-lab .lab-listen { background: var(--control); border: 1px solid var(--rack-line); margin-left: auto }
+.voice-lab .lab-listen svg, .voice-lab .lab-osc-nav > button svg,
+.voice-lab .lab-playing svg, .voice-lab .lab-page svg:not(.dial svg) { width: 14px; height: 14px; flex: none }
+.voice-lab .lab-toolbar .lab-switch { flex: 0 1 230px }
+.voice-lab .lab-toolbar .lab-name { flex: 1; justify-content: space-between; border: 1px solid var(--rack-line) }
+.voice-lab .lab-toolbar .lab-switch + code { max-width: 132px }
+.voice-lab .lab-toolbar .spacer { flex: 0 }
+.voice-lab .lab-toolbar .lab-randomize span { display: none }
+.voice-lab .lab-osc-nav .osc-strip { flex: 1; min-width: 0 }
+.voice-lab .lab-osc-nav { flex-wrap: wrap }
+.voice-lab .lab-playing {
+  font-size: 11px;
+  margin-bottom: calc(-1 * var(--rack-gap));
+  padding: 3px 8px;
+  background: var(--surface);
+  border: 1px solid var(--rack-line);
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+}
+.voice-lab .lab-playing span { display: flex; align-items: center; gap: 5px; color: var(--accent); margin-right: 8px }
+.voice-lab .lab-playing button { margin-left: auto }
+.voice-lab .lab-playing button svg { color: #ef929e; width: 12px }
+.voice-lab .lab-playing + .piano { border-radius: 0 0 6px 6px }
+.voice-lab :is(.lab-playing,.lab-osc-row,.lab-page,.oscillator,.insert-filter) select {
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid #394753;
+  border-radius: 4px;
+  background: #121a21;
+  color: #d6dfe8;
+  font-size: 11px;
+}
+.voice-lab .lab-osc-row { margin: 0 0 4px }
+.voice-lab .lab-osc-row select { flex: 1; width: 45%; color: var(--track); height: 22px }
+.voice-lab .lab-osc-row select:first-child { color: #d6dfe8 }
+.voice-lab .voice-bank .osc-display { min-height: 27px }
+.voice-lab .voice-bank .oscillator.oscC:not(.disabled) { --track: #98bbff }
+.voice-lab .voice-bank .oscillator.oscD:not(.disabled) { --track: #edbc83 }
+.voice-lab .ws-tools[data-expanded] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(238px,100%),1fr));
+  flex: 1 0 auto;
+  background: transparent;
+  padding: 0;
+  border: 0;
+  gap: 8px;
+}
+.voice-lab .ws-tools[data-expanded] button {
+  height: 100%;
+  padding: 17px;
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  align-content: center;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--rack-line);
+  text-align: left;
+  font-size: 14px;
+}
+.voice-lab .ws-tools[data-expanded] button:hover { border-color: var(--accent); background: #263539 }
+.voice-lab .ws-tools[data-expanded] small {
+  grid-column: 1/-1;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 420;
+  color: var(--muted);
+  white-space: normal;
+}
+.voice-lab .lab-page { --track: #89dfc7; min-height: 0; font-size: 12px }
+.voice-lab .lab-page header { flex: none; border-bottom: 1px solid var(--rack-line) }
+.voice-lab .lab-page header h3 { margin-right: auto }
+.voice-lab .lab-page header small { margin-right: auto; color: var(--muted) }
+.voice-lab .lab-page header button, .voice-lab .lab-connect button { background: #26353e; color: var(--accent) }
+.voice-lab .lab-page-scroll { overflow: auto; overscroll-behavior: contain; flex: 1; min-height: 0 }
+.voice-lab .lab-page p { flex-basis: 100%; margin: 9px 0; color: var(--muted); font-size: 12px; line-height: 1.4 }
+.voice-lab .lab-connection {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 14px minmax(0,1.55fr) minmax(168px,1.8fr);
+  gap: 7px;
+  border-bottom: 1px solid var(--rack-line);
+  padding: 5px 0;
+  align-items: center;
+}
+.voice-lab .lab-connection > div, .voice-lab .lab-rate, .voice-lab .lab-source-list, .voice-lab .lab-quick-effects,
+.voice-lab .lab-fx-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.voice-lab .lab-connection select:first-child { color: var(--track) }
+.voice-lab .lab-page input[type=range] { accent-color: var(--track); flex: 1; min-width: 0; margin: 0 }
+.voice-lab .lab-page output { font: 11px var(--mono); text-align: right; min-width: 40px }
+.voice-lab .lab-connect { flex: none }
+.voice-lab .lab-connect button { justify-self: start }
+.voice-lab .lab-source-list, .voice-lab .lab-quick-effects { flex-wrap: wrap; padding: 6px 0; gap: 5px }
+.voice-lab .lab-source-list { border-top: 1px solid var(--rack-line) }
+.voice-lab .lab-source-list button, .voice-lab .lab-quick-effects button { background: #283640; font-size: 11px }
+.voice-lab .lab-source-list button:not(:disabled) { cursor: grab }
+.voice-lab .lab-rate { gap: 10px; color: var(--muted); font-size: 11px }
+.voice-lab .lab-page .icon { padding: 0; width: 23px; height: 25px; min-height: 24px }
+.voice-lab .lab-insert {
+  display: grid;
+  grid-template-columns: 144px minmax(0,1fr) 80px;
+  gap: 8px;
+  border-bottom: 1px solid var(--rack-line);
+  align-items: center;
+  padding: 5px 0;
+}
+.voice-lab .lab-insert > button { justify-content: flex-start; text-align: left }
+.voice-lab .lab-insert > button[aria-pressed=true] { background: transparent; box-shadow: none; color: var(--accent) }
+.voice-lab .lab-insert[data-enabled=false] .knobs { opacity: .62 }
+.voice-lab .lab-insert .knobs { margin: 0; --dial: 29px }
+.voice-lab .lab-insert .knob label, .voice-lab .lab-insert .knob span { font-size: 10.5px }
+.voice-lab:has([draggable=true]:active) .knob[data-destination] { outline: 1px solid var(--accent) }
+
+@container instrument (min-width: 889px) {
+  .lab.synth-voice .voice-bank[data-focus=""] {
+    grid-template-columns: repeat(24, minmax(0, 1fr));
+    grid-template-rows: minmax(166px,1.48fr) minmax(110px,1fr) minmax(145px,1.19fr);
+    min-height: calc(421px + 2 * var(--rack-gap));
+  }
+  .synth-voice .voice-bank[data-focus=""] .oscillator { grid-column: span 6 }
+  .synth-voice .voice-bank[data-focus=""] .effects { grid-area: 2/1/3/7 }
+  .synth-voice .voice-bank[data-focus=""] .filter { grid-area: 2/7/3/13 }
+  .synth-voice .voice-bank[data-focus=""] .insert-filter { grid-area: 2/13/3/19 }
+  .synth-voice .voice-bank[data-focus=""] .voice-macros { grid-area: 2/19/3/25 }
+  .synth-voice .voice-bank[data-focus=""] .envelope { grid-area: 3/1/4/8 }
+  .synth-voice .voice-bank[data-focus=""] .lfo { grid-area: 3/8/4/15 }
+  .synth-voice .voice-bank[data-focus=""] .voice-matrix { grid-area: 3/15/4/25 }
+  .lab.synth-voice .voice-bank:is([data-page=Matrix],[data-page=FX])[data-focus=""] {
+    grid-template-rows: repeat(3,minmax(96px,1fr)) minmax(144px,1.53fr);
+    min-height: calc(432px + 3 * var(--rack-gap));
+  }
+  .synth-voice .voice-bank[data-focus=""] .lab-page { grid-area: 1/1/4/17 }
+  .synth-voice .voice-bank[data-focus=""] .lab-page ~ .voice-macros { grid-area: 1/17/2/25 }
+  .synth-voice .voice-bank[data-focus=""] .lab-page ~ .filter { grid-area: 2/17/3/25 }
+  .synth-voice .voice-bank[data-focus=""] .lab-page ~ .insert-filter { grid-area: 3/17/4/25 }
+  .synth-voice .voice-bank[data-focus=""] .lab-page ~ .envelope { grid-area: 4/1/5/8 }
+  .synth-voice .voice-bank[data-focus=""] .lab-page ~ .lfo { grid-area: 4/8/5/15 }
+  .synth-voice .voice-bank[data-focus=""] .lab-page ~ .effects { grid-area: 4/15/5/25 }
+  .voice-lab .voice-bank[data-focus=""] .lab-page ~ .voice-macros { --dial: 28px }
+  .voice-lab .voice-bank[data-focus=""] .lab-page ~ .voice-macros header { height: 28px }
+  .voice-lab .voice-bank[data-focus=""] .lab-page ~ .voice-macros .knobs { margin-top: 0 }
+  .voice-lab.sample-voice .voice-bank:is([data-page=Matrix],[data-page=FX]) {
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    grid-template-rows: 125px minmax(245px,1fr);
+  }
+  .voice-lab.sample-voice .voice-bank .lab-page { grid-area: 1/1/3/3 }
+  .voice-lab.sample-voice .lab-page ~ .voice-macros { grid-area: 1/3/3/4 }
+}
+@container instrument (max-width: 1150px) {
+  .voice-lab .lab-toolbar .lab-switch + code { display: none }
+  .voice-lab .lab-pages strong { display: none }
+  .voice-lab .lab-listen span { display: none }
+  .voice-lab .lab-pages button { padding-inline: 6px }
+}
+@container instrument (max-width: 930px) {
+  .voice-lab .lab-toolbar { display: flex; flex-wrap: wrap }
+  .voice-lab .lab-pages { order: -2; width: 100%; justify-content: flex-start }
+  .voice-lab .lab-pages strong { display: block }
+  .voice-lab .lab-toolbar .lab-switch { flex: 1 }
+}
+@container instrument (max-width: 888px) {
+  .voice-lab .voice-bank .lab-page { grid-column: 1/-1; grid-row: span 2 }
+  .voice-lab .lab-osc-nav .osc-strip button span { display: none }
+  .voice-lab .lab-insert { grid-template-columns: 122px minmax(0,1fr) 80px; gap: 5px }
+}
+@container instrument (max-width: 570px) {
+  .lab.voice-lab .lab-toolbar { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)) auto; gap: 3px 1px }
+  .lab.voice-lab .lab-toolbar .lab-pages { grid-area: 1/1/2/-1; justify-content: space-between }
+  .lab.voice-lab .lab-pages strong { display: none }
+  .lab.voice-lab .lab-toolbar .lab-switch { grid-area: 2/1/3/-1 }
+  .lab.voice-lab .lab-toolbar .insert { grid-area: 3/8/4/9; font-size: 11px; padding-inline: 4px }
+  .lab.voice-lab .lab-toolbar .lab-listen, .lab.voice-lab .lab-toolbar .icon,
+  .lab.voice-lab .lab-toolbar .lab-randomize { width: 26px; min-width: 22px; padding: 0; margin: 0; justify-content: center }
+  .lab.voice-lab .lab-osc-nav .osc-strip { flex: 0 0 100%; margin: 0 }
+  .lab.voice-lab .lab-playing { flex-wrap: wrap }
+  .lab.voice-lab .lab-playing span { display: none }
+  .lab.voice-lab .lab-playing { padding: 4px }
+  .lab.voice-lab .lab-playing button { padding: 0 3px }
+  .lab.voice-lab .lab-playing button svg { display: none }
+  .lab.voice-lab .lab-page header { height: auto; min-height: 40px; flex-wrap: wrap }
+  .lab.voice-lab .lab-page header small { display: none }
+  .lab.voice-lab .lab-page header h3 { font-size: 12px }
+  .lab.voice-lab .lab-page header select { max-width: 104px }
+  .lab.voice-lab .lab-connection { grid-template-columns: minmax(0,1fr) 14px minmax(0,1.3fr); gap: 4px }
+  .lab.voice-lab .lab-connection > div { grid-column: 1/-1 }
+  .lab.voice-lab .lab-connect { grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto }
+  .lab.voice-lab .lab-connect > svg { display: none }
+  .lab.voice-lab .lab-insert { grid-template-columns: minmax(0,1fr) auto }
+  .lab.voice-lab .lab-insert .knobs { grid-area: 2/1/3/3; --dial: 25px }
+  .lab.voice-lab .lab-insert .knob label, .lab.voice-lab .lab-insert .knob span { font-size: 10px }
+  .lab.voice-lab .lab-insert .knob .dial { width: 27px; height: 27px }
+}
+@media(max-height: 780px) {
+  @container instrument (min-width: 889px) {
+    .lab.voice-lab .voice-bank[data-page=Synth][data-focus=""] {
+      min-height: calc(371px + 2 * var(--rack-gap));
+      grid-template-rows: minmax(148px,1.32fr) minmax(97px,1fr) minmax(126px,1.15fr);
+    }
+    .lab.synth-voice .voice-bank:is([data-page=FX],[data-page=Matrix])[data-focus=""] {
+      min-height: calc(386px + 3 * var(--rack-gap));
+      grid-template-rows: repeat(3,minmax(87px,1fr)) minmax(125px,1.5fr);
+    }
+    .lab.voice-lab .lab-playing { padding-block: 1px }
+    .lab.voice-lab .lab-playing select { height: 21px }
+    .lab.voice-lab .piano { flex-basis: 65px }
+  }
+}
+
+/* Keep source, signal shaping, modulation and audition in separate rows. */
+.lab.voice-lab {
+  --surface: #1e252e;
+  --rack-line: #38434e;
+  --control: #262f38;
+  --dial: clamp(28px, 3.6vh, 39px);
+  padding-inline: 6px;
+  background: #141a20;
+}
+.voice-lab .voice-bank .module { border-radius: 5px }
+.voice-lab .voice-bank .module:not(.lab-page,.active-voice) header h3 {
+  font-weight: 720;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.voice-lab .voice-bank .module header { height: clamp(29px,3.6vh,36px) }
+.voice-lab .voice-bank .oscillator header select, .voice-lab .insert-filter select { flex: 3; width: 0; font-weight: 600; font-size: 12px }
+.voice-lab .voice-bank .lab-osc-row .select {
+  flex: 1;
+  justify-content: space-between;
+  border: 0;
+  background: transparent;
+  font: 12px var(--mono);
+  color: #d7dee6;
+  padding-inline: 5px;
+  height: 21px;
+}
+.voice-lab .voice-bank .lab-osc-row .select:hover { background: var(--control-edge) }
+.voice-lab .voice-bank .lab-osc-row select { flex: 0 0 101px; height: 21px; color: var(--track) }
+.voice-lab .voice-bank .filter { --track: #9ce1cb }
+.voice-lab .voice-bank .insert-filter, .voice-lab .voice-bank .lfo { --track: #a8c4ff }
+.voice-lab .voice-bank .envelope { --track: #f1c386 }
+.voice-lab .voice-bank .voice-macros { --track: #a2dfd0 }
+.voice-lab .voice-bank .voice-matrix { --track: #c4d5ec }
+.voice-lab .voice-bank .filter-response { display: flex; flex-direction: column; flex: 1; min-height: 0 }
+.voice-lab .voice-bank .insert-filter[data-enabled=false] .filter-response { opacity: .58 }
+.voice-lab .voice-bank .insert-filter[data-enabled=false]:is(:hover,:focus-within) .filter-response { opacity: 1 }
+.voice-lab .voice-bank .lab-filter-full { color: var(--muted); font-size: 12px; margin: auto }
+.voice-lab .voice-bank[data-focus=""] .filter-response {
+  flex-direction: row; align-items: center; gap: 4px;
+}
+.voice-lab .voice-bank[data-focus=""] .filter-response .plot { height: 100%; flex: 1; min-width: 0 }
+.voice-lab .voice-bank[data-focus=""] .filter-response .knobs {
+  flex: 1.43;
+  min-width: 150px;
+  margin: 0;
+  --dial: clamp(26px,2.3cqw,34px);
+}
+.voice-lab .voice-bank[data-focus=""] .insert-filter .knobs { min-width: 120px; flex: 1.17 }
+.voice-lab .voice-bank[data-focus=""] .filter-response :is(label,span) { font-size: clamp(10px,.9cqw,12px) }
+.voice-lab .voice-bank[data-focus=""] .filter header .select { flex: 2; font-weight: 600 }
+.voice-lab .voice-bank .module .source-tag {
+  color: var(--track);
+  background: color-mix(in srgb,var(--track) 11%,transparent);
+  cursor: grab;
+  padding-inline: 6px;
+}
+.voice-lab .voice-bank .voice-macros .macro-control button { text-transform: capitalize; padding: 2px 5px }
+.voice-lab .voice-bank .macro-control button[aria-pressed=true] { color: #abecdb; background: #2d4947 }
+.voice-lab .voice-bank .voice-routes > div { border-bottom: 1px solid var(--rack-line); gap: 3px }
+.voice-lab .voice-bank .voice-routes input { accent-color: #9bdbc9 }
+.voice-lab .voice-bank .voice-routes small { line-height: 1.65 }
+.voice-lab .ws-tools:has(+ .lab-playing) {
+  border-radius: 5px 5px 0 0;
+  background: #222932;
+  margin-bottom: calc(-1 * var(--rack-gap));
+  border-bottom: 0;
+}
+.voice-lab .ws-tools + .lab-playing { border-radius: 0 }
+@container instrument (min-width: 889px) {
+  .voice-lab .ws-tools:has(+ .lab-playing) button { flex: none; padding-inline: 10px; font-size: 11.5px }
+  .voice-lab .voice-bank .module .plot { background-color: #10171d; background-size: 8.33% 25% }
+}
+@container instrument (max-width: 888px) {
+  .voice-lab .voice-bank .voice-matrix { grid-column: span 1 }
+  .voice-lab .voice-bank .module:not(.lab-page) header { height: 36px }
+}
+@container instrument (max-width: 1100px) {
+  .voice-lab .voice-bank .oscillator header select,
+  .voice-lab .voice-bank .insert-filter select { font-size: 11px; padding-inline: 2px }
+}
+@container instrument (min-width: 889px) and (max-width: 1000px) {
+  .voice-lab .voice-bank .voice-macros header small { display: none }
+  .voice-lab .voice-bank .oscillator header h3 { flex: none }
+  .voice-lab .voice-bank .effects header > svg { display: none }
+}
+.voice-lab .voice-bank .module .lab-glass-room {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #294240;
+  color: #a9ebdc;
+  font-size: 11px;
+  border: 1px solid #395954;
+  border-radius: 4px;
+  min-height: 25px;
+  padding: 4px 7px;
+  margin-block: 3px;
+}
+.voice-lab .voice-bank .module .lab-glass-room:hover { background: #355c57 }
+.voice-lab .lab-glass-room svg { height: 13px; width: 13px }
+.voice-lab .voice-bank .module [data-source] { --track: #9bdbc9 }
+.voice-lab .voice-bank .module [data-source=lfo] { --track: #a8c4ff }
+.voice-lab .voice-bank .module [data-source=env] { --track: #f1c386 }
+.voice-lab .voice-bank .voice-routes [data-source] input { accent-color: var(--track) }
+
+.voice-lab .voice-bank .module.lfo header button[aria-pressed] {
+  color: #bbc8d7;
+  white-space: nowrap;
+  background: var(--control);
+  padding-inline: 5px;
+  font-size: 11px;
+}
+.voice-lab .voice-bank .module.lfo header button[aria-pressed=true] { color: var(--track); background: #31425b }
+.voice-lab .voice-bank .module.lfo header .select { margin-left: auto }
+.voice-lab .voice-bank .lab-depths { flex: 1.6; font-size: 12px; color: var(--track) }
+.voice-lab .voice-bank .lab-depths svg { height: 14px; width: 14px }
+@container instrument (min-width: 889px) {
+  .voice-lab .lab-connection { padding: 2px 0 }
+  .voice-lab .lab-insert { padding: 3px 0 }
+  .voice-lab .lab-insert .knobs { --dial: 27px }
+  .voice-lab .lab-source-list { padding-block: 4px }
+}
+@container instrument (max-width: 1000px) {
+  .voice-lab .voice-bank .module.effects h3 { font-size: 10px }
+  .voice-lab .voice-bank .module.effects header button { padding-inline: 3px }
+}
+
+.voice-lab .voice-bank .lab-auxiliary {
+  --track: #9ce1cb;
+  --dial: clamp(24px, 3.3vh, 32px);
+  padding-block: 0;
+}
+.voice-lab .aux-row {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 21px auto minmax(0,1fr) 48px 36px;
+  align-items: center;
+  gap: 5px;
+}
+.voice-lab .aux-row + .aux-row { border-top: 1px solid var(--rack-line) }
+.voice-lab .aux-row h3 { color: var(--track); font-size: 12px; text-transform: uppercase; font-weight: 720; min-width: 39px }
+.voice-lab .aux-row select, .voice-lab .aux-row button {
+  font-size: 11px;
+  background: #131b23;
+  height: 23px;
+  color: var(--text);
+  border: 1px solid var(--rack-line);
+  min-width: 0;
+  padding: 0 3px;
+  border-radius: 4px;
+  gap: 4px;
+  justify-content: center;
+}
+.voice-lab .aux-row .icon { color: var(--track); width: 21px; padding: 0; border: 0; background: #283d3d }
+.voice-lab .aux-row button svg { width: 12px; height: 12px }
+.voice-lab .aux-row button:hover { background: var(--control-edge) }
+.voice-lab .aux-row[data-enabled=false] { --track: #99a8b6 }
+.voice-lab .aux-row[data-enabled=false] .icon { background: transparent }
+.voice-lab .aux-row .knob label { display: none }
+.voice-lab .voice-bank .aux-row .knob span { font-size: 10px }
+.voice-lab .voice-bank .aux-row .knob .dial { width: var(--dial); height: var(--dial) }
+@container instrument (min-width: 889px) {
+  .synth-voice .voice-bank[data-focus=""] .lab-auxiliary { grid-area: 2/1/3/7 }
+}
+@container instrument (max-width: 1070px) {
+  .voice-lab .aux-row { grid-template-columns: 20px auto minmax(0,1fr) 38px 29px; gap: 3px }
+  .voice-lab .aux-row h3 { font-size: 10px; min-width: 32px }
+  .voice-lab .aux-row select { padding-inline: 0; font-size: 10px }
+  .voice-lab .aux-row button:not(.icon) svg { display: none }
+}
+@container instrument (max-width: 888px) {
+  .voice-lab .aux-row { grid-template-columns: 21px auto minmax(0,1fr) 49px 40px; gap: 6px }
+  .voice-lab .aux-row h3 { font-size: 12px; min-width: 39px }
+  .voice-lab .aux-row select, .voice-lab .aux-row button { font-size: 12px; height: 31px }
+}

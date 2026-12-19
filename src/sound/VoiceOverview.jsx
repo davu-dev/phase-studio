@@ -1,6 +1,7 @@
 import React from 'react'
-import { engineSpecs, effects, sourceNames, targets } from '../workshop/model'
+import { engineSpecs, sourceNames, targets } from '../workshop/model'
 import { replaceAt } from '../workshop/controls'
+import { GlassRoomButton } from '../workshop/LabPages'
 import { Wave } from '../workshop/Sources'
 import { IconButton } from '../ui'
 import { Power, ArrowRight, Plus, SlidersHorizontal, X } from 'lucide-react'
@@ -41,10 +42,14 @@ export function SourcePanel({ design, change, open }) {
 export function Routing({ design, change, open, knob, connect }) {
   const [from, pick] = React.useState('m0')
   const [to, choose] = React.useState('cutoff')
-  const { macros, rack, routes } = design
+  const { macros, routes } = design
   const labels = sourceNames(design)
   const options = targets(design)
   const dest = options[to] ? to : 'cutoff'
+  const blocked = key => ['pitch', 'dynamics', 'rhythm'].includes(key) && !design.signals[key]
+  const duplicate = (i, source, target) =>
+    routes.some((row,j) => i !== j && row.source === source && row.target === target)
+  const editRoute = (i, patch) => change({ routes: replaceAt(routes, i, patch) })
   return (
     <>
       <section className="module voice-macros">
@@ -86,7 +91,7 @@ export function Routing({ design, change, open, knob, connect }) {
         <div className="matrix-editor">
           <select aria-label="Modulation source" value={from} onChange={e => pick(e.target.value)}>
             {Object.entries(labels).map(([key, label]) => (
-              <option key={key} value={key} disabled={['pitch', 'dynamics', 'rhythm'].includes(key) && !design.signals[key]}>
+              <option key={key} value={key} disabled={blocked(key)}>
                 {key === 'lfo' ? 'Rack LFO' : label}
               </option>
             ))}
@@ -98,12 +103,23 @@ export function Routing({ design, change, open, knob, connect }) {
           <IconButton title="Add modulation route" onClick={() => connect(from, dest)}><Plus /></IconButton>
         </div>
         <div className="voice-routes">
-          {!routes.length && <small>Connect a source, then play a note to hear it.</small>}
+          {!routes.length && <small>Connect a source or drag it onto a highlighted knob.</small>}
+          <GlassRoomButton design={design} change={change}/>
           {routes.map(({ source, target, amount }, i) => {
             const route = (source === 'lfo' ? 'Rack LFO' : labels[source]) + ' → ' + options[target]
             return (
-              <div key={i} title={route}>
-                <span>{route}</span>
+              <div key={i} title={route} data-source={source}>
+                <select value={source} aria-label={'Modulation ' + (i + 1) + ' source'}
+                  onChange={e => editRoute(i, { source: e.target.value })}>
+                  {Object.entries(labels).map(([key, label]) => <option key={key} value={key}
+                    disabled={blocked(key) || duplicate(i, key, target)}>{key === 'lfo' ? 'Rack LFO' : label}</option>)}
+                </select>
+                <ArrowRight/>
+                <select value={target} aria-label={'Modulation ' + (i + 1) + ' target'}
+                  onChange={e => editRoute(i, { target: e.target.value })}>
+                  {Object.entries(options).map(([key, label]) => <option key={key} value={key}
+                    disabled={duplicate(i, source, key)}>{label}</option>)}
+                </select>
                 <input type="range" aria-label={'Depth ' + route} min="-1" max="1" step="0.01"
                   value={amount} onChange={e => change({ routes: replaceAt(routes, i, { amount: +e.target.value }) })} />
                 <output>{Math.round(amount * 100)}%</output>
@@ -113,21 +129,6 @@ export function Routing({ design, change, open, knob, connect }) {
               </div>
             )
           })}
-        </div>
-      </section>
-      <section className="module voice-rack">
-        <header>
-          <h3>Inserts</h3>
-          <button onClick={() => open('rack')} title="Add or reorder effects and edit their parameters">Edit rack <ArrowRight /></button>
-        </header>
-        <div className="voice-rack-list">
-          {!rack.length && <button onClick={() => open('rack')} title="Choose from 13 insert effects"><Plus /> Add an effect</button>}
-          {rack.map((fx, i) => (
-            <button key={fx.id} aria-pressed={fx.enabled} title={'Toggle ' + effects[fx.type][0] + ' · ' + Math.round(fx.mix * 100) + '% wet'}
-              onClick={() => change({ rack: replaceAt(rack, i, { enabled: !fx.enabled }) })}>
-              <Power /> {i + 1} · {effects[fx.type][0]}
-            </button>
-          ))}
         </div>
       </section>
     </>

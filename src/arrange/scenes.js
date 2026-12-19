@@ -7,6 +7,29 @@ export function appendTick(song) {
   return end ? gridFor(song).nextBar(end - 1) : 0
 }
 
+// Sections are launch suggestions, not document references. A saved scene
+// of the same name takes precedence. Each source restarts just like a saved
+// slot, with the most recent onset winning when two clips overlap.
+export function sectionScenes(song) {
+  const names = new Set((song.scenes ?? []).map(s => s.name.toLowerCase()))
+  const frozen = new Set(song.clips.filter(c => c.frozenPrint).map(c => c.trackId))
+  const candidates = song.clips.filter(c => !c.muted && c.beforeFreeze == null && !frozen.has(c.trackId))
+    .sort((a, b) => b.start - a.start)
+  const result = []
+  for (const marker of [...(song.markers ?? [])].sort((a, b) => a.tick - b.tick)) {
+    if (names.has(marker.name.toLowerCase())) continue
+    const slots = new Map()
+    for (const c of candidates) {
+      if (slots.has(c.trackId) || c.start > marker.tick || c.start + c.length <= marker.tick) continue
+      slots.set(c.trackId, { trackId: c.trackId, clipId: c.id })
+    }
+    if (!slots.size) continue
+    names.add(marker.name.toLowerCase())
+    result.push({ id: 'section:' + marker.id, name: marker.name, slots: [...slots.values()] })
+  }
+  return result
+}
+
 // Compile each source once. The worker receives only slot indices and the
 // current launch bounds on each query. The project stays untouched until Keep.
 export function scenePerformance(song, first, unit, start = appendTick(song)) {

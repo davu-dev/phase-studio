@@ -1,4 +1,4 @@
-.scene-settings, .scene-row, .scene-launch, .scene-clock {
+.scene-settings, .scene-launch, .scene-clock {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -49,37 +49,97 @@
   width: 56%;
   flex-shrink: 0;
 }
-.scene-row {
-  padding-block: 4px;
-}
-.scene-row .scene-launch {
-  text-align: left;
-  padding: 10px 12px;
-  flex: 1;
-  min-width: 0;
-  min-height: 46px;
-  background: var(--panel);
+.scene-list {
+  --scene-rail: 130px;
+  max-height: min(52dvh, 490px);
+  overflow: auto;
+  scroll-padding: 58px 0 0 var(--scene-rail);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 7px;
+  background: var(--bg);
 }
-.scene-row .scene-launch span {
+.scene-matrix {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  font-size: 12px;
+  padding: 3px;
+}
+.scene-matrix td, .scene-matrix th { padding: 3px; text-align: left }
+.scene-matrix th { font-weight: 550 }
+.scene-matrix thead th { position: sticky; top: 0; z-index: 2; background: var(--bg) }
+.scene-matrix th:first-child {
+  width: var(--scene-rail);
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg);
+  padding-left: 8px;
+}
+.scene-matrix th:first-child::before {
+  content: '';
+  position: absolute;
+  inset: 7px auto 7px 0;
+  border-left: 2px solid var(--scene-color, transparent);
+}
+.scene-matrix thead th:first-child { z-index: 3; color: var(--muted) }
+.scene-matrix thead th:first-child svg { margin-right: 5px; vertical-align: middle }
+.scene-matrix svg { width: 14px; height: 14px; flex: none }
+.scene-matrix span {
+  display: block;
+  min-width: 0;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
 }
-.scene-row .scene-launch svg {
-  width: 15px;
-  color: var(--accent);
+.scene-matrix .scene-launch, .scene-matrix .scene-cell {
+  width: 100%;
+  padding: 6px 8px;
+  gap: 6px;
+  justify-content: start;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--control);
+  text-align: left;
 }
-.scene-row .scene-launch:hover, .scene-row .scene-launch[aria-pressed=true] {
+.scene-matrix .scene-launch {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  row-gap: 0;
+  height: 48px;
+}
+.scene-matrix .scene-launch svg { color: var(--accent); grid-row: span 2 }
+.scene-matrix small { font-size: 10px; line-height: 1.25; color: var(--muted) }
+.scene-matrix .scene-launch:hover, .scene-matrix .scene-launch[aria-pressed=true] {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
 }
-.scene-row .scene-launch[data-queued=true] {
-  border: 1px dashed var(--accent);
+.scene-matrix .scene-launch[data-queued=true] { border: 1px dashed var(--accent) }
+.scene-matrix .scene-cell {
+  height: 42px;
+  color: color-mix(in srgb, var(--scene-color) 68%, white);
+  background: color-mix(in srgb, var(--scene-color) 16%, var(--bg));
+  border-color: color-mix(in srgb, var(--scene-color) 44%, var(--bg));
 }
-.scene-launch small {
-  color: var(--muted);
-  white-space: nowrap;
+.scene-matrix .scene-cell[data-empty=true] {
+  background: var(--panel);
+  color: var(--faint);
+  border-color: var(--border);
+  justify-content: center;
+}
+.scene-matrix .scene-cell:hover:not(:disabled), .scene-matrix .scene-cell[data-playing=true] {
+  border-color: var(--scene-color);
+  background: color-mix(in srgb, var(--scene-color) 32%, var(--bg));
+}
+.scene-matrix .scene-cell:disabled { opacity: .68 }
+.scene-matrix .scene-cell[data-playing=true] { opacity: 1 }
+.scene-matrix tfoot { color: var(--muted); font-size: 11px }
+.scene-matrix tfoot td { text-align: center }
+.scene-matrix .save-section { height: 30px; width: 100%; gap: 4px }
+.dialog-content p.section-hint { font-size: 12px; margin: 10px 0 0 }
+@media (max-width: 570px) {
+  .scene-list { --scene-rail: 97px }
+  .scene-matrix { font-size: 11.5px }
+  .scene-matrix thead th:first-child svg { display: none }
+  .scene-matrix .save-section { height: 35px }
 }

@@ -178,9 +178,10 @@ export function peakProbe(ctx,node) {
     return meter
   })
   const data=new Float32Array(4096)
-  return ()=>{
+  return side=>{
     let max=0
-    for(const meter of meters) {
+    for(const [index,meter] of meters.entries()) {
+      if(side!=null && side!==index) continue
       meter.getFloatTimeDomainData(data)
       for(const s of data) max=Math.max(max,Math.abs(s))
     }

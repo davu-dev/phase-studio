@@ -208,3 +208,23 @@
   .project-browser .browser-demo small, .project-browser .browser-demo svg:last-child { display: none; }
   .studio-shell .project-browser .help-links { padding: 2px; }
 }
+
+.project-browser .browser-pattern .browser-notes {
+  display: block;
+  width: 100%;
+  height: 35px;
+  margin: 7px 0;
+  fill: var(--track, var(--accent));
+  background: repeating-linear-gradient(to right,#2a3540 0 1px, transparent 1px 6.25%);
+}
+.project-browser .browser-pattern > small { display: block; font-size: 10px; color: var(--muted); }
+.project-browser .tree-row .browser-play svg { width: 12px; }
+.project-browser .tree-row .browser-play[aria-pressed=true] svg { fill: currentColor; }
+@container browser (max-width: 235px) {
+  .project-browser .tree-row .icon { width: 21px; }
+  .project-browser .tree-row .tree-item { gap: 5px; }
+}
+@media (max-height: 755px) {
+  .project-browser .browser-pattern > small { display: none; }
+  .project-browser .browser-pattern .browser-notes { height: 23px; margin-bottom: 0; }
+}

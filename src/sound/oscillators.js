@@ -1,3 +1,4 @@
+import { auxiliaryVoices } from './auxiliary.js'
 import { clamp, number, oscillatorFields, periodicWave } from '../synthPatches.js'
 
 // Undefined voices preserves the original pair whose tuning follows width.
@@ -209,7 +210,9 @@ export function oscillatorBank(ctx, output, patch, event, options) {
       carriers.push(options.fm.offset)
     }
   }
+  const auxiliary = auxiliaryVoices(ctx, output, options)
   function update(p, initial = false) {
+    auxiliary(p, initial)
     const time = initial ? start : Math.max(start, ctx.currentTime)
     for (const field of oscillatorFields) {
       let osc = p[field]

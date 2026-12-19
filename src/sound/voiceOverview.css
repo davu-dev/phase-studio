@@ -166,20 +166,6 @@
   background: #2b3641;
 }
 .voice-lab .macro-control button[aria-pressed=true] { background: #443955; color: #dfcdff }
-.voice-lab .voice-rack-list { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px; overflow-y: auto }
-.voice-lab .voice-rack-list button {
-  max-width: 100%;
-  font-size: 11px;
-  color: var(--muted);
-  padding: 4px 6px;
-  gap: 5px;
-  background: #152029;
-  border: 1px solid #34434c;
-  border-radius: 4px;
-}
-.voice-lab .voice-rack-list button svg { height: 12px; width: 12px }
-.voice-lab .voice-rack-list button[aria-pressed=true] { color: var(--accent); border-color: #38554f }
-.voice-lab .voice-rack-list button:hover { background: #32424d }
 .voice-lab .matrix-editor, .voice-lab .voice-routes > div, .voice-lab .voice-layers > div {
   display: grid;
   grid-template-columns: 1fr 16px 1.3fr 25px;
@@ -211,8 +197,20 @@
 }
 .voice-lab .voice-routes { margin-top: 5px; overflow-y: auto }
 .voice-lab .voice-routes small { font-size: 11px; color: var(--muted) }
-.voice-lab .voice-routes > div { grid-template-columns: 1.5fr 1fr 44px 25px; margin-bottom: 3px }
-.voice-lab .voice-routes > div > span,
+.voice-lab .voice-routes > div { grid-template-columns: 1fr 13px 1.65fr 1.35fr 35px 23px; margin-bottom: 1px }
+.voice-lab .voice-routes > div > svg { width: 13px; height: 13px }
+.voice-lab .voice-routes select {
+  color: var(--text);
+  font-size: 11px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  height: 25px;
+  text-overflow: ellipsis;
+}
+.voice-lab .voice-routes select:first-child { color: var(--track); text-transform: capitalize }
+.voice-lab .voice-routes select:hover { background: var(--control) }
+.voice-lab .voice-routes select option { background: var(--surface) }
 .voice-lab .voice-layers > div > span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
 .voice-lab :is(.voice-routes, .voice-layers) input { width: 100%; margin: 0; accent-color: var(--track) }
 .voice-lab :is(.voice-routes, .voice-layers) output { font: 11px var(--mono); text-align: right; color: var(--text) }

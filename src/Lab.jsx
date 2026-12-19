@@ -16,15 +16,18 @@ import {
   PencilLine,
   Maximize2,
   Minimize2,
+  Play,
+  Circle,
 } from 'lucide-react'
 import { IconButton, MenuButton, Select } from './ui'
 import Sampler from './sampler/Sampler'
 import { clamp } from './project'
 import { waveSamples, waveTables, newPatch, previewNote, updatePreview, stopPreview } from './synth'
+import { MatrixPage, EffectsPage, InsertFilter } from './workshop/LabPages'
 import { Toolbox } from './workshop/Workshop'
-import { engineSpecs, modulationRoute, newDesign, sourceNames } from './workshop/model'
+import { keys as rootKeys, scales, chords, engineSpecs, effects, modulationRoute, newDesign, sourceNames } from './workshop/model'
 import { player } from './workshop/performance'
-import { defaultOscillator, oscillatorFields } from './synthPatches'
+import { auxiliaryDefaults, subShapes, noiseColors, defaultOscillator, oscillatorFields, oscillatorDefaults, oscillatorLimits } from './synthPatches'
 import { OscillatorStrip, OscillatorDetails } from './sound/OscillatorPanel'
 import { SourcePanel, Routing } from './sound/VoiceOverview'
 import './sound/voiceOverview.css'
@@ -51,7 +54,7 @@ function drag(e, move) {
   el.addEventListener('pointermove', onMove)
   el.addEventListener('lostpointercapture', done)
 }
-function Knob({ label, value, reset, onChange, min = 0, max = 1, unit, curve = 'linear', hint, name, mapped, connect }) {
+function Knob({ label, value, reset, onChange, min = 0, max = 1, unit, curve = 'linear', hint, name, mapped, connect, step, format }) {
   const dragState = useRef()
   const fraction =
     curve === 'log'
@@ -63,11 +66,13 @@ function Knob({ label, value, reset, onChange, min = 0, max = 1, unit, curve = '
     const z = clamp(t, 0, 1)
     const num =
       curve === 'log' ? min * (max / min) ** z : curve === 'square' ? z * z * max : min + z * (max - min)
+    if (step) return clamp(+(min + Math.round((num - min) / step) * step).toFixed(5), min, max)
     return unit === 'int' ? Math.round(num) : +num.toFixed(4)
   }
-  const text = pretty(value, unit)
+  const text = format ? format(value) : pretty(value, unit)
   return (
     <div className={'knob' + (mapped ? ' has-mapping' : '')}
+      data-destination={connect ? true : undefined}
       onDragOver={connect && (event => {
         if (event.dataTransfer.types.includes('phase/source')) event.preventDefault()
       })}
@@ -88,18 +93,18 @@ function Knob({ label, value, reset, onChange, min = 0, max = 1, unit, curve = '
         title={[hint || label, mapped, 'Drag vertically or use arrow keys. Shift for fine adjustments. Double-click to reset.'].filter(Boolean).join(' · ')}
         onDoubleClick={() => onChange(reset)}
         onKeyDown={(e) => {
-          const step = unit === 'int' ? 1 / (max - min) : e.shiftKey ? 0.002 : 0.015
+          const delta = step ? step / (max - min) : unit === 'int' ? 1 / (max - min) : e.shiftKey ? 0.002 : 0.015
           const next = {
-            ArrowUp: fraction + step,
-            ArrowDown: fraction - step,
-            ArrowRight: fraction + step,
-            ArrowLeft: fraction - step,
+            ArrowUp: fraction + delta,
+            ArrowDown: fraction - delta,
+            ArrowRight: fraction + delta,
+            ArrowLeft: fraction - delta,
             Home: 0,
             End: 1,
           }[e.key]
           if (next != null) {
             e.preventDefault()
-            onChange(toValue(next))
+            onChange(step && e.key.startsWith('Arrow') ? clamp(+(value + (next > fraction ? step : -step)).toFixed(5), min, max) : toValue(next))
           }
         }}
         onPointerDown={(e) => {
@@ -178,6 +183,7 @@ const Wavetable = memo(function Wavetable({ osc, change }) {
     </svg>
   )
 })
+const oscillatorControls = { position: 'Morph', fm: 'FM index', ratio: 'FM ratio', sync: 'Sync', bend: 'Bend', skew: 'Skew', fold: 'Fold' }
 const tuning = {
   position: 'Morph between wavetable frames',
   octave: 'Shift by whole octaves',
@@ -188,6 +194,11 @@ const tuning = {
 function Oscillator({ osc, id, change, openWave, detailed, focus }) {
   const set = (fields) => change({ [id]: fields })
   const letter = id[3]
+  const [shape, showShape] = useState(!detailed && osc.fm > 0 ? 'fm' : 'position')
+  const [low, high] = oscillatorLimits[shape] ?? [0, 1]
+  const table = <Select title={'Wavetable ' + letter}
+    value={osc.table} options={osc.frames ? [...waveTables, 'Custom'] : waveTables}
+    onChange={table => set({ table })}/>
   const advanced = 'Unison, detuning, FM, sync, wave shaping and modulation for oscillator ' + letter
   return (
     <section className={'module oscillator ' + id + (osc.enabled ? '' : ' disabled')} aria-label={'Oscillator ' + id[3]}>
@@ -200,12 +211,12 @@ function Oscillator({ osc, id, change, openWave, detailed, focus }) {
           <Power />
         </IconButton>
         <h3>OSC {letter}</h3>
-        <Select
-          title={'Wavetable ' + id[3]}
-          value={osc.table}
-          options={osc.frames ? [...waveTables, 'Custom'] : waveTables}
-          onChange={(table) => set({ table })}
-        />
+        {detailed ? table : <select aria-label={'Shape control ' + letter} value={shape}
+          title="Pick a parameter for the second dial. Morph, FM, sync and folding can be used together."
+          onChange={e => showShape(e.target.value)}>
+          {Object.entries(oscillatorControls).map(([key, name]) =>
+            <option key={key} value={key}>{key === 'position' ? 'Wavetable' : name}</option>)}
+        </select>}
         <button className="open-wave" aria-label={'Wave editor ' + letter}
           title={'Wave editor ' + letter + ' · Draw frames, edit harmonics or extract a cycle from a recording.'}
           onClick={() => openWave(id, osc)}><PencilLine size={14} />{detailed && <span>Wave editor</span>}</button>
@@ -213,20 +224,23 @@ function Oscillator({ osc, id, change, openWave, detailed, focus }) {
           <Maximize2 />
         </IconButton>}
       </header>
+      {!detailed && <div className="lab-osc-row">
+        {table}
+        <select aria-label={'Oscillator ' + letter + ' unison'} value={osc.voices ?? 'auto'}
+          title="Unison voices. Auto follows stereo width."
+          onChange={e => set({ voices: e.target.value === 'auto' ? null : +e.target.value })}>
+          <option value="auto">Auto unison</option>
+          {[1,2,3,4,5,6,7].map(n => <option key={n} value={n}>{n} {n === 1 ? 'voice' : 'voices'}</option>)}
+        </select>
+      </div>}
       <div className="osc-display">
         <Wavetable osc={osc} change={(position) => set({ position })} />
-        {!detailed && <button className="osc-unison" title={advanced}
-          aria-label={'Unison and shaping ' + letter} onClick={() => focus(id)}>
-          {osc.voices ? osc.voices + (osc.voices === 1 ? ' voice' : ' voices') : 'Auto unison'}
-          {osc.fm > 0 && ' · FM'}
-          {osc.sync > 1 && ' · Sync'}
-        </button>}
       </div>
       <div className="knobs">
         {[
-          ['position', 'Morph'],
-          ['octave', 'Octave', 3],
           ['semitone', 'Tune', 12],
+          [shape, oscillatorControls[shape]],
+          ['octave', 'Octave', 3],
           ['fine', 'Fine', 100],
           ['level', 'Level'],
         ].map(([key, label, range]) => (
@@ -234,8 +248,10 @@ function Oscillator({ osc, id, change, openWave, detailed, focus }) {
             key={key}
             label={label}
             hint={tuning[key]}
-            reset={defaultOscillator(id)[key]}
-            value={osc[key]}
+            reset={defaultOscillator(id)[key] ?? oscillatorDefaults[key]}
+            value={osc[key] ?? oscillatorDefaults[key]}
+            {...(key === shape && shape !== 'position' ? { min: low, max: high,
+              format: n => +n.toFixed(3) + (shape === 'sync' ? '×' : '') } : {})}
             onChange={(n) => set({ [key]: n })}
             {...(range ? { min: -range, max: range, unit: 'int' } : {})}
           />
@@ -244,6 +260,37 @@ function Oscillator({ osc, id, change, openWave, detailed, focus }) {
     </section>
   )
 }
+function SubNoise({ patch, edit, knob, focusEffects }) {
+  const p = { ...auxiliaryDefaults, ...patch }
+  return <section className="module lab-auxiliary" aria-label="Sub oscillator and noise">
+    {['sub','noise'].map(key => {
+      const isSub = key === 'sub'
+      const name = isSub ? 'Sub' : 'Noise'
+      const active = key + 'Enabled'
+      const level = key + 'Level'
+      const shape = isSub ? 'subShape' : 'noiseColor'
+      const change = fields => edit({ [active]: true, ...fields })
+      return <div key={key} className="aux-row" data-enabled={p[active]}>
+        <IconButton title={(p[active] ? 'Disable ' : 'Enable ') + key} aria-pressed={p[active]}
+          onClick={() => edit({ [active]: !p[active] })}><Power/></IconButton>
+        <h3>{name}</h3>
+        <select aria-label={isSub ? 'Sub waveform' : 'Noise color'} value={p[shape]}
+          title={isSub ? 'Waveform one or two octaves below the note' : 'Noise spectrum before the synth filter'}
+          onChange={e => change({ [shape]: e.target.value })}>
+          {(isSub ? subShapes : noiseColors).map(value =>
+            <option value={value} key={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
+        </select>
+        {isSub ? <select aria-label="Sub octave" title="Octaves below the played pitch"
+          value={p.subOctave} onChange={e => change({subOctave: +e.target.value})}>
+          <option value="-1">−1</option><option value="-2">−2</option>
+        </select> : <button title="Focus effects" aria-label="Focus effects" onClick={focusEffects}>FX <Maximize2/></button>}
+        {knob(level, '', { name: name + ' level', hint: name + ' level', reset: auxiliaryDefaults[level],
+          value: p[level], onChange: value => change({ [level]: value }) })}
+      </div>
+    })}
+  </section>
+}
+
 function Plot({ d, points, id, title, adjust }) {
   return (
     <svg className="plot" viewBox="0 0 320 100" preserveAspectRatio="none"
@@ -271,8 +318,9 @@ function Plot({ d, points, id, title, adjust }) {
     </svg>
   )
 }
-function FilterGraph({ patch: p, edit }) {
-  const x = (320 * Math.log(p.cutoff / 40)) / Math.log(500),
+const filterHz = value => value < 1000 ? Math.round(value) : +(value / 1000).toFixed(2) + 'k'
+function FilterGraph({ patch: p, edit, id = 'filter-curve', max = 20000 }) {
+  const x = (320 * Math.log(p.cutoff / 40)) / Math.log(max / 40),
     r = p.resonance
   const data = Array.from({ length: 161 }, (_, i) => {
     const z = (2 * i - x) / 22,
@@ -287,10 +335,10 @@ function FilterGraph({ patch: p, edit }) {
     }[p.filter]
     return 2 * clamp(response, 0.06, 0.94) - 1
   })
-  return <Plot d={linePath(data, 320, 100)} id="filter-curve"
+  return <Plot d={linePath(data, 320, 100)} id={id}
     title="Drag horizontally to change cutoff and vertically to change resonance"
     adjust={(startX, startY) => (mx, my) => edit({
-      cutoff: Math.round(clamp(p.cutoff * 500 ** ((mx - startX) / 320), 40, 20000)),
+      cutoff: Math.round(clamp(p.cutoff * (max / 40) ** ((mx - startX) / 320), 40, max)),
       resonance: clamp(r + (startY - my) / 100, 0, 1),
     })} />
 }
@@ -330,7 +378,7 @@ function Envelope({ patch: p, edit }) {
       }
     }} />
 }
-function Lfo({ patch: p, edit }) {
+function Lfo({ patch: p, edit, rack }) {
   const count = 1 + (Math.log(p.lfoRate / 0.05) / Math.log(400)) * 5
   const samples = Array.from({ length: 400 }, (_, i) => {
     const x = ((i * count) / 399) % 1,
@@ -342,7 +390,7 @@ function Lfo({ patch: p, edit }) {
     )
   })
   return <Plot d={linePath(samples, 320, 100)} id="lfo-curve"
-    title="Drag horizontally for speed and vertically for modulation depth"
+    title={rack ? "Drag horizontally for speed. Set each destination’s depth in the matrix." : "Drag horizontally for speed and vertically for modulation depth"}
     adjust={(startX, startY) => (mx, my) => edit({
       lfoRate: clamp(p.lfoRate * 400 ** ((mx - startX) / 320), 0.05, 20),
       lfoAmount: clamp(p.lfoAmount + (startY - my) / 100, 0, 1),
@@ -499,6 +547,34 @@ export default function Lab({
   bpm,
 }) {
   const [field, focus] = useState(null)
+  const [page, selectPage] = useState(p.assetId ? 'Sampler' : 'Synth')
+  const isEditor = page === 'FX' || page === 'Matrix'
+  const [matrixSource, setMatrixSource] = useState('lfo')
+  const [rackLfo, selectRackLfo] = useState(false)
+  const sample = patches.find(s => s.assetId)
+  const synth = patches.find(s => !s.assetId)
+  const voice = p.assetId ? sampler.voices.find(v => v.slug === p.slug) : p
+  function showPage(next) {
+    focus(null)
+    expand('')
+    report('')
+    if (next === 'Sampler' && !p.assetId) return sample ? selectSound(sample.id) : resample()
+    if (next === 'Synth' && p.assetId) return synth ? selectSound(synth.id) : createSound()
+    selectPage(next)
+  }
+  function listen(solo) {
+    let patch = voice
+    if (solo) {
+      patch = { ...p, subEnabled: false, noiseEnabled: false }
+      // Audition a temporary bank without muting the saved patch or altering a hybrid.
+      if (source) delete patch.design
+      for (const id of oscillatorFields) {
+        if (p[id] || id === solo) patch[id] = { ...(p[id] ?? defaultOscillator(id)), enabled: id === solo }
+      }
+    }
+    const release = previewNote(patch, patch.slug === 'sub_drift' ? 41 : 60)
+    setTimeout(release, 650)
+  }
   const [expanded, expand] = useState('')
   const [showBank, viewBank] = useState(false)
   const [routeError, report] = useState('')
@@ -530,17 +606,20 @@ export default function Lab({
   }
   useEffect(() => { if (!p.assetId) updatePreview(p) }, [p])
   useEffect(() => {
-    if (modal || (!field && !expanded)) return
+    if (modal || (!field && !expanded && !isEditor && page !== 'Tools')) return
     function restore(event) {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault()
-        focus(null)
-        expand('')
+        if (!field && !expanded) showPage(p.assetId ? 'Sampler' : 'Synth')
+        else {
+          focus(null)
+          expand('')
+        }
       }
     }
     document.addEventListener('keydown', restore)
     return () => document.removeEventListener('keydown', restore)
-  }, [modal, field, expanded])
+  }, [modal, field, expanded, page])
   // A dormant C or D costs nothing in a saved patch. Looking at a tab
   // is not a project edit. Enable it on the first control change.
   function editOsc(fields) {
@@ -588,6 +667,13 @@ export default function Lab({
   return (
     <div className={'lab voice-lab' + (p.assetId ? ' sample-voice' : ' synth-voice')}>
       <div className="lab-toolbar" role="group" aria-label="Sound controls">
+        <div className="lab-pages" role="group" aria-label="Sound Lab views">
+          <strong>Sound Lab</strong>
+          {['Synth','Matrix','FX','Sampler','Tools'].map(name => <button key={name}
+            aria-pressed={page === name} onClick={() => showPage(name)}
+            title={name === 'Sampler' && !sample ? 'Resample audio to create your first sampler' :
+              name === 'Synth' && !synth ? 'Create a synth sound' : 'Open ' + name}>{name}</button>)}
+        </div>
         <div className="lab-switch">
           <IconButton title="Previous sound" disabled={patches.length < 2} onClick={() => cycle(-1)}>
             <ChevronLeft />
@@ -611,6 +697,8 @@ export default function Lab({
         </div>
         <code title="Pattern selector">.s("{p.slug}")</code>
         <div className="spacer" />
+        <button className="lab-listen" title="Preview the current instrument" aria-label="Preview instrument"
+          onClick={() => listen()}><Play/><span>Preview</span></button>
         <IconButton title="Resample to Sound Lab" className="lab-resample" onClick={resample}>
           <AudioLines />
         </IconButton>
@@ -648,9 +736,11 @@ export default function Lab({
           Add pattern
         </button>
       </div>
-      <Toolbox open={workshop} patch={p}/>
-      {p.assetId ? <Sampler bpm={bpm} {...sampler} instrument={p} edit={edit} modal={modal} Keyboard={Keyboard} /> : <>
-      {source && <div className="voice-source-bar">
+      {(page === 'Tools' || (p.assetId && !isEditor)) &&
+        <Toolbox open={workshop} patch={p} expanded={page === 'Tools'}/>}
+      {page === 'Tools' ? <Keyboard patch={voice} modal={modal} bpm={bpm}/> :
+        p.assetId && !isEditor ? <Sampler bpm={bpm} {...sampler} instrument={p} edit={edit} modal={modal} Keyboard={Keyboard} /> : <>
+      {source && !isEditor && <div className="voice-source-bar">
         <button title="Edit the source currently heard on the keyboard" onClick={() => workshop(tool)}>
           <AudioLines /> Playing · {source}
         </button>
@@ -659,16 +749,25 @@ export default function Lab({
           {showBank ? 'Show active source' : 'Show stored oscillators'}
         </button>
       </div>}
-      {field && <OscillatorStrip patch={p} field={field} focus={focus} />}
+      {field && <div className="lab-osc-nav">
+        <OscillatorStrip patch={p} field={field} focus={focus} />
+        <button title="Audition only this oscillator without changing the patch" onClick={() => listen(field)}>
+          <Play/>Solo {field[3]}
+        </button>
+        <button className="primary" onClick={() => focus(null)}>Done</button>
+      </div>}
       {field ? <OscillatorDetails patch={p} field={field} edit={edit} change={editOsc}>
         <Oscillator osc={p[field] ?? defaultOscillator(field)} id={field} change={editOsc} openWave={openWave} detailed />
-      </OscillatorDetails> : <div className="modules voice-bank" data-focus={expanded}>
-        {activeBank ? oscillatorFields.map(id => (
+      </OscillatorDetails> : <div className="modules voice-bank" data-focus={expanded} data-page={page}>
+        {page === 'Matrix' ? <MatrixPage from={matrixSource} pick={setMatrixSource} knob={knob} design={design} change={editDesign} report={report} open={workshop}/> :
+          page === 'FX' ? <EffectsPage routeMacro={id => { setMatrixSource(id); showPage('Matrix') }} design={design} change={editDesign} knob={knob} mapping={mapping}/> :
+          activeBank ? oscillatorFields.map(id => (
           <Oscillator key={id} osc={p[id] ?? defaultOscillator(id)} id={id} change={editOsc} openWave={openWave} focus={focus} />
         )) : <SourcePanel design={design} change={editDesign} open={workshop} />}
+        {!p.assetId && <>
         <section className="module filter">
           <header>
-            <h3>Filter</h3>
+            <h3 title="Shared synth filter before the insert rack">Filter 1</h3>
             <Select
               title="Filter type"
               value={p.filter}
@@ -680,17 +779,25 @@ export default function Lab({
             />
             {zoom('filter')}
           </header>
-          <FilterGraph patch={p} edit={edit} />
-          <div className="knobs">
-            {knob('cutoff', 'Cutoff', { min: 40, max: 20000, curve: 'log', unit: 'Hz', ...mapping('cutoff') })}
-            {knob('resonance', 'Resonance')}
-            {knob('envAmount', 'Envelope', { min: -1 })}
-            {knob('drive', 'Drive')}
+          <div className="filter-response">
+            <FilterGraph patch={p} edit={edit} />
+            <div className="knobs">
+              {knob('cutoff', 'Cutoff', { min: 40, max: 20000, curve: 'log', unit: 'Hz',
+                format: expanded ? undefined : filterHz, ...mapping('cutoff') })}
+              {knob('resonance', expanded ? 'Resonance' : 'Res', { name: 'Resonance', hint: 'Resonance' })}
+              {knob('envAmount', expanded ? 'Envelope' : 'Env', { name: 'Envelope', hint: 'Filter envelope amount', min: -1 })}
+              {knob('drive', 'Drive')}
+            </div>
           </div>
         </section>
+        <InsertFilter design={design} change={editDesign} knob={knob} mapping={mapping}
+          Graph={FilterGraph} format={filterHz} open={workshop}/>
         <section className="module envelope">
           <header>
-            <h3>Volume envelope</h3>
+            <h3>Env 1</h3>
+            <button className="source-tag" draggable title="Drag the volume envelope onto a destination or click to open the matrix"
+              onDragStart={event => event.dataTransfer.setData('phase/source','env')}
+              onClick={() => { setMatrixSource('env'); showPage('Matrix') }}>↔ Amp</button>
             <small title="Attack, decay, sustain and release">ADSR</small>
             {zoom('envelope')}
           </header>
@@ -707,11 +814,15 @@ export default function Lab({
         </section>
         <section className="module lfo">
           <header>
-            <h3 title="The synth LFO modulates one target and oscillator motion. The rack has its own LFO.">LFO</h3>
+            <button aria-pressed={!rackLfo} title="Synth LFO · Modulate one target and oscillator motion"
+              onClick={() => selectRackLfo(false)}>LFO 1</button>
+            <button aria-pressed={rackLfo} draggable title="Rack LFO · Drag to a destination or set depths in the matrix"
+              onDragStart={e => e.dataTransfer.setData('phase/source', 'lfo')}
+              onClick={() => selectRackLfo(true)}>↔ LFO 2</button>
             <Select
-              title="LFO shape"
-              value={p.lfoShape}
-              onChange={(lfoShape) => edit({ lfoShape })}
+              title={rackLfo ? 'LFO 2 shape' : 'LFO shape'}
+              value={rackLfo ? design.shape : p.lfoShape}
+              onChange={shape => rackLfo ? editDesign({ shape }) : edit({ lfoShape: shape })}
               options={['sine', 'triangle', 'sawtooth', 'square'].map((k) => [
                 k,
                 k[0].toUpperCase() + k.slice(1),
@@ -719,6 +830,17 @@ export default function Lab({
             />
             {zoom('LFO')}
           </header>
+          {rackLfo ? <>
+            <Lfo rack patch={{lfoRate: design.rate, lfoShape: design.shape, lfoAmount: 0}}
+              edit={({lfoRate}) => editDesign({ rate: Math.min(16, lfoRate) })}/>
+            <div className="knobs">
+              {knob('rackSpeed', 'Rate', { name: 'LFO 2 rate', value: design.rate, reset: 1,
+                min: .05, max: 16, curve: 'log', unit: 'Hz', onChange: rate => editDesign({ rate }) })}
+              <button className="lab-depths" onClick={() => { setMatrixSource('lfo'); showPage('Matrix') }}>
+                Depths · {design.routes.filter(r => r.source === 'lfo').length} routes <ChevronRight/>
+              </button>
+            </div>
+          </> : <>
           <Lfo patch={p} edit={edit} />
           <div className="knobs">
             {knob('lfoRate', 'Rate', { min: 0.05, max: 20, unit: 'Hz', curve: 'log' })}
@@ -733,11 +855,25 @@ export default function Lab({
               />
             </div>
           </div>
+          </>}
         </section>
+        {page === 'Synth' && !source && expanded !== 'effects' ?
+          <SubNoise patch={p} edit={edit} knob={knob} focusEffects={() => expand('effects')}/> :
         <section className="module effects">
           <header>
             <h3>Effects &amp; output</h3>
-            <AudioLines size={16} />
+            <MenuButton title="Toggle inserts or open rack" aria-label="Instrument inserts" align="right"
+              menu={<>
+                {design.rack.map((fx, i) => <button key={fx.id} aria-pressed={fx.enabled}
+                  title={'Toggle ' + effects[fx.type][0] + ' · ' + Math.round(fx.mix * 100) + '% wet'}
+                  className={fx.enabled ? 'chosen' : ''}
+                  onClick={() => editDesign({rack: design.rack.map(row => row === fx ? {...row, enabled: !row.enabled} : row)})}>
+                  <Power/>{i+1} · {effects[fx.type][0]}
+                </button>)}
+                <button onClick={() => showPage('FX')}><Plus/>Add an effect</button>
+              </>}>
+              <AudioLines size={16}/>{design.rack.length}<ChevronDown/>
+            </MenuButton>
             {zoom('effects')}
           </header>
           <div className="fx-grid">
@@ -745,13 +881,30 @@ export default function Lab({
               <div key={k}>{knob(k, ['Delay', 'Reverb', 'Width', 'Output'][i], k === 'volume' ? mapping('level') : {})}</div>
             ))}
           </div>
-        </section>
-        <Routing design={design} change={editDesign} open={workshop} knob={knob} connect={connect} />
+        </section>}
+        </>}
+        {!isEditor && <Routing design={design} change={editDesign} open={workshop} knob={knob} connect={connect} />}
       </div>}
       {routeError && <div className="voice-route-error" role="alert">{routeError}
         <button onClick={() => report('')}>Dismiss</button>
       </div>}
-      <Keyboard patch={p} modal={modal} bpm={bpm} />
+      <Toolbox open={workshop} patch={p}/>
+      <div className="lab-playing">
+        <span><Piano/>Keys</span>
+        <select aria-label="Preview root" value={design.play.key}
+          onChange={e => editDesign({ play: { ...design.play, key: +e.target.value } })}>
+          {rootKeys.map((name,i) => <option key={name} value={i}>{name}</option>)}
+        </select>
+        {['scale','chord'].map(key => <select key={key} aria-label={'Preview ' + key} value={design.play[key]}
+          onChange={e => editDesign({ play: { ...design.play, [key]: e.target.value } })}>
+          {Object.keys(key === 'scale' ? scales : chords).map(name =>
+            <option key={name} value={name}>{key === 'chord' && name === 'Off' ? 'Chord off' : name}</option>)}
+        </select>)}
+        <button title="Open Playing tools to record keyboard notes to Piano Roll" onClick={() => workshop('playing')}>
+          <Circle/>Record notes…
+        </button>
+      </div>
+      <Keyboard patch={voice} modal={modal} bpm={bpm} />
       </>}
     </div>
   )

@@ -2,14 +2,16 @@ import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {Play, Square, Undo2, Redo2, Plus, Trash2, Grid2X2, Search, Maximize2, Minimize2} from 'lucide-react'
 import {Modal,IconButton} from '../ui.jsx'
 import {createStrudelSet,newFile,addSound} from '../project.js'
-import {ingestWav,previewWav} from '../platform/media.js'
+import {ingestWav,previewWav,decodeWav} from '../platform/media.js'
 import {renderSong} from '../engine.js'
 import {sampleSounds,uniqueSlug} from '../sampler/instrument.js'
 import {branch,checkLibrary,checkNodes,compileGraph,palette,pasteGroup,types} from './graph.js'
 import {attach,fromCode,insertNode,layout,lessons} from './patterns.js'
 import NodeStage,{title} from './NodeStage.jsx'
+import {tileSize,circuitLayout} from './circuit.js'
 import StepEditor from './StepEditor.jsx'
-import {freePosition,height,spawnNode} from './viewport.js'
+import PatchGallery from './PatchGallery.jsx'
+import {freePosition,spawnNode} from './viewport.js'
 import './canvas.css'
 
 function Field({name,spec,value,onChange,patches,sounds}) {
@@ -29,7 +31,9 @@ function Field({name,spec,value,onChange,patches,sounds}) {
   return <label>{spec.label}<textarea spellCheck={false} rows={3} maxLength={1024} {...props}/></label>
 }
 
-function initial(pattern){
+const circuitLesson=lessons.findIndex(l=>l.name==='Glass circuit')
+function initial(pattern,performance){
+  if(!pattern&&performance)return {nodes:lessons[circuitLesson].nodes,lesson:circuitLesson}
   if(!pattern) return {nodes:lessons[0].nodes,lesson:0}
   if(pattern.modular?.printed===pattern.source) return {nodes:pattern.modular.nodes,lesson:-1}
   try{return {nodes:fromCode(pattern.source),lesson:-1}}
@@ -53,7 +57,7 @@ function generate(nodes,song,sounds,pattern) {
 
 // Render only the generated, bounded music branch. Never concatenate the
 // project's source or execute a user's input while inspecting a graph.
-async function listen(result,song,volume,readAsset,signal) {
+async function listen(result,song,volume,readAsset,signal,display) {
   const temp=createStrudelSet('Audition',[newFile('canvas',result.music)])
   temp.bpm=song.bpm
   temp.patches=result.patch?[...song.patches,result.patch]:song.patches
@@ -62,13 +66,30 @@ async function listen(result,song,volume,readAsset,signal) {
   const wav=await renderSong(temp,{range:{start:0,end:7680},normalize:false,readAsset,signal})
   const item=await ingestWav(await wav.arrayBuffer(),'Audition.wav')
   signal.throwIfAborted()
+  const {frames,sampleRate,channelData}=decodeWav(item.bytes)
+  const path=Array.from({length:160},(_,i)=>{
+    const start=Math.floor(i*frames/160),end=Math.floor((i+1)*frames/160)
+    let peak=0
+    for(let j=start;j<end;j++)peak=Math.max(peak,Math.abs(channelData[0][j]))
+    const level=Math.min(26,peak*60)
+    return 'M'+i+' '+(27-level)+' V'+(27+level)
+  }).join(' ')
+  display({path,seconds:frames/sampleRate})
   await previewWav(item.asset,async()=>item.bytes,volume,signal)
 }
 
-export default function Canvas({song,pattern,readAsset,volume,save,close}) {
-  const [start]=useState(()=>initial(pattern))
+export default function Canvas({song,pattern,readAsset,volume,save,close,performance}) {
+  const [start]=useState(()=>initial(pattern,performance))
   const [nodes,set]=useState(start.nodes),[selected,select]=useState(nodes[0]?.id)
   const [lesson,choose]=useState(start.lesson),[step,advance]=useState(0)
+  const [wave,display]=useState(null)
+  const [draft,paste]=useState(null)
+  const [circuit,showCircuit]=useState(()=>start.lesson===circuitLesson||
+    (!!pattern?.modular&&start.nodes.some(n=>n.type==='note'||n.type==='s')&&
+      start.nodes.some(n=>n.type==='play'&&n.x>650)&&start.nodes.every(a=>start.nodes.every(b=>
+        a===b||a.x+tileSize(a,true).w<=b.x||b.x+tileSize(b,true).w<=a.x||
+        a.y+tileSize(a,true).h<=b.y||b.y+tileSize(b,true).h<=a.y))))
+  const [inspector,inspect]=useState(false)
   const [newType,pick]=useState('gain')
   const [groups,library]=useState(song.nodeGroups??[]),[name,rename]=useState('')
   const [error,fail]=useState(start.error),[busy,show]=useState(false)
@@ -81,14 +102,14 @@ export default function Canvas({song,pattern,readAsset,volume,save,close}) {
   const index=new Map(nodes.map(n=>[n.id,n]))
   const replace=pattern?.modular && pattern.source===pattern.modular.printed
   const guide=lessons[lesson]
-  const stop=()=>{controller.current?.abort();controller.current=null;show(false)}
+  const stop=()=>{controller.current?.abort();controller.current=null;show(false);display(null)}
   useEffect(()=>()=>controller.current?.abort(),[])
   function attempt(fn){
     try{fail('');fn()}catch(e){fail(e.message)}
   }
   function commit(next,id=selected,kind=null){
     checkNodes(next)
-    if(!kind||gesture.current!==kind) remember(prev=>[...prev.slice(-39),nodes])
+    if(!kind||gesture.current!==kind) remember(prev=>[...prev.slice(-39),{nodes,circuit,lesson}])
     gesture.current=kind
     redo([])
     set(next)
@@ -100,10 +121,11 @@ export default function Canvas({song,pattern,readAsset,volume,save,close}) {
   function travel(back){
     const next=(back?past:future).at(-1)
     if(!next) return
-    if(back){remember(past.slice(0,-1));redo([...future,nodes])}
-    else {redo(future.slice(0,-1));remember([...past,nodes])}
+    if(back){remember(past.slice(0,-1));redo([...future,{nodes,circuit,lesson}])}
+    else {redo(future.slice(0,-1));remember([...past,{nodes,circuit,lesson}])}
     gesture.current=null
-    set(next);viewport.current.fit();select(next[0]?.id);fail('');stop()
+    set(next.nodes);showCircuit(next.circuit);choose(next.lesson);advance(0)
+    viewport.current.fit();select(next.nodes[0]?.id);fail('');stop()
   }
   function link(n,i,id){
     attempt(()=>commit(attach(nodes,id,n.id,i),n.id))
@@ -119,12 +141,14 @@ export default function Canvas({song,pattern,readAsset,volume,save,close}) {
   }
   function insert(type,{quick=true,port,at}={}){
     attempt(()=>{
-      const origin=quick&&active?{x:active.x+180,y:active.y}:at??viewport.current.place()
+      const origin=quick&&active?{x:active.x+tileSize(active,circuit).w+40,y:active.y}:at??viewport.current.place()
       let added
       if(quick){
-        const {x,y}=freePosition(nodes,origin.x,origin.y)
+        const {x,y}=freePosition(nodes,origin.x,origin.y,circuit,type)
         added=insertNode(nodes,type,selected,x,y)
-      }else added=spawnNode(nodes,type,origin,port)
+      }else added=spawnNode(nodes,type,origin,port,circuit)
+      if(circuit&&type==='s')added.nodes=added.nodes.map(n=>n.id===added.selected?
+        {...n,params:{value:'[bd,hh] hh sd hh bd hh [sd,hh] oh'}}:n)
       commit(added.nodes,added.selected)
       viewport.current.fit()
     })
@@ -133,7 +157,7 @@ export default function Canvas({song,pattern,readAsset,volume,save,close}) {
     const next=nodes.map(n=>n===target?{...n,params:{...n.params,[k]:value}}:n)
     set(next);viewport.current.clear();fail('');stop()
     const key=group?target.id+k:null
-    if(!key||gesture.current!==key) remember(prev=>[...prev.slice(-39),nodes])
+    if(!key||gesture.current!==key) remember(prev=>[...prev.slice(-39),{nodes,circuit,lesson}])
     gesture.current=key;redo([])
   }
   function remove(){
@@ -142,7 +166,7 @@ export default function Canvas({song,pattern,readAsset,volume,save,close}) {
     commit(next,pass??next[0]?.id)
   }
   function load(i){
-    choose(i);advance(0)
+    choose(i);advance(0);showCircuit(i===circuitLesson);inspect(false);paste(null)
     const rows=lessons[i]?.nodes??[]
     commit(rows,rows[0]?.id)
     viewport.current.fit()
@@ -151,19 +175,35 @@ export default function Canvas({song,pattern,readAsset,volume,save,close}) {
     if(busy) return stop()
     const abort=controller.current=new AbortController()
     fail('');show(true)
-    try {await listen(result,song,volume,readAsset,abort.signal)}
+    try {await listen(result,song,volume,readAsset,abort.signal,display)}
     catch(e){if(!abort.signal.aborted) fail(e.message)}
     finally {if(controller.current===abort) stop()}
   }
+  function keep(place=false){
+    if(!result.source||place&&!result.music)return
+    attempt(()=>{
+      stop()
+      save({...result,nodes,groups,replaceId:replace?pattern.id:null,place})
+    })
+  }
   const groupName=name.trim()
-  return <Modal title="Modular composition" width={expanded?'calc(100vw - 18px)':1350} onClose={close}>
-    <div className={'node-studio'+(expanded?' expanded':'')} onPointerUp={()=>{gesture.current=null}} onBlur={()=>{gesture.current=null}}>
+  return <Modal title="Modular composition" width={expanded||circuit?'calc(100vw - 18px)':1350} onClose={close}>
+    <div className={'node-studio'+(expanded?' expanded':'')+(circuit?' circuit':'')} onPointerUp={()=>{gesture.current=null}} onBlur={()=>{gesture.current=null}}>
       <div className="node-tools node-toolbar">
         <select title="Load a playable lesson or start with an empty canvas" aria-label="Preset or lesson" value={lesson} onChange={e=>load(+e.target.value)}>
           <option value="-1" disabled>Custom canvas</option>
           {lessons.map((l,i)=><option key={i} value={i}>{l.name}</option>)}
           <option value="-2">Empty canvas</option>
         </select>
+        <PatchGallery {...{song,nodes,circuit,lesson,load}} valid={!!result.source} restore={entry=>{
+          const rows=structuredClone(entry.nodes)
+          commit(rows,rows[0]?.id)
+          choose(-1);advance(0);showCircuit(entry.circuit);inspect(false);paste(null)
+          viewport.current.fit()
+        }}/>
+        <button className="secondary node-place" aria-label="Add to arrangement" disabled={!result.music}
+          title={(replace?'Update this linked pattern':'Save as a new pattern')+' and place a four-bar clip at the playhead'}
+          onClick={()=>keep(true)}><Plus/>Arrange</button>
         <select title="Choose the type to insert after the selected node" aria-label="Node type" value={newType} onChange={e=>pick(e.target.value)}>
           {Object.entries(palette).map(([label,keys])=><optgroup label={label} key={label}>
             {keys.map(k=><option value={k} key={k}>{types[k].label}</option>)}
@@ -171,23 +211,48 @@ export default function Canvas({song,pattern,readAsset,volume,save,close}) {
         </select>
         <button className="secondary" title="Insert the chosen node after the selection where compatible" onClick={()=>insert(newType)}><Plus/> Add node</button>
         <button className="secondary node-open-search" title="Search all node types (A)" onClick={()=>viewport.current.search()}><Search/> Find</button>
+        {circuit&&<>
+          <button className="primary circuit-play" title="Preview this graph in isolation" disabled={!result.music} onClick={audition}>
+            {busy?<Square/>:<Play/>}{busy?'Stop audition':'Audition'}
+          </button>
+          <code>{song.bpm} BPM</code>
+          <button className="secondary" title="Copy the generated source or import a supported literal expression"
+            onClick={()=>paste(draft===null?result.source??'':null)} aria-pressed={draft!==null}>Code</button>
+          <button className="secondary" title="Edit inputs, exact values and saved branches" aria-pressed={inspector} onClick={()=>inspect(!inspector)}>Inspector</button>
+        </>}
         <div className="node-history">
-          <IconButton title="Arrange nodes" onClick={()=>attempt(()=>{commit(layout(nodes));viewport.current.fit()})}><Grid2X2/></IconButton>
+          {!circuit&&<button className="secondary" title="Arrange this graph as instrument cards with direct controls" onClick={()=>attempt(()=>{
+            commit(circuitLayout(nodes));showCircuit(true);inspect(false);viewport.current.fit()
+          })}>Cards</button>}
+          <IconButton title="Arrange nodes" onClick={()=>attempt(()=>{commit(circuit?circuitLayout(nodes):layout(nodes));viewport.current.fit()})}><Grid2X2/></IconButton>
           <IconButton title="Undo canvas edit" disabled={!past.length} onClick={()=>travel(true)}><Undo2/></IconButton>
           <IconButton title="Redo canvas edit" disabled={!future.length} onClick={()=>travel(false)}><Redo2/></IconButton>
           <IconButton title={expanded?'Restore canvas size':'Expand canvas'} onClick={()=>expand(!expanded)}>{expanded?<Minimize2/>:<Maximize2/>}</IconButton>
         </div>
       </div>
-      {guide&&<div className="node-guide"><span>Lesson {step+1}/3</span><span>{guide.steps[step]}</span>
+      {guide&&!circuit&&<div className="node-guide"><span>Lesson {step+1}/3</span><span>{guide.steps[step]}</span>
         <button title="Show the next lesson step" onClick={()=>advance((step+1)%3)}>{step===2?'Restart':'Next →'}</button></div>}
       {pattern&&<div className="node-origin">
         <small>{pattern.name} · {replace?'Saved canvas':'The original stays in the editor. Changes create a separate pattern.'}</small>
         {pattern.modular&&!replace&&<button className="secondary" title="Restore the saved graph while preserving your hand-edited source"
           onClick={()=>{commit(pattern.modular.nodes,pattern.modular.nodes[0]?.id);viewport.current.fit()}}>Load earlier canvas as copy</button>}
       </div>}
-      <div className="node-work">
-        <NodeStage ref={viewport} {...{nodes,selected,select,move,link,load,fail,travel,edit}} remove={()=>attempt(remove)} spawn={insert}/>
-        <section key={selected} className="node-inspect" aria-label="Selected node">
+      {circuit&&draft!==null&&<div className="node-code-edit">
+        <textarea aria-label="Strudel expression" title="Copy this code or paste a literal pattern to replace the graph" spellCheck={false} rows={2}
+          value={draft} onChange={e=>paste(e.target.value)}/>
+        <button className="secondary" onClick={async()=>{
+          try {await navigator.clipboard.writeText(draft);fail('')}
+          catch {fail('Select and copy the text manually.')}
+        }}>Copy</button>
+        <button className="secondary" title="Replace this canvas with the parsed graph. Undo restores the previous graph." onClick={()=>attempt(()=>{
+          const imported=circuitLayout(fromCode(draft))
+          commit(imported,imported[0]?.id)
+          choose(-1);paste(null);viewport.current.fit()
+        })}>Import code</button>
+      </div>}
+      <div className={'node-work'+(circuit&&!inspector?' wide':'')}>
+        <NodeStage ref={viewport} {...{nodes,selected,select,move,link,load,fail,travel,edit,circuit,sounds,wave,inspect}} remove={()=>attempt(remove)} spawn={insert}/>
+        {(!circuit||inspector)&&<section key={selected} className="node-inspect" aria-label="Selected node">
           {active?<><div className="node-tools"><strong>{title(active)}</strong>
             <IconButton title="Delete node" onClick={()=>attempt(remove)}><Trash2/></IconButton></div>
             {def.inputs.map((kind,i)=><label key={i}>{kind} input {i+1}
@@ -197,7 +262,7 @@ export default function Canvas({song,pattern,readAsset,volume,save,close}) {
               </select></label>)}
             {Object.entries(def.fields).map(([k,spec])=><Field key={active.id+k} {...{spec,sounds}} patches={song.patches} name={active.type}
               value={active.params[k]} onChange={value=>edit(k,value)}/>)}
-            <StepEditor key={active.id} node={active} onChange={value=>edit('value',value,false)}/>
+            {!circuit&&<StepEditor key={active.id} node={active} onChange={value=>edit('value',value,false)}/>}
             {def.kind&&<div className="node-save">
               <input placeholder="Group name" aria-label="Node group name" title="Name this node and its upstream connections" maxLength={48} value={name} onChange={e=>rename(e.target.value)}/>
               <button className="secondary" title="Keep the selected branch with the project when saving this pattern" disabled={!groupName} onClick={()=>attempt(()=>{
@@ -208,28 +273,26 @@ export default function Canvas({song,pattern,readAsset,volume,save,close}) {
           </>:<small>Select a node to edit its inputs and parameters.</small>}
           {groups.map(g=><div className="node-tools" key={g.name}>
             <button className="secondary" title={'Insert a copy of '+g.name} onClick={()=>attempt(()=>{
-              const top=Math.max(0,...nodes.map(n=>n.y+height))+28
+              const top=Math.max(0,...nodes.map(n=>n.y+tileSize(n,circuit).h))+28
               const added=pasteGroup(nodes,g,24,top)
               commit(added.nodes,added.selected)
               viewport.current.fit()
             })}>+ {g.name}</button>
             <IconButton title={'Remove group '+g.name} onClick={()=>library(groups.filter(row=>row!==g))}><Trash2/></IconButton>
           </div>)}
-        </section>
+        </section>}
       </div>
-      <small id="node-instructions">Drag the background to pan, scroll to zoom, or press F to fit. Drag between ports or click each in turn. Drag a port into empty space to add a connected node.</small>
+      <small id="node-instructions">Drag the background to pan, scroll to zoom, or press F to fit. Drag between ports or click each in turn. Drag a port into empty space to add a connected node. Click a cable to disconnect.</small>
       <div className="node-code"><span>Strudel{result.unused?' · '+result.unused+' unconnected':''}</span>
         <pre tabIndex={0} title="Generated source for this pattern">{result.source??result.error}</pre></div>
       {result.patch&&<small>Saving also adds {result.patch.name} to Sound Lab. The source patch stays intact.</small>}
       {result.visuals&&<small>Run the saved pattern in Live for the Hydra preview.</small>}
       {error&&<p role="alert" className="failure">{error}</p>}
       <footer>
-        <button className="secondary" title={busy?'Stop the current audition':'Render and preview the connected pattern at '+song.bpm+' BPM'}
-          disabled={!result.music} onClick={audition}>{busy?<Square/>:<Play/>}{busy?'Stop audition':'Audition'}</button>
+        {!circuit&&<button className="secondary" title={busy?'Stop the current audition':'Render and preview the connected pattern at '+song.bpm+' BPM'}
+          disabled={!result.music} onClick={audition}>{busy?<Square/>:<Play/>}{busy?'Stop audition':'Audition'}</button>}
         <button className="secondary" title="Close the canvas without saving changes" onClick={close}>Cancel</button>
-        <button className="primary" title={replace?'Save changes to this modular pattern':'Create a separate editable pattern'} disabled={!result.source} onClick={()=>attempt(()=>{
-          stop();save({...result,nodes,groups,replaceId:replace?pattern.id:null})
-        })}>{replace?'Update pattern':'Add pattern'}</button>
+        <button className="primary" title={replace?'Save changes to this modular pattern':'Create a separate editable pattern'} disabled={!result.source} onClick={()=>keep()}>{replace?'Update pattern':'Add pattern'}</button>
       </footer>
     </div>
   </Modal>

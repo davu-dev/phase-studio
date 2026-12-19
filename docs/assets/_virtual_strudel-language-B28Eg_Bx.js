@@ -350,7 +350,15 @@ const waveTables = ["Basic", "Hollow", "Prism", "Reed"], clamp$2 = (A, B = 0, Q 
 function patchSlug(A) {
   return String(A || "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 64).replace(/^_+|_+$/g, "") || "patch";
 }
-const oscA = { table: "Basic", position: 2 / 3, octave: 0, semitone: 0, fine: 0, level: 0.82, enabled: !0 }, oscB = { ...oscA, position: 0, octave: -1, level: 0.35 }, motionTargets = ["position", "bend", "skew", "fold"], oscillatorDefaults = {
+const oscA = { table: "Basic", position: 2 / 3, octave: 0, semitone: 0, fine: 0, level: 0.82, enabled: !0 }, oscB = { ...oscA, position: 0, octave: -1, level: 0.35 }, subShapes = ["sine", "triangle", "square", "sawtooth"], noiseColors = ["white", "pink", "brown"], auxiliaryDefaults = {
+  subEnabled: !1,
+  subShape: "sine",
+  subOctave: -1,
+  subLevel: 0.16,
+  noiseEnabled: !1,
+  noiseColor: "pink",
+  noiseLevel: 0.04
+}, motionTargets = ["position", "bend", "skew", "fold"], oscillatorDefaults = {
   spread: 12,
   fm: 0,
   ratio: 2,
@@ -453,6 +461,11 @@ function validatePatch(A) {
       if (!B(A[e])) throw Error("Invalid oscillator " + e[3] + ".");
       E[e] = oscillator(A[e], defaultOscillator(e));
     }
+  for (const [e, c] of Object.entries(auxiliaryDefaults)) {
+    if (!Object.hasOwn(A, e)) continue;
+    const D = A[e];
+    e === "subShape" ? E[e] = subShapes.includes(D) ? D : c : e === "noiseColor" ? E[e] = noiseColors.includes(D) ? D : c : e === "subOctave" ? E[e] = Math.round(number$1(D, c, -2, -1)) : typeof c == "boolean" ? E[e] = D === !0 : E[e] = number$1(D, c);
+  }
   const w = {
     cutoff: [40, 2e4],
     envAmount: [-1, 1],

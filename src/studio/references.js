@@ -1,3 +1,4 @@
+import { returns } from '../mix/returns.js'
 import { checkDesign } from '../workshop/model.js'
 import { checkConductor } from './conductor.js'
 import { checkCanvas, checkLibrary } from '../modular/graph.js'
@@ -216,6 +217,18 @@ export function checkStrip(row) {
   if ('duckMode' in row && !['audio','trigger'].includes(row.duckMode)) throw Error('Invalid ducking mode.')
 }
 
+export function checkMaster(master) {
+  checkStrip(master)
+  for (const {field} of returns) {
+    if (!(field in master)) continue
+    const row=master[field]
+    if (!row || Object.getPrototypeOf(row)!==Object.prototype ||
+        Object.keys(row).some(k=>!Object.hasOwn(stripRanges,k)&&!['muted','vocal','compressFirst'].includes(k)))
+      throw Error('Invalid shared effect return.')
+    checkStrip(row)
+  }
+}
+
 export function checkTempo(bpm) {
   if (!bounded(bpm, 30, 320)) throw Error('Invalid tempo.')
 }
@@ -263,7 +276,7 @@ function inspectSong(song, newId) {
   register(song, 'song')
   if (song.master?.id !== 'master') throw Error('Missing master output.')
   register(song.master, 'master')
-  checkStrip(song.master)
+  checkMaster(song.master)
   for (const bus of song.buses ?? []) {
     checkStrip(bus)
     if (bus.name != null) checkName(bus.name)

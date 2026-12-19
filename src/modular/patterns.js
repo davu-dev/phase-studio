@@ -13,6 +13,10 @@ export const lessons=[
   {name:'Prism',steps:['Select Oscillator and change Frequency.','Change the kaleidoscope segment count.','Add the pattern. Press Play in Live and review the code to see Hydra.'],
     nodes:[node(1,'chords',24,24),node(2,'gain',204,24,[1]),node(3,'play',384,24,[2]),
       node(4,'osc',24,164),node(5,'kaleid',204,164,[4]),node(6,'hue',384,164,[5]),node(7,'screen',564,164,[6])]},
+  {name:'Glass circuit',steps:['Toggle pitches on the pad or change its scale.','Try a different waveform, cutoff or room amount.','Audition the circuit and save it as a pattern.'],
+    nodes:[node(1,'note',30,20,[],{value:'c4 g4 [eb4,ab4] d4 c5 g4 [eb4,f4] d4'}),
+      node(2,'voice',456,48,[1]),node(3,'lpf',724,48,[2],{value:1850}),
+      node(4,'room',456,260,[3],{value:.27}),node(5,'play',724,260,[4])]},
 ]
 
 export function layout(nodes) {

@@ -200,7 +200,7 @@ function ClipSettings({ host, current, recording, waveform, children }) {
 export default function Timeline({
   song, visible, playing, bpm, position, locate, selection, setSelection,
   selected, select, readAsset, mediaRevision, placeRecording, recorder, onTranscribe, onEditRecording,
-  history, travel, update, notify, openFile, setDialog, openCapture, patternMenu, tools, stopForEdit, settingsHost,
+  history, travel, update, notify, openFile, setDialog, openCapture, patternMenu, tools, stopForEdit, settingsHost, dockAudio, targetTrack, hideSamples, timelineLane, setLaneHost, toggleLane,
 }) {
   const [snap, setSnap] = useState(beat / 4)
   const [dialog, showDialog] = useState(null)
@@ -491,6 +491,7 @@ export default function Timeline({
           <Gauge /><span>Tempo & meter</span>
         </button>
         {tools}
+        <button title="Show automation for this channel" aria-label="Show automation" aria-pressed={timelineLane} onClick={toggleLane}><Workflow/><span>Automation</span></button>
         <div className="spacer" />
         <div className="arrange-scale">
           <label title="Snap clip edits and selections to this grid"><span>Snap</span><select aria-label="Snap" value={snap} onChange={e => setSnap(+e.target.value)}>
@@ -500,7 +501,7 @@ export default function Timeline({
           {visible && <ZoomControls value={zoom} onChange={changeZoom} />}
         </div>
       </div>
-      {!!assets.size && <SampleStrip song={song} open={openSamples} place={asset => placeRecording(asset, round(cursor()))} />}
+      {!hideSamples && !!assets.size && <SampleStrip song={song} open={openSamples} place={asset => placeRecording(asset, round(cursor()))} />}
       {!clips.length && !!patterns.length && <div className="arrange-start">
         {populated ? <>
           <button className="primary" onClick={() => apply(...arrangeParts(song, 4, patterns.map(uid)))}>
@@ -567,10 +568,11 @@ export default function Timeline({
             const index = tracks.indexOf(track)
             const { items, count } = railsFor(shown.filter(c => c.trackId === track.id))
             const mix = payload => apply({ type: 'mix', targetId: track.id, payload })
-            return <div className="track-row" key={track.id} data-row={track.id} data-folder={track.folderId}
+            return <React.Fragment key={track.id}><div className="track-row" data-row={track.id} data-folder={track.folderId}
               style={{ '--track': track.color, '--rails': count }}>
               <div className="rail-label">
-                <TrackName {...{ track, index, items, patterns, byPattern }} />
+                <button className="track-name" aria-label={'Select track '+track.name} aria-pressed={targetTrack===track.id}
+                  onClick={()=>select(track.id)}><TrackName {...{ track, index, items, patterns, byPattern }} /></button>
                 <button title="Mute track" aria-label={'Mute track ' + track.name} aria-pressed={!!track.muted}
                   onClick={() => mix({ muted: !track.muted, solo: false })}>M</button>
                 <button title="Solo track" aria-label={'Solo track ' + track.name} aria-pressed={!!track.solo}
@@ -624,6 +626,9 @@ export default function Timeline({
                 })}
               </div>
             </div>
+            {timelineLane && targetTrack===track.id &&
+              <div className="automation-rail" ref={setLaneHost} data-span={span}/>}
+            </React.Fragment>
           })}
           {(!!assets.size || !tracks.length) && <div className="track-row new-row">
             <div className="rail-label"><AudioLines />Audio</div>
@@ -639,7 +644,7 @@ export default function Timeline({
         </div>
       </div>
       <ClipSettings host={visible ? settingsHost : null} current={current} recording={recording}
-        waveform={recording && visible && <RegionEditor key={'wave-' + current.id} clip={current} asset={recording}
+        waveform={!dockAudio && recording && visible && <RegionEditor key={'wave-' + current.id} clip={current} asset={recording}
           {...{ song, selection, select, assets, clips, bpm: clock, readAsset, mediaRevision, edit, apply, notify, onTranscribe, onEditRecording }}
           send={trimFrames => setDialog({ kind: 'make-instrument', asset: recording, trimFrames })} />}>
         {current ? <>

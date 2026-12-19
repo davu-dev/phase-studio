@@ -7,9 +7,9 @@ const stops = [
   ['Workspace', '.playback-mode', 'Choose how to play', 'Live plays unmuted patterns together. Arrange follows clips on a timeline. Switching playback modes stops the transport. Editor opens the source without switching modes.'],
   ['Browser', '.tree, .toggle-tree', 'Find a pattern or sound', 'Open patterns from the project browser. Preview a sound with its waveform or choose its name to edit it. New pattern offers code, piano roll, drums and nodes.'],
   ['Sound design', '.lab-link', 'Shape an instrument', 'Sound Lab lets you layer oscillators, shape filters and play notes. Use Samples to import a recording, label its tempo and key, or turn it into an instrument.'],
-  ['Composition', '.graph-link', 'Build with nodes', 'Connect musical ideas on a canvas. Start a new graph here. To work on an existing pattern, open it in Editor and choose Open in nodes.'],
+  ['Composition', '.graph-link', 'Build with nodes', 'Draw notes on the pads, connect effects and audition the graph. Choose Arrange to place it at the playhead. To work on an existing pattern, open it in Editor and choose Open in nodes.'],
   ['Editing', '.inspector-toggle, .focus-workspace', 'Give an edit more room', 'Select a clip to see timing and channel controls. Use the piano roll or drum grid below to edit linked clips together. Drag a divider to resize, or use Focus and press Escape to restore.'],
-  ['Performance', '.capture-menu', 'Keep a performance', 'In Live, capture pattern and mixer changes as you play. After playback, Capture selection turns recent notes into a muted, editable copy. Record audio in Arrange for a microphone or line input.'],
+  ['Performance', '.capture-menu', 'Keep a performance', 'In Live, capture pattern and mixer changes as you play. After playback, Capture selection turns recent notes into a muted, editable copy. In Arrange, record audio and compare passes in Takes.'],
   ['Save and share', '.export', 'Keep a portable backup', 'Phase saves projects in this browser. Use Export → Project backup to take your work and recordings with you. Find this tour again from the compass or Quick actions.'],
 ]
 
@@ -139,6 +139,10 @@ const explanations = {
   'LFO shape': 'Choose the repeating movement that modulates the target.',
   'LFO target': 'Send the LFO to pitch, volume, filter cutoff or stereo pan.',
   'Keyboard velocity': 'Set how hard the preview keyboard plays each note.',
+  'Devices': 'Adjust the selected track’s effects in signal order. Choose Routing for sends, ducking, buses and freeze.',
+  'Takes': 'Listen to alternate recordings. Select a time range on the ruler to replace just that part.',
+  'Automation': 'Draw changes over time and use Apply lane to save them. In Arrange, show the same curve under the track.',
+  'Nodes': 'Play a modular pattern, connect musical controls and place the result on the timeline.',
   'Visualizer': 'Inspect master or channel audio and see the visuals supplied by running code.',
   'Mixer': 'Balance channels, solo parts and open FX for sends, routing and automation.',
   'Console': 'Read playback messages and jump to code errors.',

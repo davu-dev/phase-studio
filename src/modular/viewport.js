@@ -1,3 +1,4 @@
+import {tileSize} from './circuit.js'
 import {types} from './graph.js'
 import {attach,insertNode} from './patterns.js'
 
@@ -6,10 +7,10 @@ export const minZoom=.03, maxZoom=2.5
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v))
 export const nodePosition=(x,y)=>({x:clamp(Math.round(x),0,6000),y:clamp(Math.round(y),0,4000)})
 
-export function fitNodes(nodes,w,h){
+export function fitNodes(nodes,w,h,circuit=false){
   if(!nodes.length)return {x:0,y:0,z:1}
   const left=Math.min(...nodes.map(n=>n.x)),top=Math.min(...nodes.map(n=>n.y))
-  const dx=Math.max(...nodes.map(n=>n.x+width))-left,dy=Math.max(...nodes.map(n=>n.y+height))-top
+  const dx=Math.max(...nodes.map(n=>n.x+tileSize(n,circuit).w))-left,dy=Math.max(...nodes.map(n=>n.y+tileSize(n,circuit).h))-top
   // Leave enough room for the floating zoom controls and the port hit areas.
   const z=clamp(Math.min((w-60)/dx,(h-85)/dy),minZoom,1.3)
   return {x:(w-z*dx)/2-left*z,y:(h-32-z*dy)/2-top*z,z}
@@ -43,9 +44,11 @@ export function canSpawn(nodes,type,port){
   return port.slot==null?def.inputs.includes(signalKind(port)):def.kind===signalKind(port)
 }
 
-export function freePosition(nodes,x,y){
+export function freePosition(nodes,x,y,circuit=false,type){
   const start=nodePosition(x,y)
-  const clear=p=>nodes.every(n=>Math.abs(n.x-p.x)>=width+24||Math.abs(n.y-p.y)>=height+16)
+  const size=tileSize({type},circuit)
+  const clear=p=>nodes.every(n=>p.x>=n.x+tileSize(n,circuit).w+24 || n.x>=p.x+size.w+24 ||
+    p.y>=n.y+tileSize(n,circuit).h+16 || n.y>=p.y+size.h+16)
   if(clear(start))return start
   const below=nodePosition(start.x,start.y+108)
   if(clear(below))return below
@@ -64,9 +67,9 @@ export function freePosition(nodes,x,y){
 
 // Dragging from an output extends its chain just like Add node. Dragging
 // from an input inserts upstream, retaining its old source whenever possible.
-export function spawnNode(nodes,type,at,port){
+export function spawnNode(nodes,type,at,port,circuit=false){
   if(!canSpawn(nodes,type,port))throw Error('Choose a compatible node.')
-  const {x,y}=freePosition(nodes,at.x,at.y)
+  const {x,y}=freePosition(nodes,at.x,at.y,circuit,type)
   if(!port||port.slot==null)return insertNode(nodes,type,port?.node.id,x,y)
   const {node,slot}=port
   const old=node.inputs[slot]

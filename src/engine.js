@@ -31,6 +31,7 @@ import { patternCode } from './visual/code.js'
 import { scoreInput } from './studio/song.js'
 import { handoff, playback, renderPlan, sampleRate, scheduleWindow, songEnd } from './studio/transport.js'
 import { ticksAt, ticksPerCycle } from './studio/time.js'
+import { listenToBeats } from './studio/metronome.js'
 import { liveContext, releaseAudio, startTransport } from './liveAudio.js'
 
 // A program handles one request at a time. If user JavaScript stalls, kill
@@ -501,10 +502,15 @@ export function getVisualTick() {
   return clockTick(displaySession(),outputTime(context))
 }
 
+export function monitorBeats() {
+  return listenToBeats(()=>({ session:displaySession(),context,monitor }))
+}
+
 export function getLiveBpm() {
   const session = displaySession()
   if (session?.plan.dynamic) return session.plan.rateAt(elapsed(session))*240
   if (session?.plan.mapped) return session.plan.grid.bpm(getTick())
+  return session?.plan.bpm
 }
 
 export async function pauseCheckpoint() {

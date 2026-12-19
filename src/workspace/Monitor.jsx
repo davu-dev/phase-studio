@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { GripHorizontal, Pause, Play, X } from 'lucide-react'
-import { getActiveEvents, getAnalyser, getChannelAnalyser } from '../engine'
+import { GripHorizontal, Pause, Play, PanelBottom, X } from 'lucide-react'
+import { getActiveEvents, getAnalyser, getChannelAnalyser, getLiveBpm } from '../engine'
 import { pitch } from '../visual/code'
 import { baseName, clamp } from '../project'
+import { levels, spectrum, eventHistory } from './analysis'
 import { IconButton } from '../ui'
 
 export const modes = ['Waves','Scope','Spectrum','Spectrogram','Events','Pitch wheel']
@@ -41,7 +42,7 @@ function wheel(ctx, w, h, events) {
   ctx.fill()
 }
 
-function history(ctx, mode, w, h, dpr, analyser, data, events) {
+function spectrogram(ctx, w, h, dpr, analyser, data) {
   // Shift the existing raster once per frame. Retain no events or source audio.
   const step = Math.round(3 * dpr) / dpr
   ctx.save()
@@ -49,19 +50,13 @@ function history(ctx, mode, w, h, dpr, analyser, data, events) {
   ctx.drawImage(ctx.canvas,-step,0,w,h)
   ctx.restore()
   ctx.clearRect(w-step,0,step,h)
-  if (mode === 'Events') {
-    for (const event of events) {
-      const midi = noteOf(event)
-      const y = midi == null ? .92 : clamp((96 - midi) / 84,.03,.86)
-      ctx.fillStyle = midi == null ? '#f3b175' : '#81e4c5'
-      ctx.fillRect(w-step, Math.round(h*y), step, 4)
-    }
-  } else if (analyser) {
+  if (analyser) {
     analyser.getByteFrequencyData(data)
-    const bins = Math.min(analyser.frequencyBinCount, data.length)
     const rows = Math.min(192,h)
     for (let i=0; i<rows; i++) {
-      const v = data[Math.floor(bins ** (i / rows)) - 1] / 255
+      const hz = 20 * 1000 ** (i/rows)
+      const bin = Math.min(analyser.frequencyBinCount-1,Math.round(hz*analyser.fftSize/analyser.context.sampleRate))
+      const v = data[bin] / 255
       ctx.fillStyle = 'hsl(' + (252 - 100*v) + ' 74% ' + (6 + v*70) + '%)'
       ctx.fillRect(w-step, h - (i+1)*h/rows, step, Math.ceil(h/rows))
     }
@@ -72,7 +67,7 @@ export function SourceSelector({ tracks, source, setSource, pinned }) {
   return <select className="monitor-select" aria-label={pinned ? 'Pinned analysis source' : 'Analysis source'} value={source}
     data-tip="Analyze the monitor output or a channel after its fader. The choice does not affect playback."
     onChange={e => setSource(e.target.value)}>
-    <option value="">Master</option>
+    <option value="">Master output</option>
     {tracks.map(track => <option key={track.id} value={track.id}>{baseName(track.name)}</option>)}
   </select>
 }
@@ -83,7 +78,7 @@ export function FreezeButton({ frozen, setFrozen }) {
     onClick={() => setFrozen(!frozen)}>{frozen ? <Play/> : <Pause/>}</IconButton>
 }
 
-export function FloatingMonitor({ playing, tracks, source, setSource, mode, choose, projectId, close }) {
+export function FloatingMonitor({ playing, tracks, source, setSource, mode, choose, projectId, close, dock }) {
   const card = useRef(null)
   const drag = useRef(null)
   const [point, set] = useState(null)
@@ -124,9 +119,10 @@ export function FloatingMonitor({ playing, tracks, source, setSource, mode, choo
         {modes.map(m => <option key={m}>{m}</option>)}
       </select>
       <FreezeButton {...{ frozen, setFrozen }}/>
+      <IconButton title="Open in dock" onClick={dock}><PanelBottom/></IconButton>
       <IconButton title="Unpin visualizer" onClick={close}><X/></IconButton>
     </div>
-    <div className="viz"><Visualizer {...{ playing, mode, source, frozen }}/></div>
+    <div className="viz"><Visualizer {...{ playing, mode, source, frozen, tracks }}/></div>
   </section>,document.body)
 }
 
@@ -170,8 +166,26 @@ function drawWaves(ctx, w, h, time, drive) {
   }
   ctx.globalAlpha = 1
 }
-export function Visualizer({ playing, mode, source, frozen }) {
+const descriptions = {
+  Waves:'Waves respond to level', Scope:'Amplitude over time', Spectrum:'Frequency · Hz / dBFS',
+  Spectrogram:'Frequency history · 20 Hz – 20 kHz', Events:'Played notes and hits · last 8 beats',
+  'Pitch wheel':'Active pitch classes',
+}
+export function MonitorPanel({ children, playing, mode, source, frozen, tracks }) {
+  const meter = useRef()
+  return <>
+    <div className="viz">{children}<Visualizer {...{ playing, mode, source, frozen, tracks, meter }}/></div>
+    <div className="monitor-readout">
+      <strong>{frozen ? 'Frozen' : playing ? 'Live' : 'Monitor'}</strong>
+      <span>{descriptions[mode]}</span><code ref={meter} title="Peak and root mean square level of the selected analysis signal">Peak −∞ dBFS · RMS −∞ dBFS</code>
+    </div>
+  </>
+}
+
+export function Visualizer({ playing, mode, source, frozen, tracks, meter }) {
   const ref = useRef()
+  const trackList = useRef(tracks)
+  trackList.current = tracks
   useEffect(() => {
     if (frozen) return
     const canvas = ref.current,
@@ -181,6 +195,10 @@ export function Visualizer({ playing, mode, source, frozen }) {
       t = 0,
       energy = 0
     const data = new Uint8Array(2048)
+    const samples = new Float32Array(2048)
+    const bins = new Float32Array(1024)
+    const drawEvents = eventHistory()
+    let readAt = -Infinity
     function draw(now = 0, force = false) {
       if (!force && now - then < 32) {
         frame = requestAnimationFrame(draw)
@@ -199,11 +217,18 @@ export function Visualizer({ playing, mode, source, frozen }) {
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       const analyser = playing ? (source ? getChannelAnalyser(source) : getAnalyser()) : null
+      if (meter?.current && now - readAt >= 90) {
+        readAt = now
+        if (analyser) analyser.getFloatTimeDomainData(samples)
+        else samples.fill(0)
+        meter.current.textContent = levels(samples)
+      }
       if (mode === 'Events' || mode === 'Pitch wheel' || mode === 'Spectrogram') {
         const events = mode === 'Spectrogram' || !playing ? [] : getActiveEvents().filter(e => !source || e.trackId === source)
         if (mode === 'Pitch wheel' || force || !playing) ctx.clearRect(0,0,w,h)
         if (mode === 'Pitch wheel') wheel(ctx,w,h,events)
-        else if (playing) history(ctx,mode,w,h,dpr,analyser,data,events)
+        else if (mode === 'Events') drawEvents(ctx,w,h,now,events,trackList.current,noteOf,480 / (getLiveBpm() || 120))
+        else if (playing) spectrogram(ctx,w,h,dpr,analyser,data)
         if (playing) frame = requestAnimationFrame(draw)
         return
       }
@@ -225,6 +250,9 @@ export function Visualizer({ playing, mode, source, frozen }) {
         gradient.addColorStop(1, '#9c88ff')
         ctx.strokeStyle = ctx.fillStyle = gradient
         if (mode === 'Scope') {
+          ctx.fillStyle='#233341'
+          for (let x=0;x<10;x++) ctx.fillRect(x*w/10,0,1,h)
+          for (let y=0;y<6;y++) ctx.fillRect(0,y*h/6,w,y===3?2:1)
           ctx.beginPath()
           ctx.lineWidth = 1.6
           for (let x = 0; x <= w; x++)
@@ -234,12 +262,7 @@ export function Visualizer({ playing, mode, source, frozen }) {
             )
           ctx.stroke()
         } else {
-          const bins = Math.min(analyser?.frequencyBinCount || 0, data.length)
-          if (bins) analyser.getByteFrequencyData(data)
-          for (let x = 5; x < w - 6; x += 7) {
-            const v = bins ? data[Math.floor(Math.pow(bins, x / w)) - 1] / 255 : 0
-            ctx.fillRect(x, h - 7, 4, -Math.max(2, v * (h - 14)))
-          }
+          spectrum(ctx,w,h,analyser,bins,gradient)
         }
       }
       if (playing) frame = requestAnimationFrame(draw)

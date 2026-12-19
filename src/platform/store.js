@@ -135,14 +135,25 @@ async function applyChange(tx, meta, change) {
 
 export function createStore(db) {
   async function start(legacy = loadStudio) {
-    // Check and install inside the same exclusive transaction across all tabs.
+    // Existing libraries never need to synthesize the first-run recordings.
+    // Prepare and verify new media outside IndexedDB. Web Crypto can yield
+    // long enough for an open transaction to commit before the first write.
+    const existing = await db.read(async tx => {
+      if (await tx.get('metadata', 'studio') !== undefined) return readStudio(tx)
+    })
+    if (existing) return existing
+    const raw = await legacy()
+    const { projects, current, starterVersion } = upgradeStudio(raw, uid)
+    if (raw.version !== 2) projects.forEach(checkLive)
+    const assets = (raw.initialMedia ?? []).map(({ asset, bytes }) => ({ id: asset.id, bytes: bytes.slice() }))
+    if (assets.length) await checkAssets(assets, projects.map(song => ({ song })))
+    // Another tab may have finished first. Check again and install the
+    // originals, checkpoints and migration marker in one atomic transaction.
     await db.write(async tx => {
       if (await tx.get('metadata', 'studio') !== undefined) return
       for (const table of ['metadata', 'projects', 'drafts', 'revisions', 'assets'])
         if ((await tx.keys(table)).length) throw Error('Missing migration marker.')
-      const raw = legacy()
-      const { projects, current, starterVersion } = upgradeStudio(raw, uid)
-      if (raw.version !== 2) projects.forEach(checkLive)
+      for (const asset of assets) await tx.put('assets', asset.id, asset.bytes)
       for (const song of projects) await checkpoint(tx, song)
       await tx.put('metadata', 'studio', { version: 2, current, starterVersion, ids: projects.map(p => p.id) })
     })
