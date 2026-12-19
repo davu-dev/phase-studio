@@ -219,3 +219,38 @@ test('desktop transport follows the selection loop and schedules monitor clicks'
   const beats=await page.evaluate(()=>window.beats)
   expect(beats.some((beat,i)=>i && Math.abs(beat.time-beats[i-1].time-60/124)<.01)).toBe(true)
 })
+
+test('dock and Mix workspace share vertical faders, stereo meters and gain', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900})
+  await page.goto('/')
+  await button(page,'Skip tour').click()
+  await button(page,'Mixer').click()
+  const mixer=page.getByRole('region',{name:'Mixer'})
+  const fader=mixer.getByRole('slider',{name:'Pulse Drums level'})
+  const timeline=page.locator('.timeline')
+  async function vertical() {
+    await expect(mixer.locator('.console-level[aria-orientation=vertical]')).toHaveCount(10)
+    await expect(mixer.locator('.strip-fader .mix-peak')).toHaveCount(20)
+    await expect(fader).toBeInViewport({ratio:.95})
+    const {height,width}=await fader.boundingBox()
+    expect(height).toBeGreaterThan(2*width)
+  }
+  await expect(timeline).toBeVisible()
+  await vertical()
+  const original=await fader.inputValue()
+  await fader.press('ArrowDown')
+  const changed=await fader.inputValue()
+  expect(+changed).toBeLessThan(+original)
+  await button(page,'Mix workspace').click()
+  await expect(timeline).toBeHidden()
+  await vertical()
+  await expect(fader).toHaveValue(changed)
+  await button(page,'Restore panel').click()
+  await expect(timeline).toBeVisible()
+  await expect(fader).toHaveValue(changed)
+  for (const width of [1280,820,375,320]) {
+    await page.setViewportSize({width,height:740})
+    await vertical()
+    expect(await mixer.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+  }
+})

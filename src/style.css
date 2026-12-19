@@ -821,64 +821,9 @@ input::-webkit-outer-spin-button {
   padding: 10px var(--padding);
   user-select: text;
 }
-.mixer-strip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 45px;
-  border-bottom: 1px solid #ffffff08;
-}
-.mixer-strip span {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #cbccd2;
-  width: clamp(100px, 20%, 220px);
-  font-size: .85rem;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.mixer-strip b { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-weight: 500 }
-.mixer-strip i {
-  flex-shrink: 0;
-  display: block;
-  width: 5px;
-  height: 19px;
-  border-radius: 2px;
-  background: var(--track);
-  opacity: 0.45;
-  transition: opacity 0.08s;
-}
-.mixer-strip i.lit:not(.off) {
-  opacity: 1;
-  box-shadow: 0 0 6px var(--track);
-}
-.mixer-strip button {
-  width: 30px;
-  height: 28px;
-  border: 1px solid #36373c;
-  border-radius: 5px;
-  color: var(--muted);
-  background: var(--bar);
-  font-size: .75rem;
-}
-.mixer-strip button[aria-pressed='true'] {
-  color: #101113;
-  background: var(--track);
-}
-.mixer-strip .range {
-  margin-left: 16px;
-  flex: 1;
-}
-.mixer-strip small,
 .log-list {
   font: 12px/1.6 var(--mono);
   color: var(--muted);
-}
-.mixer-strip small {
-  text-align: right;
-  width: 48px;
 }
 .log-list > div {
   display: flex;

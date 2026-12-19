@@ -144,7 +144,7 @@ const explanations = {
   'Automation': 'Draw changes over time and use Apply lane to save them. In Arrange, show the same curve under the track.',
   'Nodes': 'Play a modular pattern, connect musical controls and place the result on the timeline.',
   'Visualizer': 'Inspect master or channel audio and see the visuals supplied by running code.',
-  'Mixer': 'Balance channels, solo parts and open FX for sends, routing and automation.',
+  'Mixer': 'Drag faders up or down. Scroll sideways to reach more channels. Open FX for routing or maximize to see the full mixer.',
   'Console': 'Read playback messages and jump to code errors.',
   'Visualization': 'Choose a waveform, frequency view or played-note display. Code views appear when supported.',
   'Maximize panel': 'Fill the workspace with this panel. Escape returns to the previous split.',

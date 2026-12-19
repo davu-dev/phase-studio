@@ -283,7 +283,7 @@ function StudioView({ initial, store }) {
   const [panel, setPanel] = useState(() => openingClip(project) ? 'Clip' : project.mode === 'arrange' ? '' : 'Visualizer'),
     [expanded, setExpanded] = useState(false)
   const dockHeight = Math.round(Math.min(340, innerHeight * (panel === 'Clip' ? 0.34 : width <= 680 ? 0.265 : innerHeight <= 780 ? 0.27 : 0.32)))
-  const height = sizes.bottom ?? dockHeight
+  const height = sizes.bottom ?? (panel === 'Mixer' ? clamp(Math.round(innerHeight * .36),245,380) : dockHeight)
   const [space, setSpace] = useState(innerHeight)
   const maxHeight = Math.max(110, Math.floor(Math.min(space * .55, space - 215)))
   const [labBrowser,showLabBrowser] = useState(false)

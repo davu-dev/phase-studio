@@ -123,7 +123,6 @@
   .file-tab:not(.active) .icon { display: none }
   .file-tab .icon { width: 26px; height: 32px }
   .blank-pattern { left: 43px; right: 14px }
-  .mixer-strip .range { margin-left: 0; min-width: 32px }
   .dialog-content { padding: 16px }
   .dialog-content footer { flex-wrap: wrap }
   .snippets button { grid-template-columns: 74px 1fr 13px }
@@ -255,10 +254,6 @@
 }
 @media (max-width: 500px) {
   .mixer { padding: 6px 9px }
-  .mixer-strip { gap: 5px }
-  .mixer-strip span { width: 26%; gap: 6px; font-size: .78rem }
-  .mixer-strip button { width: 29px; height: 30px }
-  .mixer-strip small { width: 36px; font-size: .7rem }
   .action-results button small { max-width: 42%; white-space: normal; text-align: right }
 }
 

@@ -12,7 +12,7 @@ function Peak({id,playing,side}) {
   useEffect(()=>{
     const el=ref.current
     let clip=0
-    const meter=side==null?id:{id,side}
+    const meter={id,side}
     function read(){
       const peak=playing?mixPeak(meter):0
       if(peak>=1) clip=Date.now()+1250
@@ -26,7 +26,7 @@ function Peak({id,playing,side}) {
     const timer=setInterval(read,50)
     return ()=>clearInterval(timer)
   },[playing,id,side])
-  return <div ref={ref} className="mix-peak" aria-label={side==null?'Signal peak':side?'Right peak':'Left peak'}/>
+  return <div ref={ref} className="mix-peak" aria-label={side?'Right peak':'Left peak'}/>
 }
 
 function Strip({row,change}) {
@@ -143,7 +143,7 @@ function ConsoleStrip({row,track,change,playing,audible,selected,open,buses,save
   return <div className={'console-strip'+(track?' channel':'')+(master?' master-fader':'')}
     data-selected={selected} style={{'--track':row.color??(master?'#91dfcf':'#bdb4e9')}}>
     <button className="strip-name" aria-label={track?'Select '+row.name:routing}
-      title={track?'Select '+row.name+' and show its devices':routing}
+      title={track?'Select '+row.name:routing}
       onClick={()=>track?select():open()}>
       <i data-track={track?row.id:undefined} className={audible?'':'off'}><Icon size={13}/></i><strong>{name}</strong>
     </button>
@@ -161,13 +161,20 @@ function ConsoleStrip({row,track,change,playing,audible,selected,open,buses,save
         onClick={()=>change({muted:!row.muted,...(track&&{solo:false})})}>M</button>
       {track&&<button title={'Solo '+row.name} aria-label={'Solo '+row.name} aria-pressed={row.solo}
         onClick={()=>change({solo:!row.solo,muted:false})}>S</button>}
-      <button title={track?routing:'Open '+routing} aria-expanded={processing} onClick={()=>open()}>FX</button>
+      <button title={track?routing:'Open '+routing} aria-label={track?routing:'Open '+routing} aria-expanded={!!processing} onClick={()=>open()}>FX</button>
     </div>
     <div className="strip-fader">
       <div aria-hidden="true">{[0,-12,-24,-36,-48].map(n=><small key={n}>{n}</small>)}</div>
       <input type="range" className="console-level" orient="vertical" aria-orientation="vertical"
         min="-49" max="0" step=".1" value={Math.max(-49,level)} aria-valuetext={text}
         aria-label={row.name+' level'} title={row.name+' · '+text+' · double-click for unity gain'}
+        onKeyDown={e=>{
+          // Keep the old mixer’s one-percent nudges. Up and down adjust dB.
+          if (e.key!=='ArrowLeft' && e.key!=='ArrowRight') return
+          e.preventDefault()
+          const percent=Math.round(volume*100)+(e.key==='ArrowRight'?1:-1)
+          change({volume:Math.min(100,Math.max(0,percent))/100})
+        }}
         onDoubleClick={()=>change({volume:1})} onChange={e=>change({volume:+e.target.value===-49?0:10**(+e.target.value/20)})}/>
       <Peak id={row.id} playing={playing} side={0}/>
       <Peak id={row.id} playing={playing} side={1}/>
@@ -210,6 +217,12 @@ export default function Mixer({ files, onMix, playing, lanes = [], saveLane, son
     }, 50)
     return () => clearInterval(timer)
   }, [playing])
+  useEffect(()=>{
+    if (expanded==null || !details.current) return
+    // The routing controls sit beside the faders on desktop and below them on phones.
+    details.current.scrollTop=0
+    details.current.scrollIntoView({block:'nearest'})
+  },[expanded,expandedView])
   const groupForm=<form className="mix-group" onSubmit={e=>{
         e.preventDefault()
         saveLane({type:'createGroup',targetId:song.id,payload:{id:uid(),name:name.trim()}})
@@ -219,108 +232,48 @@ export default function Mixer({ files, onMix, playing, lanes = [], saveLane, son
         <button className="secondary" disabled={!name.trim()||/^[.]+$|[<>:"/\\|?*]/.test(name)}>Add group</button>
       </form>
   const outputs=[...song.buses,{name:'Master',...song.master}]
-  if(expandedView){
-    const wet=returns.map(r=>({...song.master[r.field],...r}))
-    const output=[...outputs,...wet].find(row=>row.id===expanded)
-    const track=files.find(f=>f.id===expanded)
-    const selected=files.find(f=>f.id===(onSelectTrack?target:picked??target))??files[0]
-    const change=(row,payload)=>saveLane(row.field
-      ? {type:'outputMix',targetId:'master',payload:{[row.field]:{...song.master[row.field],...payload}}}
-      : {type:'outputMix',targetId:row.id,payload})
-    function select(id) {
-      setExpanded(null)
-      pick(id)
-      showRack(true)
-      onSelectTrack?.(id)
-    }
-    const panel=track??output
-    const device=!panel&&rack&&selected&&renderDevice?.(selected.id)
-    return <div className="mixer desk-view" ref={container} aria-label="Mixer" role="region">
-      <div className="desk-bar">
-        <b>Mixer</b><span>{files.length} {files.length===1?'track':'tracks'}</span>
-        <span>{song.buses.length} {song.buses.length===1?'group':'groups'} · 2 returns</span>
-        {groupForm}
-        {renderDevice&&selected&&<button aria-pressed={!!device} title="Show or hide the selected track’s device chain"
-          onClick={()=>{setExpanded(null);showRack(!device)}}><SlidersHorizontal/>Device chain{device?<ChevronDown/>:<ChevronUp/>}</button>}
-        {onShowAutomation&&selected&&<button title={'Edit automation for '+selected.name}
-          onClick={()=>onShowAutomation(selected.id)}><Spline/>Automation</button>}
-      </div>
-      <div className="desk-bank">
-        {files.map(row=><ConsoleStrip key={row.id} {...{row,playing,saveLane,song}} track buses={song.buses}
-          selected={panel?track===row:selected===row} processing={track===row} select={()=>select(row.id)}
-          audible={playing&&mixLevel(row,files)} change={fields=>onMix(row,fields)}
-          open={field=>{onSelectTrack?.(row.id);pick(row.id);openStrip(row.id,field)}}/>)}
-        {[...song.buses,...wet,outputs.at(-1)].map(row=><ConsoleStrip key={row.field?'wet:'+row.field:'output:'+row.id}
-          {...{row,playing,saveLane}} selected={output===row} processing={output===row}
-          change={fields=>change(row,fields)} open={field=>openStrip(row.id,field)}/>)}
-      </div>
-      {panel&&<section className="desk-details" ref={details} style={{'--track':panel.color}}>
-        <div><strong>{panel.name} · Processing</strong><button onClick={()=>setExpanded(null)}>Close</button></div>
-        {track?<Routing key={track.id} {...{track,files,onMix,lanes,saveLane,song,freeze,playing}}/>:
-          <div className="mix-routing"><Strip row={output} change={fields=>change(output,fields)}/>
-            {!output.field&&output.id!=='master'&&<button className="secondary" onClick={()=>saveLane({type:'removeGroup',targetId:output.id})}>Dissolve group</button>}
-          </div>}
-      </section>}
-      {device&&<div className="desk-devices">{device}</div>}
-    </div>
+  const wet=returns.map(r=>({...song.master[r.field],...r}))
+  const output=[...outputs,...wet].find(row=>row.id===expanded)
+  const track=files.find(f=>f.id===expanded)
+  const selected=files.find(f=>f.id===(onSelectTrack?target:picked??target))??files[0]
+  const change=(row,payload)=>saveLane(row.field
+    ? {type:'outputMix',targetId:'master',payload:{[row.field]:{...song.master[row.field],...payload}}}
+    : {type:'outputMix',targetId:row.id,payload})
+  function select(id) {
+    setExpanded(null)
+    pick(id)
+    showRack(true)
+    if(id!==target) onSelectTrack?.(id)
   }
-  return (
-    <div className="mixer" ref={container} aria-label="Mixer" role="region">
-      {!files.length && <p className="console-empty">Add a pattern or place audio on the timeline to start mixing.</p>}
-      {files.map((f) => (
-        <div key={f.id} style={{ '--track': f.color }}>
-          <div className="channel mixer-strip">
-            <span title={f.name}>
-              <i data-track={f.id} className={playing && mixLevel(f, files) ? '' : 'off'} />
-              <b>{f.name.replace(/\.strudel$/i, '') || f.name}</b>
-            </span>
-            <button
-              title={'Mute ' + f.name} aria-label={'Mute ' + f.name}
-              aria-pressed={f.muted}
-              onClick={() => onMix(f, { muted: !f.muted, solo: false })}
-            >
-              M
-            </button>
-            <button
-              title={'Solo ' + f.name} aria-label={'Solo ' + f.name}
-              aria-pressed={f.solo}
-              onClick={() => onMix(f, { solo: !f.solo, muted: false })}
-            >
-              S
-            </button>
-            <button
-              title={'Sends and routing for ' + f.name}
-              aria-label={'Sends and routing for ' + f.name}
-              className={f.reverbSend || f.delaySend || f.duckFrom || f.busFrom ? 'routed' : ''}
-              aria-expanded={expanded === f.id}
-              onClick={() => setExpanded(expanded === f.id ? null : f.id)}
-            >
-              FX
-            </button>
-            <Range title={f.name + ' level'} value={f.volume} onChange={(volume) => onMix(f, { volume })} />
-            <Peak id={f.id} playing={playing}/>
-            <small>{Math.round(f.volume * 100)}%</small>
-          </div>
-          {expanded === f.id && <Routing track={f} files={files} onMix={onMix} lanes={lanes} saveLane={saveLane} {...{song,freeze,playing}} />}
-        </div>
-      ))}
-      {outputs.map(row=>{
-        const change=payload=>saveLane({type:'outputMix',targetId:row.id,payload})
-        return <div className="mix-output" key={row.id}>
-          <div className="mixer-strip">
-            <span><b>{row.name}</b></span>
-            <button aria-label={'Mute '+row.name} aria-pressed={!!row.muted} onClick={()=>change({muted:!row.muted})}>M</button>
-            <button aria-label={row.name+' processing'} aria-expanded={expanded===row.id} onClick={()=>setExpanded(expanded===row.id?null:row.id)}>FX</button>
-            <Range title={row.name+' level'} value={row.volume??1} onChange={volume=>change({volume})}/>
-            <Peak id={row.id} playing={playing}/>
-            <small>{Math.round((row.volume??1)*100)}%</small>
-          </div>
-          {expanded===row.id && <div className="mix-routing"><Strip {...{row,change}}/>
-            {row.id!=='master'&&<button className="secondary" onClick={()=>saveLane({type:'removeGroup',targetId:row.id})}>Dissolve group</button>}
-          </div>}
-        </div>
-      })}
+  const panel=track??output
+  const device=expandedView&&!panel&&rack&&selected&&renderDevice?.(selected.id)
+  return <div className={'mixer desk-view'+(expandedView?'':' docked-mixer')} ref={container} aria-label="Mixer" role="region">
+    <div className="desk-bar">
+      {expandedView && <b>Mixer</b>}<span>{files.length} {files.length===1?'track':'tracks'}</span>
+      <span>{song.buses.length} {song.buses.length===1?'group':'groups'} · 2 returns</span>
       {groupForm}
+      {expandedView&&renderDevice&&selected&&<button aria-pressed={!!device} title="Show or hide the selected track’s device chain"
+        onClick={()=>{setExpanded(null);showRack(!device)}}><SlidersHorizontal/>Device chain{device?<ChevronDown/>:<ChevronUp/>}</button>}
+      {expandedView&&onShowAutomation&&selected&&<button title={'Edit automation for '+selected.name}
+        onClick={()=>onShowAutomation(selected.id)}><Spline/>Automation</button>}
     </div>
-  )
+    <div className="desk-bank" aria-label="Channel strips" role="group">
+      {!files.length && <p className="console-empty">Add a pattern or place audio on the timeline to start mixing.</p>}
+      {files.map(row=><ConsoleStrip key={row.id} {...{row,playing,saveLane,song}} track buses={song.buses}
+        selected={panel?track===row:selected===row} processing={track===row} select={()=>select(row.id)}
+        audible={playing&&mixLevel(row,files)} change={fields=>onMix(row,fields)}
+        open={field=>{if(row.id!==target) onSelectTrack?.(row.id);pick(row.id);openStrip(row.id,field)}}/>)}
+      {[...song.buses,...wet,outputs.at(-1)].map(row=><ConsoleStrip key={row.field?'wet:'+row.field:'output:'+row.id}
+        {...{row,playing,saveLane}} selected={output===row} processing={output===row}
+        change={fields=>change(row,fields)} open={field=>openStrip(row.id,field)}/>)}
+    </div>
+    {panel&&<section className="desk-details" ref={details} style={{'--track':panel.color}}>
+      <div><strong>{panel.name} · Processing</strong><button onClick={()=>setExpanded(null)}>Close</button></div>
+      {track?<Routing key={track.id} {...{track,files,onMix,lanes,saveLane,song,freeze,playing}}/>:
+        <div className="mix-routing"><Strip row={output} change={fields=>change(output,fields)}/>
+          {!output.field&&output.id!=='master'&&<button className="secondary" onClick={()=>saveLane({type:'removeGroup',targetId:output.id})}>Dissolve group</button>}
+        </div>}
+    </section>}
+    {device&&<div className="desk-devices">{device}</div>}
+  </div>
 }
