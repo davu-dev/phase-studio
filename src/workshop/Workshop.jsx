@@ -20,12 +20,23 @@ const tools = {
   generate: ['Variations', Dices],
   playing: ['Playing tools', KeyboardMusic],
 }
+const help = {
+  rack: 'Order effects, map macros and connect modulation to synth, effect or layer controls.',
+  hybrid: 'Blend up to four synths, engines or samples. Set key ranges, velocity zones and layer effects.',
+  vocals: 'Open the recording editor to process vocals, detect syllables and map chops to pads.',
+  engines: 'Choose wavetable oscillators, granular, spectral, additive or physical modeling.',
+  drums: 'Design a drum or a procedural texture from a repeatable seed.',
+  generate: 'Lock parameters, generate variations and recall previous seeds.',
+  playing: 'Set scale, chord, arpeggiator and glide. Capture keyboard notes into Piano Roll.',
+}
 export function Toolbox({ open, patch }) {
   const d = patch.design
+  const activeSource = d?.layers.length ? 'hybrid' : d?.engine ?
+    (['drum', 'texture'].includes(d.engine.type) ? 'drums' : 'engines') : null
   return (
     <div className="ws-tools" role="group" aria-label="Sound design">
       {Object.entries(tools).map(([key, [name, Icon]]) => (
-        <button key={key} onClick={() => open(key)}>
+        <button key={key} onClick={() => open(key)} title={help[key]} data-source={key === activeSource || undefined}>
           <Icon />
           {name}
           {key === 'rack' && d?.rack.length > 0 ? ' · ' + d.rack.length : ''}
@@ -187,6 +198,7 @@ export default function Workshop({
                 .map(([k, [title]]) => (
                   <button
                     key={k}
+                    title={help[k]}
                     aria-pressed={page === k}
                     onClick={() => {
                       if (page !== k) {

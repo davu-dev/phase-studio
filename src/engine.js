@@ -18,7 +18,7 @@ import { discardDough } from './strudel/extensions/dough/host.js'
 import { voices } from './strudel/instruments.js'
 import { drumNames } from './synthDrums.js'
 import { createSynth, supportsSound } from './synth.js'
-import { regionAt, regionTicks, scheduleRegion } from './sampler/regions.js'
+import { regionAt, regionTicks, scheduleRegion, sourceRate } from './sampler/regions.js'
 import { mixLevel, mixTracks } from './project.js'
 import { orbitGroup } from './mix/orbits.js'
 import { fxReader } from './mix/automation.js'
@@ -210,6 +210,7 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
     },
     mix: routing.mix,
     peak: routing.peak,
+    analyse: routing.analyse,
     write: routing.write,
     schedule(events, origin, bpm, trace, plan, from, until) {
       routing.schedule(events,origin,plan,from,until)
@@ -251,7 +252,7 @@ function mixer(context, destination, song, media, levels = Object.create(null), 
             {...source,start:event.launchStart,length:event.launchEnd-event.launchStart}
           const region = regionAt(clip, assets.get(event.value.assetId), tick, clock)
           if (!region) continue
-          region.frames = Math.min(region.frames, remaining * buffer.sampleRate)
+          region.frames = Math.min(region.frames, remaining * sourceRate(buffer, region))
           const voice = scheduleRegion(context, buffer, region, when, channel)
           regions.set(key, voice)
           voice.source.onended = () => regions.delete(key)
@@ -467,6 +468,9 @@ function enableAudio(signal) {
   return startTransport(context, signal)
 }
 
+export function getChannelAnalyser(id) {
+  return displaySession()?.graph.analyse(id) ?? null
+}
 export function getAnalyser(id) {
   if (id != null) return displaySession()?.graph.tap(id)
   return analyser ?? null
@@ -812,7 +816,7 @@ async function pump(session, lead) {
     while (queue.length && queue[0].until <= from) {
       const missed = queue.shift()
       missed.events.forEach(discardDough)
-      if (queue.length) graph.schedule(missed.events.filter(e => e.sourceFrame != null), origin, plan.bpm)
+      if (queue.length) graph.schedule(missed.events.filter(e => e.sourceFrame != null), origin, plan.bpm, null, plan)
     }
     const ready = queue.shift()
     if (ready?.loading) {

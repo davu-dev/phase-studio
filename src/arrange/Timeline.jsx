@@ -8,22 +8,57 @@ import { FolderRow, folderRows, TrackFolders } from './TrackFolders.jsx'
 import { Conductor, MapStrip } from './Conductor.jsx'
 import { gridFor } from '../studio/conductor.js'
 import { CsoundNotes } from './CsoundNotes.jsx'
-import ZoomControls from '../ZoomControls.jsx'
+import ZoomControls, { useWheelZoom, zoomLevel } from '../ZoomControls.jsx'
 import RegionEditor, { ClipWaveform, SampleStrip, sampleDrop, useOverviews } from '../sampler/RegionEditor'
+import { regionMode, resizeRegion } from '../sampler/regions'
+import { musicalTags } from '../musicTags.js'
 import { PatternIcon } from '../visual/CodePreview'
 import { IconButton, MenuButton } from '../ui'
-import { uid, baseName, cleanName, mixLevel } from '../project'
+import { uid, baseName, cleanName, mixLevel, clamp } from '../project'
 import { getTick, getVisualTick } from '../engine'
 import { PatternPreview, usePreviews } from './PatternPreview.jsx'
 import { ticksPerBeat as beat, ticksPerCycle as bar } from '../studio/time'
 import { checkLoop, songEnd } from '../studio/transport'
 import { addClip, arrangeParts, clipEdit, makeIndependent, moveClip, newClip, splitClip } from './placements'
 import './timeline.css'
+import './region-speed.css'
 
 const beats = tick => +(tick / beat).toFixed(4)
 const title = p => baseName(p.name) || p.name
 const remove = item => ({ type: 'remove', targetId: item.id })
 const snaps = [[-1, 'Bar'], [0, 'Beat'], [beat, '1/4'], [beat / 2, '1/8'], [beat / 4, '1/16'], [1, 'Free']]
+
+const edgeModes = [
+  ['trim', 'Trim', 'Keep original speed. Extending past the recording adds silence.'],
+  ['loop', 'Loop', 'Repeat the trimmed source at its original pitch.'],
+  ['repitch', 'Repitch', 'Stretch one pass. Longer plays lower, shorter plays higher.'],
+]
+const alternateMode = clip => regionMode(clip) === 'repitch' ? 'trim' : 'repitch'
+function speedLabel(clip) {
+  const rate = clip.region?.playbackRate ?? 1
+  const shift = +(12 * Math.log2(rate)).toFixed(2)
+  return `${+rate.toFixed(3)}× · ${shift > 0 ? '+' : ''}${shift} st`
+}
+
+function RegionSpeed({ clip, asset, grid, change, error }) {
+  const mode = regionMode(clip)
+  const { bpm, key } = musicalTags(asset)
+  return <div className="region-speed">
+    <div className="region-modes" role="group" aria-label="Audio edge mode">
+      {edgeModes.map(([id, name, hint]) =>
+        <button key={id} aria-pressed={mode === id} title={hint}
+          aria-keyshortcuts={id === 'repitch' ? 'Shift+R' : undefined}
+          onClick={() => change(id)}>{name}</button>)}
+    </div>
+    <output title="Playback speed and pitch change in semitones" aria-label="Playback speed and pitch">{speedLabel(clip)}</output>
+    <span className="region-meta">Grid {+grid.bpm(clip.start).toFixed(2)} BPM</span>
+    {(bpm || key) && <span className="region-meta">Source {[bpm && bpm + ' BPM', key].filter(Boolean).join(' · ')}</span>}
+    {error ? <span className="failure" role="alert">{error}</span> :
+      <span className="region-key" title={edgeModes.find(m => m[0] === mode)[2]}>
+        {mode === 'repitch' ? 'One pass · longer plays lower' : 'Alt / Option-drag to repitch'} · ⇧ R
+      </span>}
+  </div>
+}
 
 function duration({ start, length: ticks }, grid, mapped) {
   if (mapped) {
@@ -174,13 +209,14 @@ export default function Timeline({
   const bounds = r => ({ left: percent(r.start), width: percent(r.end - r.start) })
   // Keep the playhead in place while zooming. If it's offscreen, keep the
   // middle of the visible music in place, excluding the sticky track labels.
-  function changeZoom(next) {
+  useWheelZoom(scroll, (closer, x) => changeZoom(zoomLevel(zoom, closer), x - ruler.current.offsetLeft))
+  function changeZoom(next, anchor) {
     if (next === zoom) return
     const { scrollLeft, clientWidth } = scroll.current
     const width = clientWidth - ruler.current.offsetLeft
     const scale = ruler.current.getBoundingClientRect().width / span
     const x = cursor() * scale - scrollLeft
-    const offset = x >= 0 && x < width ? x : width / 2
+    const offset = anchor == null ? (x >= 0 && x < width ? x : width / 2) : clamp(anchor, 0, width)
     zoomAnchor.current = { tick: (scrollLeft + offset) / scale, offset }
     setZoom(next)
   }
@@ -206,6 +242,11 @@ export default function Timeline({
   }
   function edit(payload) {
     apply(clipEdit(active, payload))
+  }
+  function resize(length, mode) {
+    try {
+      edit(recording ? resizeRegion(active, recording, clock, length, mode) : { length })
+    } catch (e) { notify(e.message) }
   }
   function closeClipSettings() {
     focusedClip.current?.focus({ preventScroll: true })
@@ -254,7 +295,8 @@ export default function Timeline({
     switch (e.key.toLowerCase()) {
       case 'arrowleft':
       case 'arrowright':
-        edit(e.shiftKey ? { length: Math.max(1, active.length + delta) } : { start: Math.max(0, active.start + delta) })
+        if (e.shiftKey) resize(Math.max(1, active.length + delta))
+        else edit({ start: Math.max(0, active.start + delta) })
         break
       case 'arrowup':
       case 'arrowdown': {
@@ -268,7 +310,11 @@ export default function Timeline({
       case 'delete':
       case 'backspace': apply(remove(active)); break
       case 'd': duplicate(); break
-      case 'r': duplicate(true); break
+      case 'r':
+        if (recording && e.shiftKey) {
+          if (!e.repeat) resize(active.length, alternateMode(active))
+        } else duplicate(true)
+        break
       case 's': split(); break
       case 'm': edit({ muted: !active.muted }); break
       case 'escape': closeClipSettings(); break
@@ -304,11 +350,15 @@ export default function Timeline({
         if (clip) {
           const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-row]')
           const trackId = row?.dataset.row ?? clip.trackId
-          const next = action === 'resize'
-            ? { ...clip, length: !mapped && snap > 0 ? Math.max(snap, round(clip.length + delta))
-                : Math.max(snapBounds(clip.start).right, round(clip.start + clip.length + delta)) - clip.start }
-            : { ...clip, trackId, start: round(clip.start + delta) }
-          this.result = { clip: next }
+          if (action === 'resize') {
+            const length = !mapped && snap > 0 ? Math.max(snap, round(clip.length + delta))
+              : Math.max(snapBounds(clip.start).right, round(clip.start + clip.length + delta)) - clip.start
+            const mode = e.altKey || event.altKey ? alternateMode(clip) : regionMode(clip)
+            try {
+              const edits = clip.assetId ? resizeRegion(clip, assets.get(clip.assetId), clock, length, mode) : { length }
+              this.result = { clip: { ...clip, ...edits }, edits }
+            } catch (error) { this.result = { clip, error: error.message } }
+          } else this.result = { clip: { ...clip, trackId, start: round(clip.start + delta) } }
         } else if (action === 'ruler') {
           this.result = { range: { start: Math.min(start, at), end: Math.max(start, at) } }
         } else {
@@ -326,7 +376,8 @@ export default function Timeline({
           if (action === 'ruler') locate(+(e.target.dataset.tick ?? start))
         } else if (result.clip) {
           const next = result.clip
-          if (action === 'resize') apply(clipEdit(clip, { length: next.length }))
+          if (result.error) notify(result.error)
+          else if (action === 'resize') apply(clipEdit(clip, result.edits))
           else apply(moveClip(clip, next.trackId, next.start))
         } else if (result.loop) changeLoop(result.loop)
         else if (result.range.end > result.range.start) {
@@ -506,7 +557,11 @@ export default function Timeline({
                     <span className="clip-name">{title(source)}</span>
                     {!asset && <PatternPreview clip={clip} previews={previews} label={(clip.muted ? 'Muted · ' : '')+length}/>}
                     {asset && <ClipWaveform {...{ clip, asset, bpm: clock, overviews }} />}
-                    <i className="resize-edge" title="Resize clip" />
+                    {asset && clip.region?.playbackRate != null &&
+                      <small className="repitch-tag" aria-hidden="true">{speedLabel(clip)}</small>}
+                    <i className="resize-edge" title={asset
+                      ? (regionMode(clip) === 'repitch' ? 'Repitch · Alt / Option-drag to trim' : 'Resize · Alt / Option-drag to repitch')
+                      : 'Resize clip'} />
                   </button>
                 })}
               </div>
@@ -552,7 +607,7 @@ export default function Timeline({
             <Position grid={grid} name="Start" tick={current.start} onChange={start => edit({ start })} />
             <NumberField name={mapped ? 'Length in quarter notes' : 'Length in beats'} label={mapped ? 'Length (♩)' : 'Length (beats)'}
               hint={mapped ? 'Length in quarter notes' : 'Four beats make one bar'} min={0.001} step={0.25} value={beats(current.length)}
-              onChange={v => edit({ length: Math.round(v * beat) })} />
+              onChange={v => resize(Math.round(v * beat))} />
             <NumberField name={recording ? 'Offset in frames' : 'Offset in ticks'} label={recording ? 'Slip (frames)' : 'Offset (ticks)'}
               hint={recording ? 'Start at this frame in the recording without moving the clip' : `Shift the pattern within the clip. One quarter note is ${beat} ticks.`}
               value={current.offset} onChange={offset => edit({ offset })} />
@@ -563,6 +618,8 @@ export default function Timeline({
               <option value="local">From clip start</option><option value="song">Follow timeline</option>
             </select></label>}
           </div>
+          {recording && <RegionSpeed clip={current} asset={recording} grid={grid} error={preview?.error}
+            change={mode => resize(current.length, mode)} />}
           {recording && visible && <RegionEditor key={'wave-' + current.id} clip={current} asset={recording}
             {...{ song, selection, select, assets, clips, bpm: clock, readAsset, mediaRevision, edit, apply, notify, onTranscribe, onEditRecording }}
             send={trimFrames => setDialog({ kind: 'make-instrument', asset: recording, trimFrames })} />}

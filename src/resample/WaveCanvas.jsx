@@ -1,3 +1,4 @@
+import { useWheelZoom } from '../ZoomControls'
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Expand, Plus, Scan, Trash2, ZoomIn, ZoomOut } from 'lucide-react'
 import { IconButton } from '../ui'
@@ -108,6 +109,11 @@ export default function WaveCanvas({ audio, range, setRange, mode, points = [], 
   const percent = value => value + '%'
   const map = point => xAt(point.x) + ',' + yAt(point.y)
   const outline = envelope && [{ x: 0, y: points[0]?.y ?? 0 }, ...points, { x: 1, y: points.at(-1)?.y ?? 0 }]
+  const plot = useRef()
+  useWheelZoom(plot, (closer, x, pixels) => {
+    const next = clamp(closer ? Math.ceil(width / 2) : width * 2, 1, length)
+    setView({ width:next, left: Math.round(left + x / pixels * (width - next)) })
+  })
   function zoom(next) {
     const center = left <= start && end <= right ? (start + end) / 2 : left + width / 2
     setView({ width: clamp(next, 1, length), left: Math.round(center - next / 2) })
@@ -215,7 +221,7 @@ export default function WaveCanvas({ audio, range, setRange, mode, points = [], 
         <IconButton title="Show all" onClick={() => setView(null)}><Expand /></IconButton>
       </div>
     </div>
-    <div className="wc-plot" data-mode={mode} onPointerDown={begin} onPointerMove={change}
+    <div className="wc-plot" ref={plot} data-mode={mode} onPointerDown={begin} onPointerMove={change}
       onLostPointerCapture={e => {
         if (!e.currentTarget.hasPointerCapture(e.pointerId)) drag.current = null
       }}>

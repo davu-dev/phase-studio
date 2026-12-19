@@ -1,6 +1,6 @@
 import { playedEvents } from '../arrange/played.js'
 import { addWindowEvent } from '../query-program.js'
-import { regionAt, regionTicks } from '../sampler/regions.js'
+import { regionAt, regionTicks, sourceRate } from '../sampler/regions.js'
 import { sampleKey } from '../strudel/sampleRegistry.js'
 import { compileSet } from '../strudel/modules.js'
 import { eventGain, soundKey } from '../synthVoices.js'
@@ -12,7 +12,7 @@ function audioEvent(clip, asset, tick, bpm) {
   const region = regionAt(clip, asset, tick, bpm)
   if (!region) return
   const { sourceFrame, frames } = region
-  const durationTicks = Math.min(clip.start + clip.length - tick, regionTicks(tick,frames / asset.sampleRate,bpm))
+  const durationTicks = Math.min(clip.start + clip.length - tick, regionTicks(tick, frames / sourceRate(asset, region), bpm))
   return {
     trackId: clip.trackId, clipId: clip.id, tick, durationTicks, sourceFrame,
     value: { assetId: asset.id }, locations: [],

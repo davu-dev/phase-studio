@@ -1,3 +1,4 @@
+import { useWheelZoom } from '../ZoomControls'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { AudioLines, Expand, Grid2X2, Piano, Play, Repeat2, Scaling, ZoomIn, ZoomOut } from 'lucide-react'
 import { IconButton, Modal } from '../ui'
@@ -142,6 +143,13 @@ export function WaveEditor({ buffer, instrument: p, asset, edit, trimFrames, cha
     observer.observe(node)
     return () => observer.disconnect()
   }, [draw, left, width])
+  const display = useRef()
+  useWheelZoom(display, (closer, x, pixels) => {
+    if (closer ? width <= 64 : zoom === 1) return
+    const next = closer ? zoom * 2 : zoom / 2
+    pan(Math.max(0,Math.round(left + x / pixels * (width - Math.ceil(frames / next)))))
+    setZoom(next)
+  })
   function magnify(next) {
     const center = zoom === 1 ? (trim.start + trim.end) / 2 : left + width / 2
     pan(Math.max(0, Math.round(center - frames / next / 2)))
@@ -166,7 +174,7 @@ export function WaveEditor({ buffer, instrument: p, asset, edit, trimFrames, cha
       <IconButton title={p ? 'Zoom in' : 'Zoom waveform in'} disabled={width <= 64} onClick={() => magnify(zoom * 2)}><ZoomIn /></IconButton>
       <IconButton title="Fit recording" onClick={() => magnify(1)}><Expand /></IconButton>
     </header>
-    <div className="wave-display">
+    <div className="wave-display" ref={display}>
       <canvas ref={canvas} aria-label="Original waveform" />
       <div className="trim-mask" style={{ right: 'calc(100% - ' + x(trim.start) + ')' }} />
       <div className="trim-mask" style={{ left: x(trim.end) }} />

@@ -12,7 +12,15 @@ On iPhone and iPad, open the studio in Safari and tap **Play** or a Sound Lab ke
 
 Choose the project name at the top left to create or switch projects. **New blank project** starts with an empty code file. Type a pattern or choose **Add a beat** or **Add a melody** to insert an editable example. **New audio project** opens an empty timeline.
 
-Use **Live** to play all unmuted patterns or **Arrange** to play clips on the timeline. The sidebar opens the **Editor**, **Sound Lab** and **Sample library**. Use **+** beside the open tabs to create a code file, piano roll or drum grid. The **…** menu on each pattern contains actions such as mute, duplicate and rename.
+On your first visit, choose **Start tour** or **Skip tour**. The compass in the workspace bar reopens the walkthrough. Hover over a control or focus it with the keyboard for a tip.
+
+Use **Live** to play all unmuted patterns or **Arrange** to play clips on the timeline. The workspace bar opens **Editor**, **Mix**, **Sound Lab**, **Nodes** and **Samples**. Use **+** beside the open tabs to create a code file, piano roll or drum grid. The **…** menu on each pattern contains actions such as mute, duplicate and rename.
+
+- **Inspector** follows the selected pattern or clip. Set a project reference key here for this browser. In **Samples**, enter a recording’s BPM and key to save them as searchable tags with the project. These labels leave the music unchanged.
+- On desktop, drag the browser, inspector or bottom panel divider. Use the arrow keys for small adjustments and double-click or press Home to reset. Press **F** outside text fields and Sound Lab to focus the workspace. Press **Escape** to restore it.
+- Use **Alt / Option + scroll** over the timeline, piano roll, drums or a waveform to zoom around the pointer. Select the zoom percentage to return to 100%.
+- **Visualizer** offers Waves, Scope, Spectrum, Spectrogram, Events and Pitch wheel, plus Code for patterns that supply visuals. Choose a channel or the master, freeze a frame or pin the display while mixing.
+- **Capture** brings together Live performance takes, recently played notes, stereo mix recording and resampling. In Arrange, choose **Audio input** to record to the timeline.
 
 Press **⌘ K** on Mac or **Ctrl K** on Windows and Linux to search tools, patterns and sounds. Use the arrow keys and Enter to choose a result, or Escape to go back. On a phone, tap the sidebar icon at the top left for **Quick actions**.
 
@@ -113,7 +121,8 @@ On Windows and Linux use Ctrl in place of ⌘.
 Choose **Arrange** to open the timeline. Switching between Live and Arrange stops playback and keeps both layouts. **Arrange patterns** gives every nonempty file a four-bar clip on its home track. To place one pattern instead, click the ruler and use **+** on any track. Only placed patterns sound in Arrange. Their code can use definitions from unplaced files. Overlaps sound together through their destination channels.
 
 - Click a bar number to locate its start or click between numbers for a snapped position. Drag on the ruler to select a range. Use **Range** for numeric editing. **Loop** repeats the selection or the whole arrangement. Drag the blue selection or gold loop handles independently. Add a **Section** at the playhead and click its flag to jump there, rename it or edit its position.
-- Drag a clip to move it, or drag its right edge to resize. Extending a clip plays more cycles. Choose bar, beat, quarter, eighth, sixteenth or free snap. On touch screens, select the clip and use the fields below the grid. Bars and beats start at 1. Clip lengths use quarter notes across meter changes. One quarter note is 960 ticks.
+- Drag a clip to move it, or drag its right edge to resize. Overlapping clips stack vertically on the same track and play together. Extending a pattern plays more cycles. Choose bar, beat, quarter, eighth, sixteenth or free snap. On touch screens, select the clip and use the fields below the grid. Bars and beats start at 1. Clip lengths use quarter notes across meter changes. One quarter note is 960 ticks.
+- Audio clips offer **Trim**, **Loop** and **Repitch**. Trim keeps the source speed, Loop repeats the region and Repitch fits a single pass to the new length. Doubling the duration lowers pitch by one octave. Use **Shift R** or **Alt / Option-drag** the right edge to switch between repitching and trimming. The original recording stays intact. Repitched projects require a version of Phase that understands clip playback speed.
 - **Repeat** places another copy immediately after the clip. **Duplicate** places a copy at the playhead. A chain icon shows clips sharing a pattern. Double-click a clip or press its source name to edit the shared file. Choose **Arrange** again to return. **Make independent** copies the pattern to a new muted Live channel while keeping the selected clip on its original destination track.
 - New clips start at local zero. **Follow timeline** uses the global cycle. **Split** at the playhead preserves the phrase on either clock. Use **Update** to hear edits during playback. Stop resets the playhead.
 - With a clip focused, use ← / → to move by the snap interval, Shift + ← / → to resize, and ↑ / ↓ to change track. R repeats, D duplicates, S splits, M mutes and Delete removes the placement. Undo and redo also work on the timeline.
@@ -202,7 +211,9 @@ In the local studio choose **+ New pattern** above the editor or in the Timeline
 
 ## Compose with nodes
 
-Choose **New pattern → Modular composition**. Start with **Glass steps** to hear a melody, **Tidal pads** to design a Sound Lab voice, **Cross rhythms** to combine rhythms or **Prism** to make Hydra visuals. Each preset includes three guided steps.
+Choose **Nodes** or **New pattern → Modular composition**. Start with **Glass steps** to hear a melody, **Tidal pads** to design a Sound Lab voice, **Cross rhythms** to combine rhythms or **Prism** to make Hydra visuals. Each preset includes three guided steps.
+
+Drag the background to pan, scroll to zoom or click the minimap to move around. With the canvas focused, press **F** to fit the graph or **A** to search for a node. Drag a port into empty space to see matching nodes. Supported literal note and drum patterns also have a step grid.
 
 1. Select a node and edit its settings. Drag it or use the arrow keys to move it. Choose **Add node** to insert a compatible effect after the selected node. To rewire, click an output on the right and then an input on the left. The generated Strudel updates below the canvas.
 2. Connect music to **Pattern out**. For a custom voice, feed a melody and a Sound Lab chain into **Play patch**. One shared chain per pattern can include effects and modulation. The source patch stays intact. **Audition** previews the music in isolation. Save and run the pattern in Live to see Hydra after code review.
@@ -230,7 +241,7 @@ Phase remembers the latest 8,192 audible track onsets in memory from the most re
 
 1. Choose **Sound Lab** or click a name under Sounds. Click the small waveform beside a sound to audition it. Create a sound with **+** or duplicate one from **…** to keep the original.
 2. Play the on-screen keys or the A–K row on your computer. W, E, T, Y and U play the black keys. Drag a knob vertically, hold Shift for fine changes, or double-click to reset it. The arrow keys also work on focused knobs.
-3. In **Overview**, drag the A and B graphs to morph their wavetables. Shape the filter and volume envelope, then set the LFO target and amount. Adjust delay, reverb, stereo width and output. Choose **A**, **B**, **C** or **D** above the graphs for individual oscillator controls. C and D start off. Switch one on with its power button or change its first setting.
+3. In the oscillator overview, drag the A–D graphs to morph their wavetables. C and D start off on older two-oscillator patches. Open an oscillator for detailed shaping or enlarge the filter, envelope, LFO or effects. Drag a macro name to Cutoff or Output, or pick a source and destination in the matrix. If a different engine is active, the overview shows that source and offers access to the stored oscillator settings.
 4. **Add pattern** sends the patch into a playable Strudel phrase. You can also use **… → Insert .s() at cursor** or type the selector shown beside the name. Renaming the display name keeps the code name stable.
 5. Edits save directly into this project. Use **Update** to hear them in the running mix. **Export → Current sound** saves a portable Phase patch. Open another project, choose **Import**, and select the patch file. Colliding sound names get a suffix.
 

@@ -111,6 +111,7 @@ export function scoreInput({ profile, runtimePin, mode, bpm, tempoSource, tempoM
       ...(performance && {performance: performance.orchestra ? { ...performance, orchestra: undefined } : performance}),
       ...(assetId && region && { region: {
         version: region.version, loop: region.loop,
+        ...('playbackRate' in region && { playbackRate: region.playbackRate }),
         trimFrames: { start: region.trimFrames.start, end: region.trimFrames.end },
         fadeInTicks: region.fadeInTicks, fadeOutTicks: region.fadeOutTicks,
         ...('headTicks' in region && { headTicks: region.headTicks }),

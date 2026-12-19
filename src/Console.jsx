@@ -14,13 +14,12 @@ import {
   Play,
   Pause,
   Square,
-  AudioLines,
+  Pin,
   Timer,
   RotateCw,
-  ListMusic,
-  Infinity as Live,
 } from 'lucide-react'
-import { getAnalyser, getVisualTick, getPosition, getLiveBpm } from './engine'
+import { FloatingMonitor, FreezeButton, modes, SourceSelector, Visualizer } from './workspace/Monitor'
+import { getVisualTick, getPosition, getLiveBpm } from './engine'
 import { secondsAt, ticksPerCycle, ticksPerBeat } from './studio/time'
 import { clamp } from './project'
 import { IconButton, Range, Select } from './ui'
@@ -28,122 +27,6 @@ import Mixer from './mix/Mixer.jsx'
 import HydraSurface from './strudel/HydraSurface.jsx'
 import { VisualSurface, useControls, Gestures } from './strudel/VisualSurface.jsx'
 
-function drawWaves(ctx, w, h, time, drive) {
-  const grad = ctx.createLinearGradient(0, 0, w, 0)
-  for (const [p, c] of [
-    [0, '#42cab4'],
-    [0.18, '#66f5cb'],
-    [0.35, '#41d9e9'],
-    [0.52, '#679cff'],
-    [0.72, '#a896ff'],
-    [0.87, '#d198ff'],
-    [1, '#977bff'],
-  ])
-    grad.addColorStop(p, c)
-  ctx.lineJoin = 'round'
-  ctx.strokeStyle = grad
-  const pi = Math.PI
-  // Draw a fine braided waveform. An idle frame stays still until playback.
-  const t = time * 0.85
-  const lines = w > 640 ? 42 : 28
-  const steps = Math.max(1, Math.min(600, Math.ceil(w / 2)))
-  for (let row = 0; row <= lines; row++) {
-    const a = row / lines
-    const twist = a * pi
-    ctx.beginPath()
-    for (let i = 0; i <= steps; i++) {
-      const x = i / steps
-      const phase = x * pi
-      const envelope = Math.sin(phase) ** 0.68
-      const main = Math.sin(7 * phase + t + 2.6 * a + Math.sin(4 * phase + t * 0.42 + twist))
-      const cross = Math.sin(4 * phase - twist * 1.7 + t * 0.58)
-      const edge = Math.cos(11 * phase + t * 1.2 - twist)
-      const y = (0.56 * main + 0.36 * cross + 0.08 * edge) * envelope
-      ctx.lineTo(x * w, h * (0.5 + y * (0.44 + drive * 0.06)))
-    }
-    const rim = row === 0 || row === lines
-    ctx.lineWidth = rim ? 1.4 : 0.85
-    ctx.globalAlpha = rim ? 0.95 : 0.17 + 0.32 * Math.cos(twist) ** 2
-    ctx.stroke()
-  }
-  ctx.globalAlpha = 1
-}
-function Visualizer({ playing, mode }) {
-  const ref = useRef()
-  useEffect(() => {
-    const canvas = ref.current,
-      ctx = canvas.getContext('2d')
-    let frame,
-      then = 0,
-      t = 0,
-      energy = 0
-    const data = new Uint8Array(2048)
-    function draw(now = 0, force = false) {
-      if (!force && now - then < 32) {
-        frame = requestAnimationFrame(draw)
-        return
-      }
-      const delta = Math.min(60, now - then) / 1000
-      then = now
-      const { width: w, height: h } = canvas.getBoundingClientRect()
-      const dpr = Math.min(devicePixelRatio, 2)
-      const W = Math.round(w * dpr),
-        H = Math.round(h * dpr)
-      if (canvas.width !== W || canvas.height !== H) {
-        canvas.width = W
-        canvas.height = H
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.clearRect(0, 0, w, h)
-      const analyser = playing ? getAnalyser() : null
-      const count = analyser ? Math.min(analyser.fftSize, data.length) : 0
-      if (analyser) {
-        analyser.getByteTimeDomainData(data)
-        let sum = 0
-        for (let i = 0; i < count; i++) sum += ((data[i] - 128) / 128) ** 2
-        const rms = Math.min(1, Math.sqrt(sum / count) * 5)
-        energy += (rms - energy) * (rms > energy ? 0.5 : 0.14)
-        t += delta * (0.6 + energy * 1.8)
-      }
-      if (mode === 'Waves') drawWaves(ctx, w, h, t, energy)
-      else {
-        const gradient = ctx.createLinearGradient(0, 0, w, 0)
-        gradient.addColorStop(0, '#64e4c1')
-        gradient.addColorStop(0.5, '#65b8ff')
-        gradient.addColorStop(1, '#9c88ff')
-        ctx.strokeStyle = ctx.fillStyle = gradient
-        if (mode === 'Scope') {
-          ctx.beginPath()
-          ctx.lineWidth = 1.6
-          for (let x = 0; x <= w; x++)
-            ctx.lineTo(
-              x,
-              h * (0.5 - (count ? (data[Math.min(count - 1, Math.floor((count * x) / w))] - 128) / 280 : 0)),
-            )
-          ctx.stroke()
-        } else {
-          const bins = Math.min(analyser?.frequencyBinCount || 0, data.length)
-          if (bins) analyser.getByteFrequencyData(data)
-          for (let x = 5; x < w - 6; x += 7) {
-            const v = bins ? data[Math.floor(Math.pow(bins, x / w)) - 1] / 255 : 0
-            ctx.fillRect(x, h - 7, 4, -Math.max(2, v * (h - 14)))
-          }
-        }
-      }
-      if (playing) frame = requestAnimationFrame(draw)
-    }
-    const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(frame)
-      draw(performance.now(), true)
-    })
-    observer.observe(canvas)
-    return () => {
-      observer.disconnect()
-      cancelAnimationFrame(frame)
-    }
-  }, [playing, mode])
-  return <canvas className="phase-waves" ref={ref} aria-label={mode + ' audio visualizer'} />
-}
 function Time({ playing, bpm, grid, arrange, position, locate, pausedSeconds }) {
   const [tick, set] = useState(position)
   useEffect(() => {
@@ -179,7 +62,7 @@ function Time({ playing, bpm, grid, arrange, position, locate, pausedSeconds }) 
 }
 export function Transport({
   playing, pending, run, halt, bpm, setTempo, volume, setVolume, dirty,
-  grid, mapped, pause, paused, pausedSeconds, arrange, position, locate, calculated, fixedTempo, switchMode, recording, review, toggleCapture,
+  grid, mapped, pause, paused, pausedSeconds, arrange, position, locate, calculated, fixedTempo, recording, review, toggleCapture,
 }) {
   const [liveBpm, setLiveBpm] = useState()
   useEffect(() => {
@@ -196,14 +79,6 @@ export function Transport({
   }
   return (
     <section className="transport" aria-label="Playback">
-      <div className="switcher playback-mode" role="group" aria-label="Playback mode">
-        <button className={arrange ? '' : 'active'} aria-pressed={!arrange}
-          title="Live plays all unmuted patterns together" onClick={() => switchMode('live')}><Live />Live</button>
-        <button className={arrange ? 'active' : ''} aria-pressed={arrange}
-          title="Arrange plays clips on the timeline" onClick={() => switchMode('arrange')}>
-          <ListMusic />Arrange
-        </button>
-      </div>
       <button
         className="primary run"
         aria-label={pending ? 'Loading' : playing ? 'Update' : paused ? 'Resume' : 'Play'}
@@ -296,16 +171,27 @@ export default function Bottom({
   setExpanded,
   goToFile,
   height,
-  resize,
+  splitter,
 }) {
   const lastPanel = useRef('Visualizer')
   useEffect(() => { if (panel) lastPanel.current = panel }, [panel])
   const [mode, setMode] = useState('Waves')
+  const [pinned, pin] = useState(false)
+  const [frozen, setFrozen] = useState(false)
+  const [channel, selectChannel] = useState('')
+  const source = tracks.some(t => t.id === channel) ? channel : ''
+  const setSource = id => { setFrozen(false); selectChannel(id) }
+  useEffect(() => {
+    setFrozen(false)
+    selectChannel('')
+  }, [projectId])
+  useEffect(() => setFrozen(false), [panel])
   const run=useControls(playing)
   const global=!!run?.spec.global.length
   const [override, setOverride]=useState(null)
   const visible=global && override!==run ? 'Code' : mode
   function choose(next) {
+    setFrozen(false)
     setOverride(next==='Code' ? null : run)
     if (next!=='Code') setMode(next)
   }
@@ -319,7 +205,7 @@ export default function Bottom({
       className={'bottom ' + (expanded ? 'expanded' : '') + (!panel ? ' folded' : '')}
       style={{ '--bottom-size': height + 'px' }}
     >
-      <div className="dragbar" title={panel && !expanded ? 'Drag to resize the panel' : undefined} onPointerDown={resize} />
+      {panel && !expanded && splitter}
       <header>
         {[
           ['Visualizer', Activity],
@@ -339,12 +225,19 @@ export default function Bottom({
         ))}
         <div className="spacer" />
         {run && (!!run.spec.devices?.length || !!Object.keys(run.defaults).length) && <Gestures key={projectId + run.id} run={run} projectId={projectId} />}
+        {panel === 'Visualizer' && visible !== 'Code' && <div className="analysis-tools">
+          <SourceSelector {...{ tracks,source,setSource }}/>
+          <FreezeButton {...{ frozen,setFrozen }}/>
+          <IconButton title={pinned ? 'Return visualizer to dock' : 'Pin visualizer'} aria-pressed={pinned}
+            data-tip="Keep an audio display above the studio while changing workspaces."
+            onClick={() => pin(!pinned)}><Pin/></IconButton>
+        </div>}
         {panel === 'Visualizer' && (
           <Select
             className="wave-mode"
             title="Visualization"
             value={visible}
-            options={global ? ['Code','Waves','Scope','Spectrum'] : ['Waves','Scope','Spectrum']}
+            options={global ? ['Code',...modes] : modes}
             onChange={choose}
           />
         )}
@@ -371,9 +264,10 @@ export default function Bottom({
           {panel ? <ChevronDown /> : <ChevronUp />}
         </IconButton>
       </header>
+      {pinned && <FloatingMonitor {...{ tracks, source, setSource, mode, choose, playing, projectId }} close={() => pin(false)}/>}
       {panel === 'Visualizer' && <div className="viz">
         {playing && <HydraSurface/>}
-        {visible==='Code' ? <VisualSurface spec={run.spec}/> : <Visualizer mode={mode} playing={playing} />}
+        {visible==='Code' ? <VisualSurface spec={run.spec}/> : <Visualizer {...{ mode, playing, source, frozen }}/>}
       </div>}
       {panel === 'Mixer' && <Mixer files={tracks} onMix={onMix} playing={playing} lanes={lanes} saveLane={saveLane} {...mixOptions} />}
       {panel === 'Console' && (

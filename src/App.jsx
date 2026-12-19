@@ -1,4 +1,8 @@
 import { orchestraSource } from './strudel/csound.js'
+import { Splitter, usePanelSizes, useWindowWidth } from './workspace/Layout'
+import { Tooltips, Walkthrough, firstVisit } from './workspace/Guide'
+import Inspector from './workspace/Inspector'
+import { Compass, Maximize2, Minimize2, ListMusic, Infinity as Live, PanelRight, SlidersVertical, Workflow, Scan, Square } from 'lucide-react'
 import Workspace from './strudel/Workspace.jsx'
 import Connections, { ReturnIndicator } from './strudel/Connections'
 import { extensionReviewKey } from './strudel/extensions/review.js'
@@ -247,6 +251,22 @@ function StudioView({ initial, store }) {
   const { studio, project, update, history } = state
   const { host: sampleHost, permission, status: sampleStatus } = useSampleHost(project.id)
   const [prefs, setPrefs] = useState(initialPrefs)
+  const [tour, setTour] = useState(() => !initial.error && firstVisit() ? 0 : null)
+  const [focus, setFocus] = useState(false)
+  const [filter, setFilter] = useState('')
+  const [searchGroups, setSearchGroups] = useState({})
+  const [sizes, resizeSide] = usePanelSizes()
+  const width = useWindowWidth()
+  const [inspector, inspect] = useState(() => width >= 1220)
+  const [referenceKeys, setReferenceKeys] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('phase.referenceKeys')) || {} } catch { return {} }
+  })
+  const referenceKey = referenceKeys[project.id] || ''
+  function setReferenceKey(value) {
+    const keys = { ...referenceKeys, [project.id]:value }
+    setReferenceKeys(keys)
+    try { localStorage.setItem('phase.referenceKeys', JSON.stringify(keys)) } catch {}
+  }
   const { files, patches, active, open } = project
   const file = files.find((f) => f.id === active)
   const labSounds = [...patches, ...project.instruments]
@@ -270,8 +290,64 @@ function StudioView({ initial, store }) {
     [err, setError] = useState(null),
     [logs, setLogs] = useState([])
   const [panel, setPanel] = useState(project.mode === 'arrange' ? '' : 'Visualizer'),
-    [expanded, setExpanded] = useState(false),
-    [height, setHeight] = useState(Math.round(Math.min(340, innerHeight * (innerWidth <= 680 ? 0.265 : innerHeight <= 780 ? 0.27 : 0.32))))
+    [expanded, setExpanded] = useState(false)
+  const dockHeight = Math.round(Math.min(340, innerHeight * (width <= 680 ? 0.265 : innerHeight <= 780 ? 0.27 : 0.32)))
+  const height = sizes.bottom ?? dockHeight
+  const [space, setSpace] = useState(innerHeight)
+  const maxHeight = Math.max(110, Math.floor(Math.min(space * .55, space - 215)))
+  const showLeft = explorer && !focus
+  const showRight = inspector && !focus && view !== 'lab'
+  const overlay = width < 1160
+  const sideLimit = Math.min(480, Math.round(width * .36))
+  const leftLimit = Math.max(202, Math.min(sideLimit, width - 540 - (showRight && !overlay ? 230 : 0)))
+  const leftSize = clamp(sizes.left ?? Math.round(width * .16), 202, leftLimit)
+  const rightLimit = Math.max(230, Math.min(sideLimit, width - 540 - (showLeft ? leftSize : 0)))
+  const rightSize = clamp(sizes.right ?? Math.round(width * .185), 230, rightLimit)
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setSpace(entry.contentRect.height))
+    observer.observe(panelRef.current)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    if (width < 1160) inspect(false)
+  }, [width < 1160])
+  function toggleBrowser() {
+    setFocus(false)
+    if (overlay) inspect(false)
+    showExplorer(!showLeft)
+  }
+  function showInspector() {
+    setFocus(false)
+    if (width <= 820) showExplorer(false)
+    inspect(!showRight)
+  }
+  function toggleFocus() {
+    if (expanded && view !== 'lab') setExpanded(false)
+    else {
+      if (overlay) inspect(false)
+      if (width <= 820) showExplorer(false)
+      setFocus(!focus)
+    }
+  }
+  function revealDock() {
+    setFocus(false)
+    if (overlay) inspect(false)
+    if (width <= 820) showExplorer(false)
+  }
+  function showLab() {
+    revealDock()
+    setExpanded(false)
+    setView('lab')
+  }
+  function openMixer() {
+    revealDock()
+    if (view === 'lab') toggleView(arrange ? 'timeline' : 'editor')
+    setPanel('Mixer')
+    setExpanded(!(expanded && panel === 'Mixer' && view !== 'lab'))
+  }
+  function mixChannel(track, changes) {
+    update(undefined, [{ type:'mix', targetId:track.id, payload:changes }])
+  }
   const arrange = project.mode === 'arrange'
   const [sync,setSync] = useState(false)
   const [recording, setRecording] = useState(false)
@@ -428,8 +504,8 @@ function StudioView({ initial, store }) {
     }
   }, [])
   useEffect(() => {
-    if (file?.kind && view === 'editor') setPanel(p => p === 'Visualizer' ? '' : p)
-  }, [file?.kind, active, view, project.id])
+    if (!expanded && file?.kind && view === 'editor') setPanel(p => p === 'Visualizer' ? '' : p)
+  }, [file?.kind, active, project.id])
   useEffect(() => {
     document.querySelector('.file-tab.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [active, view])
@@ -438,8 +514,16 @@ function StudioView({ initial, store }) {
       if (permission || dialog || e.defaultPrevented || e.target.closest?.('dialog')) return
       if (e.key === 'Escape') {
         if (menu) setMenu(null)
+        else if (overlay && showRight) inspect(false)
+        else if (focus) setFocus(false)
         else if (expanded) setExpanded(false)
         else if (innerWidth <= 820) showExplorer(false)
+        return
+      }
+      if (e.key === 'f' && view !== 'lab' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat &&
+          !e.target.closest?.('input,textarea,select,[contenteditable=true],.cm-editor,.popover')) {
+        e.preventDefault()
+        toggleFocus()
         return
       }
       if (!(e.ctrlKey || e.metaKey)) return
@@ -451,7 +535,7 @@ function StudioView({ initial, store }) {
       else if (key === '.') halt()
       else if (key === 's') state.commit(true)
       else if (key === 'k') openTool('actions')
-      else if (key === 'b') showExplorer(!explorer)
+      else if (key === 'b') toggleBrowser()
       else if (key === 'n' && e.shiftKey) createFile()
       else if (key === 'f' && view === 'editor' && file && !file.kind) ed.current?.find()
       else return
@@ -547,6 +631,7 @@ function StudioView({ initial, store }) {
     }
   }
   function reportError(e) {
+    revealDock()
     setError(e)
     setPanel('Console')
     setExpanded(false)
@@ -650,11 +735,13 @@ function StudioView({ initial, store }) {
     else if (playing) notify('Update to apply this tempo with your edits.')
   }
   function toggleView(next) {
+    setFocus(false)
+    if (overlay) inspect(false)
     if (next === 'lab' && !labSounds.length) {
       createSound()
       return
     }
-    if (next === 'editor') setExpanded(false)
+    if (next === 'editor' || next === 'lab') setExpanded(false)
     setView(next)
     if (innerWidth <= 820) showExplorer(false)
   }
@@ -771,6 +858,8 @@ function StudioView({ initial, store }) {
     toggleView(mode === 'arrange' ? 'timeline' : 'editor')
   }
   function changeProject(p, extra = {}) {
+    setFilter('')
+    setFocus(false)
     if (!extra.edits && (recording || reviewTake)) {
       notify(recording ? 'Finish capture before changing projects.' : 'Review your take and create a project or discard it first.')
       return
@@ -1066,7 +1155,7 @@ function StudioView({ initial, store }) {
       collapse({ ...collapsed, sounds:false })
       setExpanded(false)
       // The new patch may be the project's first sound.
-      setView('lab')
+      showLab()
       if (innerWidth <= 820) showExplorer(false)
     }
   }
@@ -1080,7 +1169,7 @@ function StudioView({ initial, store }) {
         const patch = addSound(source ? { ...source, name, slug: patchSlug(name) } : newPatch(name), voices)
         update({ sound: patch.id }, [addPatchEdit(patch)])
         collapse({ ...collapsed, sounds: false })
-        setView('lab')
+        showLab()
         if (innerWidth <= 820) showExplorer(false)
       },
     })
@@ -1411,7 +1500,7 @@ function StudioView({ initial, store }) {
     if (incoming.length) appendFiles(incoming, sounds, applyImport)
     else if (sounds.length) {
       applyImport({ sound: sounds[0].id }, sounds.map(addPatchEdit))
-      setView('lab')
+      showLab()
       collapse({})
       if (innerWidth <= 820) showExplorer(false)
     }
@@ -1472,36 +1561,21 @@ function StudioView({ initial, store }) {
       </button>
     </>
   )
-  function resize(e) {
-    if (expanded || !panel) return
-    e.preventDefault()
-    const drag = (e) =>
-      setHeight(
-        clamp(
-          panelRef.current.getBoundingClientRect().bottom - e.clientY,
-          110,
-          panelRef.current.clientHeight - 260,
-        ),
-      )
-    const end = () => {
-      window.removeEventListener('pointermove', drag)
-      window.removeEventListener('pointerup', end)
-    }
-    window.addEventListener('pointermove', drag)
-    window.addEventListener('pointerup', end)
-  }
   const menuOf = (items, title) => (
     <MenuButton className="icon more" align="left" aria-label={title} title={title} menu={items}>
       <Ellipsis />
     </MenuButton>
   )
+  const query = filter.trim().toLowerCase()
+  const folded = query ? searchGroups : collapsed
+  const toggleGroup = query ? setSearchGroups : collapse
   const group = (key, title, add) => (
     <div className="group">
       <button
-        aria-expanded={!collapsed[key]}
-        onClick={() => collapse({ ...collapsed, [key]: !collapsed[key] })}
+        aria-expanded={!folded[key]}
+        onClick={() => toggleGroup({ ...folded, [key]: !folded[key] })}
       >
-        {collapsed[key] ? <ChevronRight /> : <ChevronDown />}
+        {folded[key] ? <ChevronRight /> : <ChevronDown />}
         {title}
       </button>
       <IconButton title={key === 'files' ? 'New code file' : 'New sound'} onClick={add}>
@@ -1510,6 +1584,12 @@ function StudioView({ initial, store }) {
     </div>
   )
   function openTool(kind) {
+    if (kind === 'tour') {
+      if (width <= 820) showExplorer(false)
+      if (overlay) inspect(false)
+      setTour(1)
+      return
+    }
     if (innerWidth <= 820) showExplorer(false)
     if(kind==='modular') return openCanvas()
     if (kind==='scenes') {
@@ -1528,22 +1608,61 @@ function StudioView({ initial, store }) {
       return setDialog({ kind:'midi', mode:kind === 'import-midi' ? 'import' : 'export' })
     setDialog({ kind })
   }
+  const mixing = expanded && panel === 'Mixer' && view !== 'lab'
+  const matches = item => item.name.toLowerCase().includes(query)
   const studioNav = (
-    <nav className="studio-nav" aria-label="Studio">
-      {(explorer || view !== 'editor') && (
-        <button aria-pressed={view === 'editor'} title="Code Editor" aria-label="Code Editor" onClick={() => toggleView('editor')}>
+    <div className="workspace-strip">
+      <nav className="studio-nav" aria-label="Studio">
+        <div className="playback-mode" role="group" aria-label="Playback mode">
+          <button className={!arrange ? 'active' : ''} aria-pressed={!arrange}
+            title="Live plays all unmuted patterns together" onClick={() => switchMode('live')}><Live />Live</button>
+          <button className={arrange ? 'active' : ''} aria-pressed={arrange}
+            title="Arrange plays clips on the timeline" onClick={() => switchMode('arrange')}><ListMusic />Arrange</button>
+        </div>
+        <button aria-pressed={view === 'editor' && !expanded} title="Code Editor" aria-label="Code Editor" onClick={() => toggleView('editor')}>
           <CodeXml /><span>Editor</span>
         </button>
-      )}
-      {(explorer || view !== 'lab') && (
-        <button aria-pressed={view === 'lab'} title="Sound Lab" aria-label="Sound Lab" onClick={() => toggleView('lab')}>
+        <button aria-pressed={mixing} aria-label="Mix workspace" data-tip="Maximize the mixer. Click again to return to the split view." onClick={openMixer}>
+          <SlidersVertical /><span>Mix</span>
+        </button>
+        <button className="lab-link" aria-pressed={view === 'lab'} title="Sound Lab" aria-label="Sound Lab" onClick={() => toggleView('lab')}>
           <AudioLines /><span>Sound Lab</span>
         </button>
-      )}
-      <button className="library-launch" title="Sample library" aria-label="Sample library" onClick={() => openTool('library')}>
-        <LibraryBig /><span>Sample library</span>
-      </button>
-    </nav>
+        <button className="graph-link" aria-label="Nodes" data-tip="Start a modular pattern. This stops project playback before opening the canvas." onClick={() => openTool('modular')}>
+          <Workflow /><span>Nodes</span>
+        </button>
+        <button className="library-launch" title="Sample library" aria-label="Sample library" onClick={() => openTool('library')}>
+          <LibraryBig /><span>Samples</span>
+        </button>
+      </nav>
+      <div className="studio-actions">
+        {referenceKey && view !== 'lab' && <button className="key-readout" data-tip="This project’s reference key is stored in this browser. Change it in the inspector." onClick={() => { setFocus(false); inspect(true) }}>{referenceKey}</button>}
+        <MenuButton className="capture-menu" align="right" aria-label="Capture options"
+          data-tip="Choose what to keep from playback, from played notes to a live stereo mix." menu={<>
+            <h4>Capture</h4>
+            {(!arrange || reviewTake) && <button disabled={pending && !recording} onClick={toggleCapture}>
+              <Scan/>{reviewTake ? 'Review performance' : recording ? 'Finish performance' : 'Pattern & mixer'}
+            </button>}
+            <button onClick={() => openCapture()}><ScanLine/>Played notes</button>
+            {arrange && <button disabled={!canRecord} onClick={openRecorder}><AudioLines/>Audio input</button>}
+            <button disabled={print ? !print.finish : !playing} onClick={togglePrint}>
+              {print ? <Square/> : <Download/>}{print ? 'Finish stereo mix' : 'Stereo mix'}
+            </button>
+            <button onClick={() => openResample()}><AudioLines/>Resample to instrument</button>
+            <hr/><div className="capture-note">{arrange ? 'Switch to Live to capture pattern and mixer changes.' : 'Pattern & mixer follows playback without using a microphone.'}</div>
+          </>}>
+          <Scan/><span>Capture</span><ChevronDown/>
+        </MenuButton>
+        <IconButton className="focus-workspace" aria-pressed={focus}
+          title={focus || expanded ? 'Restore workspace' : 'Focus workspace'}
+          data-tip={focus || expanded ? 'Restore the previous layout with Escape.' : 'Hide side panels and the dock. Press F outside text editors and the Sound Lab keyboard.'}
+          onClick={toggleFocus}>{focus || expanded ? <Minimize2/> : <Maximize2/>}</IconButton>
+        <IconButton className="tour-start" title="Studio walkthrough" data-tip="Take a guided tour of playback, instruments, editing and capture." onClick={() => openTool('tour')}><Compass/></IconButton>
+        {view !== 'lab' && <button className="inspector-toggle" aria-pressed={showRight} aria-label="Inspector" data-tip="Show source details, project key and the selected channel’s mix controls." onClick={showInspector}>
+          <PanelRight/><span>Inspector</span>
+        </button>}
+      </div>
+    </div>
   )
   const quickSearch = (
     <button className="quick-search" onClick={() => openTool('actions')} title="Quick actions" aria-label="Quick actions">
@@ -1551,12 +1670,13 @@ function StudioView({ initial, store }) {
     </button>
   )
   return (
-    <div className="app" {...state.gestureEvents}>
+    <div className={'app studio-shell' + (focus ? ' workspace-focus' : '')} {...state.gestureEvents}
+      style={{ '--left-size':leftSize+'px', '--right-size':rightSize+'px' }}>
       <header className="app-header">
         <div className="identity">
-          <IconButton className="toggle-tree" title={explorer ? 'Hide explorer (⌘ B)' : 'Show explorer (⌘ B)'}
-            aria-expanded={explorer} onClick={() => showExplorer(!explorer)}>
-            {explorer ? <PanelLeftClose /> : <PanelLeft />}
+          <IconButton className="toggle-tree" title={showLeft ? 'Hide explorer (⌘ B)' : 'Show explorer (⌘ B)'}
+            aria-expanded={showLeft} onClick={toggleBrowser}>
+            {showLeft ? <PanelLeftClose /> : <PanelLeft />}
           </IconButton>
           <div className="brand"><Logo /><span>Phase</span></div>
           <b className="divide" />
@@ -1575,7 +1695,6 @@ function StudioView({ initial, store }) {
           pause={pause}
           paused={paused}
           arrange={arrange}
-          switchMode={switchMode}
           position={position}
           locate={locate}
           grid={grid} mapped={!!(arrange && project.tempoMap?.length)}
@@ -1586,7 +1705,6 @@ function StudioView({ initial, store }) {
           setVolume={(volume) => setPrefs({ ...prefs, volume })}
         />
         <div className="header-tools">
-          {!explorer && studioNav}
           <button className="import" title="Import" aria-label="Import" onClick={() => openTool('import')}>
             <Upload />
             <span>Import</span>
@@ -1606,18 +1724,25 @@ function StudioView({ initial, store }) {
           </IconButton>
         </div>
       </header>
-      <main>
-        {explorer && (
+      {studioNav}
+      <main aria-hidden={dialog?.kind === 'actions' || undefined}>
+        {showLeft && (
           <>
             <div className="scrim" onClick={() => showExplorer(false)} />
             <aside aria-label="Project explorer">
+              {width > 820 && <Splitter side="left" label="Browser width" value={leftSize} min={202} max={leftLimit}
+                change={w => resizeSide('left',w)}/>}
               <div className="tree">
-                {quickSearch}
-                {studioNav}
+                <div className="browser-title">Browser{quickSearch}</div>
+                <label className="filter-project"><Search size={15}/>
+                  <input type="search" aria-label="Filter project" placeholder="Patterns and sounds" value={filter}
+                    onChange={e => { setFilter(e.target.value); setSearchGroups({}) }}/>
+                </label>
+                {query && ![...files,...labSounds].some(matches) && <p className="no-matches">No matches in this project.</p>}
                 <hr />
                 {group('files', 'Patterns', () => createFile())}
-                {!collapsed.files &&
-                  files.map((f) => (
+                {!folded.files &&
+                  files.filter(matches).map((f) => (
                     <div
                       key={f.id}
                       className={'tree-row ' + (active === f.id && view === 'editor' ? 'active' : '')}
@@ -1638,8 +1763,8 @@ function StudioView({ initial, store }) {
                   ))}
                 <hr />
                 {group('sounds', 'Sounds', () => createSound())}
-                {!collapsed.sounds &&
-                  labSounds.map((p, i) => (
+                {!folded.sounds &&
+                  labSounds.map((p, i) => matches(p) && (
                     <div
                       key={p.id}
                       className={
@@ -1670,7 +1795,7 @@ function StudioView({ initial, store }) {
                       {menuOf(soundMenu(p), 'Options for ' + p.name)}
                     </div>
                   ))}
-                {!collapsed.sounds && !labSounds.length && (
+                {!folded.sounds && !labSounds.length && (
                   <button className="empty-sounds" onClick={() => createSound()}>
                     Create a sound
                   </button>
@@ -1682,6 +1807,7 @@ function StudioView({ initial, store }) {
                 </button>
                 <button onClick={() => openTool('connections')} title="Connections"><Cable/><span>Connections</span><ReturnIndicator/></button>
                 <MenuButton title="Help and shortcuts" aria-label="Help and shortcuts" up menu={<>
+                  <button onClick={() => openTool('tour')}><Compass /> Take the studio tour</button>
                   <button onClick={() => openTool('reference')}><BookOpen /> Strudel reference</button>
                   <button onClick={() => openTool('shortcuts')}><Keyboard /> Keyboard shortcuts</button>
                   <button onClick={() => openTool('actions')}><Search /> Quick actions</button>
@@ -1860,8 +1986,9 @@ function StudioView({ initial, store }) {
               projectId={project.id}
               panel={panel}
               setPanel={setPanel}
-              height={height}
-              resize={resize}
+              height={clamp(height,110,maxHeight)}
+              splitter={<Splitter side="bottom" label="Dock height" min={110} max={maxHeight}
+                value={clamp(height,110,maxHeight)} change={h => resizeSide('bottom',h)} />}
               expanded={expanded}
               setExpanded={setExpanded}
               logs={logs}
@@ -1876,7 +2003,7 @@ function StudioView({ initial, store }) {
                 const open=()=>{if(playing||pending) halt(); setDialog({kind:'freeze',track})}
                 if(!requestTrust(open,false,true)) open()
               }}}
-              onMix={(track, changes) => update(undefined, [{ type: 'mix', targetId: track.id, payload: changes }])}
+              onMix={mixChannel}
               playing={playing}
               goToFile={openFile}
             />
@@ -1899,7 +2026,18 @@ function StudioView({ initial, store }) {
             />
           )}
         </div>
+        {showRight && <>
+          {overlay && <div className="details-scrim" onClick={() => inspect(false)} />}
+          <Inspector project={project} view={view} selected={selectedItem} playing={playing} bpm={bpm}
+            grid={grid} position={position} referenceKey={referenceKey} setReferenceKey={setReferenceKey}
+            change={mixChannel} openFile={openFile} openCanvas={openCanvas} openTool={openTool}
+            mix={openMixer} close={() => inspect(false)}
+            splitter={!overlay && <Splitter side="right" label="Inspector width" value={rightSize} min={230}
+              max={rightLimit} change={w => resizeSide('right',w)}/>} />
+        </>}
       </main>
+      <Walkthrough step={tour} setStep={setTour} paused={!!dialog || !!permission}/>
+      <Tooltips/>
       <footer className="status">
         <span role="status" className={'readiness ' + (playing ? 'running' : err ? 'failed' : '')}>
           <i />
@@ -1957,6 +2095,7 @@ function StudioView({ initial, store }) {
         openTool={openTool} newFile={() => createFile()} newVisual={newVisual}
         newProject={projectDialog} switchMode={switchMode} toggleView={toggleView}
         panel={name => {
+          revealDock()
           if (view === 'lab') toggleView(arrange ? 'timeline' : 'editor')
           setExpanded(false)
           setPanel(name)
@@ -1997,7 +2136,7 @@ function StudioView({ initial, store }) {
           await load([new File([bytes],baseName(dialog.asset.name).slice(0,48)+' syllables.wav',{type:'audio/wav'})],signal,
             {derivedFrom:dialog.asset.id,syllables})
           setDialog(null)
-          setView('lab')
+          showLab()
           if(innerWidth<=820)showExplorer(false)
         }}
         readAsset={readMedia} volume={prefs.volume} open={editRecording} save={saveSample} extract={extractWave}
@@ -2029,7 +2168,7 @@ function StudioView({ initial, store }) {
             update({ sound: instrument.id }, edits)
             setDialog(null)
             setExpanded(false)
-            setView('lab')
+            showLab()
             if (innerWidth <= 820) showExplorer(false)
           }} /> :
       dialog?.kind === 'preview' ? <CodePreview file={file} project={project} close={() => setDialog(null)}

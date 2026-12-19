@@ -184,6 +184,18 @@ export function createMixGraph(ctx, destination, tracks, {
   return {
     connectBuses,
     peak: id=>meters.get(id)?.()??0,
+    // Only tap a channel when requested. The analyser has no outgoing
+    // connection and cannot double the channel in playback or renders.
+    analyse(id) {
+      const strip = strips.get(id)
+      if (!strip) return null
+      if (!strip.analyser) {
+        strip.analyser = ctx.createAnalyser()
+        strip.analyser.fftSize = 2048
+        strip.output.connect(strip.analyser)
+      }
+      return strip.analyser
+    },
     write(id,name,value) {
       const strip=strips.get(id)
       if(!strip?.row || !Object.hasOwn(mixParameters,name)) return

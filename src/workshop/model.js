@@ -187,6 +187,28 @@ export function targets(d) {
   for (let i = 0; i < d.layers.length; i++) rows['layer' + i] = 'Layer ' + (i + 1) + ' level'
   return rows
 }
+export function sourceNames(d) {
+  return { ...sources, ...Object.fromEntries(d.macros.map((m, i) => ['m' + i, m.name])) }
+}
+
+// The overview and the full workshop create the same modulation records.
+// Choose the initial direction to leave room at the destination.
+export function modulationRoute(d, source, target) {
+  if (!Object.hasOwn(sourceNames(d), source) || !Object.hasOwn(targets(d), target))
+    return { error: 'Choose a modulation source and destination.' }
+  if (['pitch', 'dynamics', 'rhythm'].includes(source) && !d.signals[source])
+    return { error: 'Extract motion from a recording first.' }
+  if (d.routes.length >= 24) return { error: 'Use up to 24 routes.' }
+  if (d.routes.some(r => r.source === source && r.target === target))
+    return { error: 'That connection already exists. Adjust its depth below.' }
+  const [id, key] = target.split('.')
+  const fx = d.rack.find(v => v.id === +id)
+  const negative = fx && (key === 'mix' ? fx.mix > 0.5 :
+    fx[key] > (effects[fx.type][1][key].max + effects[fx.type][1][key].min) / 2)
+  const amount = negative || ['cutoff', 'level'].includes(target) || target.startsWith('layer') ? -0.5 : 0.5
+  return { route: { source, target, amount } }
+}
+
 export function randomSequence(seed) {
   let s = seed >>> 0
   return () => (s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296

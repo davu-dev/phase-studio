@@ -42,6 +42,7 @@ export default function QuickActions({
     ['Connections', 'MIDI & devices', Cable, () => openTool('connections')],
     ['Settings', 'Studio', Settings, () => openTool('settings')],
     ['Strudel reference', 'Help', BookOpen, () => openTool('reference')],
+    ['Studio walkthrough', 'Help · Tour', BookOpen, () => openTool('tour')],
     ['Keyboard shortcuts', 'Help', Keyboard, () => openTool('shortcuts')],
     ...files.map(f => [f.name, 'Open pattern', f.kind === 'notes' ? Piano : f.kind === 'drums' ? Drum : FileCode2, () => openFile(f.id)]),
     ...sounds.map(s => [s.name, 'Edit sound', AudioLines, () => selectSound(s.id)]),

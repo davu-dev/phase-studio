@@ -1,0 +1,52 @@
+.timeline .region-speed {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+.timeline .region-modes {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--bg);
+  max-width: 100%;
+}
+.timeline .region-modes button:not(.clip) {
+  min-height: 28px;
+  min-width: 0;
+  font-size: 12px;
+  padding: 0 10px;
+  border-radius: 0;
+}
+.timeline .region-modes button + button { border-left: 1px solid var(--border) }
+.timeline .region-modes button:focus-visible { outline-offset: -3px }
+.timeline .region-modes button[aria-pressed=true] { font-weight: 650 }
+.timeline .region-speed output, .timeline .region-meta {
+  white-space: nowrap;
+  font: 11px var(--mono);
+}
+.timeline .region-speed output { color: var(--accent) }
+.timeline .region-key { font-size: 11px }
+.timeline .clip .repitch-tag {
+  top: 7px;
+  bottom: auto;
+  right: 16px;
+  left: auto;
+  font-size: 10px;
+  color: var(--track);
+  background: var(--bg);
+  padding: 2px 4px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+@container timeline-clip (max-width: 192px) {
+  .timeline .clip .repitch-tag { display: none }
+}
+@container (max-width: 470px) {
+  .timeline .region-modes { width: 100% }
+  .timeline .region-modes button { flex: 1 }
+  .timeline .region-key { display: none }
+}

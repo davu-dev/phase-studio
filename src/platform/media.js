@@ -15,8 +15,8 @@ export async function sha256(bytes) {
 
 // Read source samples directly. decodeAudioData would resample to the
 // hardware clock, losing the frame coordinates used in edits and exports.
-function wavData(bytes, decode) {
-  checkWavSize(bytes.byteLength)
+function wavData(bytes, decode, renderContext) {
+  if (!renderContext) checkWavSize(bytes.byteLength)
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const word = i => view.getUint16(i, true)
   const long = i => view.getUint32(i, true)
@@ -59,12 +59,16 @@ function wavData(bytes, decode) {
   if (word(fmt + 12) !== stride || long(fmt + 8) !== sampleRate * stride || size % stride)
     throw Error('Inconsistent WAV frame length or byte rate.')
   const frames = size / stride
-  if (frames * channels * 4 > maxDecodedBytes) throw Error('Decoded WAV exceeds 128 MiB. Trim the recording.')
+  if (renderContext) {
+    if (channels !== 2 || sampleRate !== renderContext.sampleRate || frames * channels * 4 > 256 * 1024 ** 2)
+      throw Error('Expected a stereo Csound return at the render sample rate, up to 256 MiB.')
+  } else if (frames * channels * 4 > maxDecodedBytes) throw Error('Decoded WAV exceeds 128 MiB. Trim the recording.')
   const info = { sampleRate, frames, channels }
   if (!decode && format !== 3) return info
   if (decode) {
     info.bits = bits
-    info.channelData = Array.from({ length: channels }, () => new Float32Array(frames))
+    if (renderContext) info.buffer = renderContext.createBuffer(channels, frames, sampleRate)
+    info.channelData = Array.from({ length: channels }, (_, i) => info.buffer?.getChannelData(i) ?? new Float32Array(frames))
   }
   for (let i = data, f = 0; f < frames; f++) {
     for (let c = 0; c < channels; c++, i += bits / 8) {
@@ -79,6 +83,12 @@ function wavData(bytes, decode) {
 
 export function decodeWav(bytes) {
   return wavData(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), true)
+}
+
+// Internally rendered float WAVs use the Csound return budget. Decode into
+// the destination buffer directly, including on browsers without float WAV support.
+export function decodeCsoundReturn(bytes, context) {
+  return wavData(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), true, context).buffer
 }
 
 export async function ingestWav(input, name) {

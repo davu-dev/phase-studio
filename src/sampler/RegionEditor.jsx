@@ -5,7 +5,7 @@ import { previewRegion } from '../engine'
 import TakePicker from '../record/TakePicker'
 import { clipEdit } from '../arrange/placements'
 import { loadBuffer } from './buffers'
-import { crossfade, regionAt, regionSettings, regionTicks } from './regions'
+import { crossfade, regionAt, regionSettings, regionTicks, resizeRegion, sourceRate } from './regions'
 import { NumberField, useRecording, WaveEditor } from './Sampler'
 import { waveform } from './waveform'
 
@@ -73,7 +73,8 @@ export function ClipWaveform({ clip, asset, bpm, overviews }) {
   const [missing, setMissing] = useState(false)
   const { sourceFrame, fraction, frames, loopFrames, fades } = regionAt(clip, asset, clip.start, bpm)
   const first = sourceFrame + fraction
-  const length = regionTicks(clip.start, frames / asset.sampleRate, bpm)
+  const rate = sourceRate(asset, clip.region)
+  const length = regionTicks(clip.start, frames / rate, bpm)
   useEffect(() => {
     const el = canvas.current
     let closed = false, observer
@@ -82,19 +83,19 @@ export function ClipWaveform({ clip, asset, bpm, overviews }) {
       setMissing(!draw)
       if (!draw) return
       const frameAt = bpm.tempoMap?.length > 1
-        ? ratio => first + bpm.duration(clip.start, clip.start + ratio * length) * asset.sampleRate
+        ? ratio => first + bpm.duration(clip.start, clip.start + ratio * length) * rate
         : null
       observer = new ResizeObserver(() => draw(el, first, first + frames, loopFrames, frameAt))
       observer.observe(el)
     })
     return () => { closed = true; observer?.disconnect() }
-  }, [overviews, asset, first, frames, loopFrames, bpm, clip.start, length])
+  }, [overviews, asset, first, frames, loopFrames, bpm, clip.start, length, rate])
   return <span className="audio-peaks" style={{ width: 100 * length / clip.length + '%' }}>
     <canvas ref={canvas} />
     {missing && <strong>Offline</strong>}
     {fades.some(f => f.gain < 1) && <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
       <polyline points={fades.map(({ frame, gain }) =>
-        [regionTicks(clip.start, frame / asset.sampleRate, bpm) / length * 100, 100 - gain * 100].join(',')).join(' ')} />
+        [regionTicks(clip.start, frame / rate, bpm) / length * 100, 100 - gain * 100].join(',')).join(' ')} />
     </svg>}
   </span>
 }
@@ -124,8 +125,8 @@ export default function RegionEditor({ song, selection, select, clip, asset, ass
     const offset = next.start !== visible.start ? next.start : Math.min(clip.offset, next.end - 1)
     const settings = { ...region, trimFrames: next }
     delete settings.origin
-    const length = loop ? clip.length : Math.max(clip.length,
-      Math.ceil(regionTicks(clip.start, (next.end - offset) / asset.sampleRate, bpm)))
+    const audibleTicks = Math.ceil(regionTicks(clip.start, (next.end - offset) / sourceRate(asset, region), bpm))
+    const length = loop ? clip.length : region.playbackRate != null ? audibleTicks : Math.max(clip.length, audibleTicks)
     edit({ offset, region: settings, length })
   }
   async function listen() {
@@ -150,12 +151,12 @@ export default function RegionEditor({ song, selection, select, clip, asset, ass
       <IconButton title={preview ? 'Stop audition' : 'Audition region'} onClick={listen}>
         {preview ? <Square /> : <Play />}
       </IconButton>
-      <button aria-pressed={loop} onClick={() => {
-        const settings = { ...region, trimFrames: visible, loop: !loop }
-        delete settings.origin
-        edit({ region: settings })
-      }}><Repeat />Loop audio</button>
+      <button aria-pressed={loop} title="Switch between Trim and Loop at the original pitch"
+        onClick={() => edit(resizeRegion(clip, asset, bpm, clip.length, loop ? 'trim' : 'loop'))}>
+        <Repeat />Loop audio</button>
       <button title="Fade between overlapping recordings on this track" disabled={!partner} onClick={blend}>Crossfade</button>
+      {region.playbackRate != null && region.playbackRate !== 1 &&
+        <small>Sampler, editing and Hum to notes use the original audio at 1×.</small>}
       <button onClick={() => send(audible)}><Piano />Send to Sampler</button>
       {onEditRecording && <button onClick={() => onEditRecording(asset, audible)}>Edit recording</button>}
       {onTranscribe && <button onClick={() => onTranscribe(asset, audible, clip)}><AudioLines />Hum to notes</button>}

@@ -1,4 +1,5 @@
 import { returnSlots } from '../arrange/csoundNotes.js'
+import { decodeCsoundReturn } from '../platform/media.js'
 import presets from './presets.orc?raw'
 import { calibrate, stereoReturn } from './csoundCalibration.js'
 import { scoreLine, liveOffset, timedScore } from './csound.js'
@@ -184,7 +185,7 @@ async function renderReturn(context, config, score, signal) {
     await end
     await runtime.cleanup()
     const wav = await runtime.fs.readFile('phase.wav')
-    return context.decodeAudioData(wav.buffer)
+    return decodeCsoundReturn(wav, context)
   }
   try {
     return await Promise.race([

@@ -3,7 +3,7 @@ import { controls } from './sample'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, CodeXml, Copy, Dices, Minus, MoveHorizontal, Plus, Redo2, Undo2 } from 'lucide-react'
 import { IconButton } from '../ui'
-import ZoomControls from '../ZoomControls'
+import ZoomControls, { useWheelZoom, zoomLevel } from '../ZoomControls'
 import { getVisualTick } from '../engine'
 import { previewEvent, stopPreview } from '../synth'
 import { ticksPerCycle as bar } from '../studio/time'
@@ -118,7 +118,7 @@ function Ruler({ scroll, title, bars, barIndex, focusBar, steps, first, last }) 
     const element = ruler.current
     const wheel = e => {
       const node = scroll.current
-      if (e.ctrlKey || e.shiftKey || e.deltaX || node.scrollWidth <= node.clientWidth) return
+      if (e.ctrlKey || e.altKey || e.shiftKey || e.deltaX || node.scrollWidth <= node.clientWidth) return
       e.preventDefault()
       node.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? node.clientWidth : 1)
     }
@@ -161,6 +161,10 @@ export function Grid({ clock, steps, children, scroll, title, width = 36, classN
   const { length, bars, barIndex, focusBar, viewport, zoom } = clock
   // Render the visible pads plus neighboring bars. A 64-bar pattern can
   // otherwise create over 32,000 buttons for the default kit alone.
+  useWheelZoom(scroll, (closer, x) => {
+    const gutter = scroll.current.querySelector('.grid-overlay').offsetLeft
+    clock.changeZoom(zoomLevel(zoom, closer), Math.max(0,x - gutter))
+  })
   const [leftBar, setLeftBar] = useState(barIndex)
   const first = bars <= 4 ? 0 : Math.max(0, Math.min(leftBar, bars - 1) - 1)
   const last = bars <= 4 ? bars : Math.min(bars, leftBar + Math.ceil(1.5 / zoom) + 2)
@@ -175,7 +179,9 @@ export function Grid({ clock, steps, children, scroll, title, width = 36, classN
       previousWidth = width
       // Preserve the left tick on zoom and resize unless the focused bar
       // would disappear from the narrower viewport.
-      const target = Math.min(view.target, bars - 1)
+      // Undo can remove the focused bar while a partial bar is still visible.
+      if (view.target >= bars) view.left = view.target = bars - 1
+      const target = view.target
       const outside = view.left + width / unit <= target || view.left >= target + 1
       node.scrollLeft = (outside ? target : view.left) * unit
       view.editedAt = undefined
@@ -232,9 +238,9 @@ export function VisualEditor({ file, project, voices, audio, history, travel, pr
   }
   const drums = pattern.kind === 'drums'
   const [zoom, setZoom] = useState(1)
-  const clock = { bars, barIndex, focusBar, viewport, zoom, length, clips, playing: playing && visible, position, arrange: !!back }
+  const clock = { bars, barIndex, focusBar, viewport, zoom, changeZoom, length, clips, playing: playing && visible, position, arrange: !!back }
   const [selection, select] = useState()
-  function changeZoom(next) {
+  function changeZoom(next, pointer) {
     if (next === zoom) return
     const view = viewport.current
     const { unit, width } = dimensions(view.node, bars)
@@ -242,8 +248,8 @@ export function VisualEditor({ file, project, voices, audio, history, travel, pr
     // of the view, keeping the start pinned when we're at the beginning.
     const event = events[drums ? selection : selection?.[0]]
     const left = view.node.scrollLeft
-    let anchor = left ? width / 2 : 0
-    if (event && Math.floor(event.tick / bar) === barIndex) {
+    let anchor = pointer ?? (left ? width / 2 : 0)
+    if (pointer == null && event && Math.floor(event.tick / bar) === barIndex) {
       const x = event.tick / bar * unit - left
       if (x >= 0 && x < width) anchor = x
     }

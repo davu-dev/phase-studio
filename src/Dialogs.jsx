@@ -90,6 +90,18 @@ const shortcuts = {
     ['New code file', '⌘ ⇧ N'],
     ['Undo or redo', '⌘ Z / ⌘ ⇧ Z'],
     ['Toggle explorer', '⌘ B'],
+    ['Focus workspace outside typing or playing keys', 'F'],
+    ['Restore workspace', 'Escape'],
+    ['Zoom a grid or waveform at the pointer', 'Alt + scroll'],
+    ['Resize focused divider', 'Arrow keys'],
+    ['Reset focused divider', 'Home'],
+  ],
+  'Arrange': [
+    ['Repeat selected clip', 'R'],
+    ['Toggle Repitch for audio', 'Shift + R'],
+    ['Switch audio edge behavior', 'Alt + drag edge'],
+    ['Split at playhead', 'S'],
+    ['Duplicate at playhead', 'D'],
   ],
   'Code editor': [
     ['Find and replace', '⌘ F'],

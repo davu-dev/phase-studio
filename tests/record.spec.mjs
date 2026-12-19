@@ -241,7 +241,12 @@ test('studio mix records the arrangement downbeat without monitor clicks or micr
   await page.getByLabel('Input source').selectOption('mix')
   await page.getByLabel('Click during take').check()
   await startTake(page)
-  await page.waitForTimeout(700)
+  // The audio clock can advance more slowly than wall time under load.
+  // Include both the 100 ms impulse and the next beat of the monitor click.
+  await expect.poll(async () => {
+    const [minutes, seconds] = (await page.locator('.take-time output').innerText()).split(':').map(Number)
+    return minutes * 60 + seconds
+  }, { timeout: 15000 }).toBeGreaterThanOrEqual(.7)
   await button(page, 'Stop and save').click()
   await expect(page.locator('.clip')).toHaveCount(2)
   expect(await page.evaluate(() => sources.length)).toBe(0)

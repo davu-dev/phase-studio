@@ -7,7 +7,7 @@ import { engine, engineSpecs, exciters, resonators, textures, clamp } from './mo
 import { snapshot, restore, vary, variationFields } from './variation.js'
 import { waveSamples } from '../synthPatches'
 
-function Wave({ program }) {
+export function Wave({ program }) {
   const path = useMemo(() => {
     const [wave] = synthesize(program)
     return Array.from({ length: 260 }, (_, i) => {

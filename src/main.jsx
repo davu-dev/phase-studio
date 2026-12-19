@@ -7,6 +7,7 @@ import App from './App'
 import './style.css'
 import './lab.css'
 import './responsive.css'
+import './workspace/studio.css'
 createRoot(document.getElementById('root')).render(<App />)
 
 if (import.meta.env.PROD) registerStudioWorker()

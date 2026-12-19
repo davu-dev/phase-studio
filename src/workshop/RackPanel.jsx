@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2, GripVertical, Power } from 'lucide-react'
-import { effect, effects, sources, targets, waves } from './model.js'
+import { effect, effects, modulationRoute, sourceNames, targets, waves } from './model.js'
 import { extractSignals } from './rack.js'
 import { Choice, Slider, Params, Source, names, Bars, replaceAt } from './controls'
 
@@ -131,30 +131,12 @@ export function Macros({ d, edit }) {
 export default function RackPanel({ d, edit, source, problem }) {
   const [from, pick] = useState('lfo'),
     [dest, choose] = useState('cutoff')
-  const labels = { ...sources, ...Object.fromEntries(d.macros.map((m, i) => ['m' + i, m.name])) }
+  const labels = sourceNames(d)
   const options = targets(d)
   function drop(target, source) {
-    if (!Object.hasOwn(labels, source)) return
-    if (['pitch', 'dynamics', 'rhythm'].includes(source) && !d.signals[source])
-      return problem('Extract motion from a recording first.')
-    if (d.routes.length >= 24) return problem('Use up to 24 routes.')
-    if (d.routes.some(r => r.source === source && r.target === target))
-      return problem('That connection already exists. Adjust its depth below.')
-    const [id, key] = target.split('.')
-    const fx = d.rack.find(v => v.id === +id)
-    const negative =
-      fx &&
-      (key === 'mix' ? fx.mix > 0.5 : fx[key] > (effects[fx.type][1][key].max + effects[fx.type][1][key].min) / 2)
-    edit({
-      routes: [
-        ...d.routes,
-        {
-          source,
-          target,
-          amount: negative || ['cutoff', 'level'].includes(target) || target.startsWith('layer') ? -0.5 : 0.5,
-        },
-      ],
-    })
+    const result = modulationRoute(d, source, target)
+    if (result.error) return problem(result.error)
+    edit({ routes: [...d.routes, result.route] })
   }
   return (
     <div className="ws-columns">

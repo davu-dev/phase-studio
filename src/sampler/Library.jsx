@@ -1,3 +1,4 @@
+import { musicalKeys, musicalTags, setMusicalTag } from '../musicTags'
 import Packs from './Packs'
 import React, { useEffect, useRef, useState } from 'react'
 import { AudioLines, Boxes, Link, Play, Search, Square, Tags, Trash2, Upload } from 'lucide-react'
@@ -8,6 +9,10 @@ import './library.css'
 
 function Recording({ asset, ready, playing, toggle, relink, edit, actions }) {
   const tags = (asset.tags || []).join(', ')
+  const { bpm, key } = musicalTags(asset)
+  function tag(field, value) {
+    edit('tags', { tags:setMusicalTag(asset, field, value) })
+  }
   const duration = asset.frames / asset.sampleRate
   return (
     <li className={'recording' + (playing ? ' playing' : '')}>
@@ -40,6 +45,24 @@ function Recording({ asset, ready, playing, toggle, relink, edit, actions }) {
             e.target.value = text
           }} />
       </label>
+      <div className="musical-tags">
+        <label data-tip="Original tempo of this sample. Leave blank for free time or an unknown tempo.">BPM
+          <input type="number" key={bpm} min="0.01" max="999" step="any" aria-label={'Source BPM for ' + asset.name}
+            placeholder="—" defaultValue={bpm ?? ''} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+            onBlur={e => {
+              const el = e.currentTarget
+              const value = el.value === '' ? null : el.valueAsNumber
+              if (el.validity.valid && value !== bpm) tag('bpm', value)
+              el.value = bpm ?? ''
+            }} />
+        </label>
+        <label data-tip="Musical key of the source recording. This tag does not change tuning.">Key
+          <select aria-label={'Source key for ' + asset.name} value={key || ''} onChange={e => tag('key',e.target.value)}>
+            <option value="">Unknown</option>
+            {musicalKeys.map(k => <option key={k}>{k}</option>)}
+          </select>
+        </label>
+      </div>
       {ready && actions?.(asset)}
     </li>
   )
