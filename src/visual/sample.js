@@ -42,7 +42,8 @@ export function controlText(sample) {
 export function localSettings(p) {
   return JSON.stringify([p.rootHz,p.fineCents,p.trimFrames,p.mode,p.reverse,p.normalize,
     p.fadeInFrames,p.fadeOutFrames,p.adsr,p.mode==='sustain' && [p.loopFrames,p.crossfadeFrames],
-    ...(p.keymap?.length ? [p.keymap] : []), ...(p.padFx ? [p.padFx] : [])])
+    ...(p.keymap?.length ? [p.keymap] : []), ...(p.padFx ? [p.padFx] : []),
+    ...(p.keepDuration ? ['keepDuration'] : [])])
 }
 
 export function sampleContext(song) {

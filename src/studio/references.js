@@ -144,8 +144,9 @@ function checkSampler(p, asset, selector, recording) {
     keys.every(k => Object.hasOwn(row, k))
   if (!validShape(p, ['version', 'id', 'name', 'slug', 'assetId', 'trimFrames', 'loopFrames', 'mode', 'rootHz',
       'fineCents', 'crossfadeFrames', 'fadeInFrames', 'fadeOutFrames', 'reverse', 'normalize', 'adsr', 'zones'],
-      ['steps', 'keymap', 'design']) ||
+      ['steps', 'keymap', 'design', 'keepDuration']) ||
       p.version !== 1 || !bounded(p.rootHz, 8, 22000) || !bounded(p.fineCents, -100, 100) ||
+      ('keepDuration' in p && typeof p.keepDuration !== 'boolean') ||
       !['one-shot', 'sustain'].includes(p.mode) || typeof p.reverse !== 'boolean' || typeof p.normalize !== 'boolean' ||
       !Array.isArray(p.zones) || p.zones.length > 16 ||
       !validShape(p.adsr, ['attack', 'decay', 'sustain', 'release']) ||

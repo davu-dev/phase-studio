@@ -156,8 +156,12 @@ function apply(song, { type, targetId, payload }) {
     case 'instrument':
       if (!instrument) break
       fields(payload, ['rootHz', 'fineCents', 'assetId', 'mode', 'trimFrames', 'loopFrames', 'crossfadeFrames',
-        'fadeInFrames', 'fadeOutFrames', 'normalize', 'reverse', 'adsr', 'zones', 'keymap', 'steps', 'design'])
-      replace('instruments', { ...instrument, ...structuredClone(payload) })
+        'fadeInFrames', 'fadeOutFrames', 'normalize', 'reverse', 'adsr', 'zones', 'keymap', 'steps', 'design', 'keepDuration'])
+      {
+        const updated = { ...instrument, ...structuredClone(payload) }
+        if (updated.keepDuration === false) delete updated.keepDuration
+        replace('instruments', updated)
+      }
       return
     case 'tags':
       if (!asset) break

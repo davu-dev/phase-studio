@@ -8,6 +8,7 @@ import { loadBuffer } from './buffers'
 import { newInstrument, sliceZones, uniqueSlug } from './instrument'
 import { keepSteps } from './chopper.js'
 import { sampleRateRatio } from './voice'
+import { canKeepDuration } from '../strudel/samplePlayback'
 import { ranges, waveform } from './waveform'
 import './sampler.css'
 
@@ -236,7 +237,10 @@ export default function Sampler({ asset, instrument: p, edit, voices, readAsset,
   const { buffer, error } = useRecording(asset, readAsset, mediaRevision)
   const { start, end } = p.trimFrames
   const root = usePitch(buffer, start, end)
-  const duration = hz => ((end - start) / asset.sampleRate / sampleRateRatio(hz, p.rootHz, p.fineCents)).toFixed(3)
+  const seconds = (end - start) / asset.sampleRate
+  const supportsKeepDuration = canKeepDuration(p.mode, seconds)
+  const keepingDuration = p.keepDuration && supportsKeepDuration
+  const duration = hz => (seconds / (keepingDuration ? 1 : sampleRateRatio(hz, p.rootHz, p.fineCents))).toFixed(3)
   const keyboard = { ...voices.find(v => v.slug === p.slug), buffer }
   function slice(count) {
     const zones = sliceZones(p, count, voices).map((zone, i) => {
@@ -265,6 +269,12 @@ export default function Sampler({ asset, instrument: p, edit, voices, readAsset,
           <NumberField label="Root Hz" value={p.rootHz} min={8} max={22000} step={.01} change={rootHz => edit({ rootHz })} />
           <NumberField label="Fine cents" value={p.fineCents} min={-100} max={100} change={fineCents => edit({ fineCents })} />
         </div>
+        <label className="dialog-line">
+          <span>Keep duration<small>Change pitch without speeding up or slowing down the recording.</small></span>
+          <input type="checkbox" checked={!!p.keepDuration} disabled={!supportsKeepDuration && !p.keepDuration}
+            onChange={e => edit({ keepDuration:e.target.checked })} />
+        </label>
+        <small>Available for one-shots up to 2 seconds. Longer key-map recordings and Sustain use classic playback.</small>
         <small>Primary · A3 {duration(220)} s · A4 {duration(440)} s</small>
       </section>
       <section className="amp">

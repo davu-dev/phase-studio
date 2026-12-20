@@ -124,6 +124,7 @@ export function scoreInput({ profile, runtimePin, mode, bpm, tempoSource, tempoM
     })),
     instruments: instruments.map(p => ({
       ...source(p), mode: p.mode, rootHz: p.rootHz, fineCents: p.fineCents,
+      ...(p.keepDuration && { keepDuration:true }),
       ...(p.adsr && { adsr: {release:p.adsr.release} }),
       ...(p.keymap?.length && { keymap: p.keymap.map(({ assetId, rootHz, low, high, minVelocity, maxVelocity }) =>
         ({ assetId, rootHz, low, high, minVelocity, maxVelocity })) }),

@@ -400,7 +400,7 @@ note("a3 a3 c4 c4").s("vox")
 
 In **Pitch and time**, transpose the primary trim by up to an octave in either direction. Set duration to 25–400% using percent, seconds or beats at the displayed tempo. Try +7 semitones at 100%, then keep that pitch and choose **8 beats**. Compare **Play original** and **Play result**.
 
-**Create instrument** saves the transformed trim as a separate WAV. The new instrument keeps the root, tuning, envelope, fades, playback direction and scaled loop. The original retains its key map, pads and sequence. Project undo removes the new take and instrument together. Normal chromatic playback still changes speed with pitch. Use the rendered take when you need a specific duration at the root.
+**Create instrument** saves the transformed trim as a separate WAV. The new instrument keeps the root, tuning, envelope, fades, playback direction and scaled loop. The original retains its key map, pads and sequence. Project undo removes the new take and instrument together. Classic chromatic playback changes speed with pitch. In **Sound Lab → Sampler → Tuning**, turn on **Keep duration** to transpose one-shot recordings up to two seconds without changing their length. It starts off for existing sounds and is saved per instrument. A key map still selects the recording first; longer zones and Sustain use classic playback. Explicit Strudel speed controls still change playback speed. Use the rendered take when you need a specific duration at the root.
 
 ### Turn syllables into a pattern
 

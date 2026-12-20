@@ -1,5 +1,6 @@
 import { editedLoop, planSample } from '../strudel/samplePlayback.js'
 import { rack, modulation } from '../workshop/rack.js'
+import { stretch } from '../resample/stretch.js'
 export { sampleRateRatio } from '../strudel/samplePlayback.js'
 
 // One edited buffer per immutable descriptor and original AudioBuffer. Every
@@ -43,9 +44,34 @@ export function prepareSample(ctx, buffer, p, reserve, reverse = false) {
 
 // Each generation owns its original AudioBuffers. A reverse copy dies with
 // that generation, even after a failed update. Charge it before allocation.
-const reversed = new WeakMap()
+const reversed = new WeakMap(), shifted = new WeakMap()
+function preparePitch(ctx, prepared, ratio, reserve) {
+  if (!(ratio > 0) || ratio === 1) return prepared
+  const { audio } = prepared
+  if (!shifted.has(audio)) shifted.set(audio, new Map())
+  const cache = shifted.get(audio)
+  // Ordinary MIDI resolves to the same ratios every time. The engine
+  // accounts for its buffers; keep unbudgeted keyboard auditions bounded.
+  const cents = Math.round(120000 * Math.log2(ratio)) / 100
+  if (cache.has(cents)) return { ...prepared, audio:cache.get(cents) }
+  if (!reserve && cache.size >= 12) cache.delete(cache.keys().next().value)
+  const release = reserve?.(audio.length, audio.numberOfChannels)
+  try {
+    const channels = Array.from({ length:audio.numberOfChannels }, (_, c) => audio.getChannelData(c))
+    const pcm = stretch({ channels, rate:audio.sampleRate }, audio.length, [], () => cents / 100)
+    const copy = ctx.createBuffer(audio.numberOfChannels, audio.length, audio.sampleRate)
+    for (let c = 0; c < pcm.length; c++) copy.getChannelData(c).set(pcm[c])
+    cache.set(cents, copy)
+    return { ...prepared, audio:copy }
+  } catch (cause) {
+    release?.()
+    throw cause
+  }
+}
+
 export function preparePlayback(ctx, buffer, settings, plan, reserve) {
-  if (settings.trimFrames) return prepareSample(ctx, buffer, settings, reserve, plan.reverse)
+  if (settings.trimFrames) return preparePitch(ctx,
+    prepareSample(ctx, buffer, settings, reserve, plan.reverse), plan.pitchRatio, reserve)
   if (!plan.reverse) return { audio:buffer, gain:1 }
   const audio = buffer
   if (!reversed.has(audio)) {

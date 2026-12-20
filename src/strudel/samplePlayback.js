@@ -6,6 +6,9 @@ export const sampleRateRatio = (targetHz, rootHz, fineCents = 0) =>
   targetHz / rootHz * 2 ** (fineCents / 1200)
 
 export const minimumSampleRelease = .01
+export const maxKeepDurationSeconds = 2
+export const canKeepDuration = (mode, seconds) => mode === 'one-shot' &&
+  seconds > 0 && seconds <= maxKeepDurationSeconds
 
 function control(value, fallback) {
   const n = Number(value ?? fallback)
@@ -62,8 +65,12 @@ export function planSample(event, registry, clock = {}) {
   const sampleRate = p === base ? clock.sampleRate ?? p.sampleRate : p.sampleRate
   const seconds = frames / sampleRate
   const targetHz = clock.targetHz ?? p.targetHz ?? eventFrequency({ ...e, speed:1, n:undefined }, p.rootHz)
-  const rate = Math.abs(speed) * (p.wavetable ? targetHz * seconds : sampleRateRatio(targetHz, p.rootHz, p.fineCents)) * (e.unit === 'c' ? seconds : 1)
-  if (!(seconds > 0 && Number.isFinite(seconds) && rate > 0 && Number.isFinite(rate))) throw Error('Invalid sample playback rate.')
+  const ratio = p.wavetable ? targetHz * seconds : sampleRateRatio(targetHz, p.rootHz, p.fineCents)
+  // Only pitch moves into the rendered buffer. Explicit Strudel speed and
+  // reverse remain playback controls, along with the usual slice and gate.
+  const keepDuration = p.keepDuration && !p.wavetable && canKeepDuration(p.mode, seconds)
+  const rate = Math.abs(speed) * (keepDuration ? 1 : ratio) * (e.unit === 'c' ? seconds : 1)
+  if (!(seconds > 0 && Number.isFinite(seconds) && rate > 0 && Number.isFinite(rate) && ratio > 0 && Number.isFinite(ratio))) throw Error('Invalid sample playback rate.')
   const begin = control(e.begin, 0), end = control(e.end, 1)
   if (begin < 0) throw Error('Invalid sample start. Use a non-negative position.')
   const font = p.soundfont
@@ -96,7 +103,7 @@ export function planSample(event, registry, clock = {}) {
   if (!(remaining > 0)) return
   return {
     assetId:p.assetId, rootHz:p.rootHz, targetHz, windows:[{start:begin * frames, end:end * frames}],
-    rate, reverse:speed < 0, offset, loop, loopStart, loopEnd,
+    rate, ...(keepDuration && ratio !== 1 && { pitchRatio:ratio }), reverse:speed < 0, offset, loop, loopStart, loopEnd,
     cutGroup:e.cut ?? e.scut, stack:e.cut == null && e.scut != null,
     elapsed, gate, length, remaining, adsr,
   }

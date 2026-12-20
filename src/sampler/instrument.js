@@ -23,6 +23,7 @@ export function renderedInstrument(p, asset, name, slug, id) {
   return {
     ...newInstrument(asset, name, slug, p.rootHz, id),
     mode:p.mode, fineCents:p.fineCents, reverse:p.reverse, normalize:p.normalize, adsr:{ ...p.adsr },
+    ...(p.keepDuration && { keepDuration:true }),
     fadeInFrames:scale(p.fadeInFrames), fadeOutFrames:scale(p.fadeOutFrames),
     loopFrames:{ start:from, end:to },
     crossfadeFrames:Math.min(scale(p.crossfadeFrames), Math.floor((to - from) / 2)),
