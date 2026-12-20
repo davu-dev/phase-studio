@@ -1154,7 +1154,7 @@ function StudioView({ initial, store }) {
     setExpanded(false)
     toggleView('editor')
     if (muted) notify(name + ' added muted · Unmute in Mixer')
-    else if (arrange) notify(name + ' placed at the playhead')
+    else if (arrange) notify(name + ' placed in Arrange')
   }
   function visualCopy() {
     const parsed = readPhrase(file.code, voices, project)
@@ -1189,7 +1189,7 @@ function StudioView({ initial, store }) {
   function addPatchEdit(patch) {
     return { type: 'add', targetId: project.id, payload: { patch } }
   }
-  function workshop(mode) {
+  function workshop(mode, { recordMidi = false, buffer } = {}) {
     if (recording || reviewTake || print) return notify('Finish capture before opening the sound tools.')
     if (mode==='vocals') {
       const input=assets.get(sound.assetId)??project.assets.find(a=>a.format==='wav')
@@ -1201,19 +1201,27 @@ function StudioView({ initial, store }) {
     const fresh=!!sound.assetId && !['rack','playing'].includes(mode)
     const initial=fresh?addSound(newPatch(sound.name.slice(0,48)+' Synth'),voices):
       voices.find(v=>v.id===sound.id && v.slug===sound.slug)
-    setDialog({kind:'workshop',mode,initial,fresh,sourceId:sound.assetId})
+    const timeline = arrange ? () => {
+      const running = isPlaying()
+      return { grid, playing: running, tick: running ? getTick() : position }
+    } : undefined
+    // Carry the sampler's decoded audio across the dialog transition.
+    const voice = initial.assetId && buffer ? { ...initial, buffer } : initial
+    setDialog({kind:'workshop',mode,initial:voice,fresh,sourceId:sound.assetId,recordMidi,timeline})
   }
-  function saveDesign(p,pattern) {
+  function saveDesign(p,pattern,soundChanged) {
     const {id,slug,name,...fields}=p
     const result=dialog.fresh?addSound({...p,slug:patchSlug(name)},voices):p
     const edit=dialog.fresh?addPatchEdit(result):p.assetId?
       {type:'instrument',targetId:id,payload:{design:p.design}}:
       {type:'patch',targetId:id,payload:fields}
     if(pattern) {
-      const source=motionCode(result)
-      const content=pattern.code?{kind:'code',source}:{kind:'notes',phrase:pattern.phrase}
-      const filename=unique(result.slug.slice(0,50)+(pattern.code?' motion':' keys')+'.strudel',files,true)
-      copyLayer(null,content,'',playing?getTick():position,filename,false,[edit])
+      const content=pattern.code?{kind:'code',source:motionCode(result)}:{kind:'notes',phrase:pattern.phrase}
+      const title = pattern.code ? result.slug.slice(0, 50) + ' motion'
+        : result.name.slice(0, 50).trimEnd().replace(/[\x00-\x1f<>:"/\\|?*]/g, '-') + ' take'
+      const filename = unique(title + '.strudel', files, true)
+      const start = pattern.start ?? (playing ? getTick() : position)
+      copyLayer(null,content,'',start,filename,false,pattern.phrase && !soundChanged ? [] : [edit])
     } else {
       const song=state.documentSong
       const selection={sound:result.id}

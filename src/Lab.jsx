@@ -27,6 +27,7 @@ import { MatrixPage, EffectsPage, InsertFilter, secondFilter } from './workshop/
 import { Toolbox } from './workshop/Workshop'
 import { keys as rootKeys, scales, chords, engineSpecs, effects, modulationRoute, modEnvelopes, newDesign, sourceNames, targets } from './workshop/model'
 import { player } from './workshop/performance'
+import { DirectMidi, MidiToggle } from './workshop/DirectMidi'
 import { auxiliaryDefaults, subShapes, noiseColors, defaultOscillator, oscillatorFields, oscillatorDefaults, oscillatorLimits, oscillatorRoutes } from './synthPatches'
 import { OscillatorStrip, OscillatorDetails } from './sound/OscillatorPanel'
 import { SourcePanel, Routing } from './sound/VoiceOverview'
@@ -485,8 +486,9 @@ function Lfo({ patch: p, edit, rack }) {
       lfoAmount: clamp(p.lfoAmount + (startY - my) / 100, 0, 1),
     })} />
 }
-function Keyboard({ patch, modal, bpm=120 }) {
+function Keyboard({ patch, modal, bpm=120, workshop }) {
   const [sounding, showNotes] = useState([])
+  const [error, problem] = useState('')
   const performance = useMemo(() => player(previewNote, undefined, showNotes), [])
   const [velocity, setVelocity] = useState(102)
   const mapped = !!patch.keymap?.length
@@ -574,7 +576,7 @@ function Keyboard({ patch, modal, bpm=120 }) {
         className={'key ' + (isWhite ? 'white' : 'black') + (down.includes(i) ? ' held' : '') + (played ? ' sounding' : '')}
         key={i}
         aria-label={key}
-        aria-pressed={down.includes(i)}
+        aria-pressed={down.includes(i) || played}
         aria-keyshortcuts={binding[i]}
         title={key + (binding[i] ? ' · ' + binding[i].toUpperCase() + ' on the computer keyboard' : '')}
         style={
@@ -599,6 +601,10 @@ function Keyboard({ patch, modal, bpm=120 }) {
     )
   }
   return (
+    <>
+    <DirectMidi controller={performance} patch={patch} bpm={bpm} held={sounding} inactive={modal}
+      problem={problem} record={() => workshop('playing', { recordMidi: true, buffer: patch.buffer })} />
+    {error && <small className="failure" role="alert">{error}</small>}
     <div className="piano" role="group" aria-label="Preview sound">
       <div className="octave">
         {mapped ? <label className="sampler-velocity">Velocity {velocity}
@@ -617,6 +623,7 @@ function Keyboard({ patch, modal, bpm=120 }) {
       </div>
       <div className="keys" ref={keys} style={{ '--black-key': 9 / octaves + '%' }}>{cards.map(renderKey)}</div>
     </div>
+    </>
   )
 }
 
@@ -669,6 +676,7 @@ export default function Lab({
   const [expanded, expand] = useState('')
   const [showBank, viewBank] = useState(false)
   const [routeError, report] = useState('')
+  const [midiError, midiProblem] = useState('')
   const empty = useMemo(newDesign, [])
   const design = p.design ?? empty
   const filter = secondFilter(design.rack)
@@ -783,6 +791,7 @@ export default function Lab({
             aria-pressed={page === name} onClick={() => showPage(name)}
             title={name === 'Sampler' && !sample ? 'Resample audio to create your first sampler' :
               name === 'Synth' && !synth ? 'Create a synth sound' : 'Open ' + name}>{name}</button>)}
+          <MidiToggle problem={midiProblem}/>
         </div>
         <div className="lab-switch">
           <IconButton title="Previous sound" disabled={patches.length < 2} onClick={() => cycle(-1)}>
@@ -846,10 +855,11 @@ export default function Lab({
           Add pattern
         </button>
       </div>
+      {midiError && <small className="failure" role="alert">{midiError}</small>}
       {(page === 'Tools' || (p.assetId && !isEditor)) &&
         <Toolbox open={workshop} patch={p} expanded={page === 'Tools'}/>}
-      {page === 'Tools' ? <Keyboard patch={voice} modal={modal} bpm={bpm}/> :
-        p.assetId && !isEditor ? <Sampler bpm={bpm} {...sampler} instrument={p} edit={edit} modal={modal} Keyboard={Keyboard} /> : <>
+      {page === 'Tools' ? <Keyboard patch={voice} modal={modal} bpm={bpm} workshop={workshop}/> :
+        p.assetId && !isEditor ? <Sampler bpm={bpm} {...sampler} instrument={p} edit={edit} modal={modal} Keyboard={Keyboard} workshop={workshop} /> : <>
       {source && !isEditor && <div className="voice-source-bar">
         <button title="Edit the source currently heard on the keyboard" onClick={() => workshop(tool)}>
           <AudioLines /> Playing · {source}
@@ -1000,7 +1010,7 @@ export default function Lab({
           <Circle/>Record notes…
         </button>
       </div>
-      <Keyboard patch={voice} modal={modal} bpm={bpm} />
+      <Keyboard patch={voice} modal={modal} bpm={bpm} workshop={workshop} />
       </>}
     </div>
   )

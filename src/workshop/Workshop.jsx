@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { Boxes, AudioLines, SlidersHorizontal, Mic2, Dices, KeyboardMusic, Drum, Play, Square } from 'lucide-react'
 import { motionCode } from './pattern.js'
 import { noteRecorder } from './performance.js'
+import { devices } from '../platform/devices.js'
 import { Modal } from '../ui'
 import { previewNote, stopPreview, updatePreview } from '../synth'
 import { useRecording } from '../sampler/Sampler'
@@ -66,8 +67,11 @@ export default function Workshop({
   close,
   fresh,
   sourceId,
+  recordMidi = false,
+  timeline,
 }) {
   const [patch, change] = useState(() => ({ ...initial, design: initial.design ?? newDesign() }))
+  const original = useRef(patch)
   const [page, show] = useState(mode)
   const [name, setName] = useState(initial.name)
   const [id, select] = useState(sourceId ?? assets[0]?.id)
@@ -75,7 +79,9 @@ export default function Workshop({
   const [error, problem] = useState('')
   const [playing, mark] = useState(false)
   const [note, pitch] = useState(57)
-  const [capture] = useState(() => noteRecorder())
+  const [capture] = useState(() => noteRecorder(undefined, timeline))
+  const [autoRecord, arm] = useState(recordMidi)
+  const [grid, snap] = useState(() => devices.snapshot().connections.midi?.direct ? 0 : 240)
   const [pending, confirm] = useState(null)
   const timer = useRef(),
     voice = useRef(),
@@ -145,7 +151,7 @@ export default function Workshop({
       const names = p.design.macros.map(m => m.name)
       if (new Set(names).size !== 4 || names.some(name => !/^[a-z]/.test(name)))
         throw Error('Use four distinct macro names starting with a letter.')
-      save(clean, pattern)
+      save(clean, pattern, fresh || p !== original.current)
     } catch (e) {
       problem(e.message)
     }
@@ -204,6 +210,7 @@ export default function Workshop({
                     onClick={() => {
                       if (page !== k) {
                         stop()
+                        arm(false)
                         show(k)
                         problem('')
                       }
@@ -228,7 +235,8 @@ export default function Workshop({
             ) : page === 'generate' ? (
               <Variations {...props} />
             ) : page === 'playing' ? (
-              <Playing {...props} />
+              <Playing {...props} autoRecord={autoRecord && !capture.notes.length}
+                grid={grid} snap={snap} newTake={() => guard(() => arm(true))} />
             ) : (
               <Engines key={page} {...props} drums={page === 'drums'} />
             )}

@@ -3,30 +3,32 @@ import { previewNote } from '../synth'
 import { player, asPhrase } from './performance.js'
 import { keys, scales, chords, curves, orders, clamp } from './model.js'
 import { Slider, Choice, names } from './controls'
+import { DirectMidi } from './DirectMidi'
 
 const binding = 'awsedftgyhujkolp;'
-export default function Playing({ patch, d, edit, bpm, save, problem, capture }) {
+export default function Playing({ patch, d, edit, bpm, save, problem, capture, autoRecord, newTake, grid, snap }) {
   const [octave, setOctave] = useState(3),
-    [recording, record] = useState(false)
+    [recording, record] = useState(autoRecord)
   const [count, countNotes] = useState(capture.notes.length),
-    [held, show] = useState([]),
-    [grid, snap] = useState(240)
+    [held, show] = useState([])
   const p = d.play
   const change = delta => edit({ play: { ...p, ...delta } })
-  const armed = useRef(false)
+  const armed = useRef(autoRecord)
   const performance = useMemo(
     () =>
       player(
         previewNote,
         (...args) => {
           if (!armed.current) return
-          if (capture.notes.length >= 1024) {
+          const end = capture.add(...args)
+          if (!end) {
             armed.current = false
+            // Finish held gates after the current chord is dispatched.
+            queueMicrotask(() => performance.stop())
             record(false)
-            problem('The take is full. Add the first 1,024 notes to Piano Roll.')
+            problem('Take full (64 bars or 1,024 notes). Choose Add to Piano Roll to keep it.')
             return
           }
-          const end = capture.add(...args)
           countNotes(capture.notes.length)
           return end
         },
@@ -80,12 +82,20 @@ export default function Playing({ patch, d, edit, bpm, save, problem, capture })
   })
   function toggle() {
     performance.stop()
+    problem('')
+    if (!recording && count) return newTake()
     if (!recording) {
       capture.reset()
       countNotes(0)
     }
     armed.current = !recording
     record(!recording)
+  }
+  function interrupt() {
+    if (!armed.current) return
+    armed.current = false
+    record(false)
+    problem('MIDI capture stopped. You can keep the notes already played.')
   }
   function choose(label, k, options, numeric = false) {
     return (
@@ -102,6 +112,36 @@ export default function Playing({ patch, d, edit, bpm, save, problem, capture })
   }
   return (
     <>
+      <DirectMidi controller={performance} patch={patch} bpm={bpm} held={held} problem={problem} interrupt={interrupt}
+        onEnable={() => snap(0)} />
+      <section className="ws-block ws-capture" aria-label="Note recording">
+        <div className="ws-row">
+          <button className="ws-record" aria-pressed={recording} onClick={toggle}>
+            {recording ? 'Stop capture' : count ? 'New take' : 'Record notes'}
+          </button>
+          <output aria-live="polite">{recording && !count ? 'Waiting for first note' : count + (count === 1 ? ' note' : ' notes')}</output>
+          <Choice
+            label="Quantize"
+            options={{ 0: 'Off', 120: '1/32', 240: '1/16', 480: '1/8' }}
+            value={grid}
+            change={v => snap(+v)}
+          />
+          <button
+            className={!recording && count ? 'primary' : undefined}
+            disabled={recording || !count}
+            onClick={() => {
+              try {
+                save(patch, { phrase: asPhrase(capture.notes, patch.slug, grid), start: capture.start })
+              } catch (e) {
+                problem(e.message)
+              }
+            }}
+          >
+            Add to Piano Roll
+          </button>
+        </div>
+        <small>Save pitch, timing and velocity as an editable pattern with this instrument. Legato stays live.</small>
+      </section>
       <div className="ws-columns">
         <section className="ws-block">
           <h3>Keys and expression</h3>
@@ -207,35 +247,6 @@ export default function Playing({ patch, d, edit, bpm, save, problem, capture })
             )
           })}
         </div>
-        <div className="ws-row">
-          <button className="ws-record" aria-pressed={recording} onClick={toggle}>
-            {recording ? 'Stop capture' : 'Record notes'}
-          </button>
-          <output aria-live="polite">{count} notes</output>
-          <Choice
-            label="Quantize"
-            options={{ 0: 'Off', 120: '1/32', 240: '1/16', 480: '1/8' }}
-            value={grid}
-            change={v => snap(+v)}
-          />
-          <button
-            disabled={recording || !count}
-            onClick={() => {
-              try {
-                save(patch, { phrase: asPhrase(capture.notes, patch.slug, grid) })
-              } catch (e) {
-                problem(e.message)
-              }
-            }}
-          >
-            Add to Piano Roll
-          </button>
-        </div>
-        {count > 0 && (
-          <small>
-            Capture stores the resulting notes, timing and velocity. Legato gestures stay on the live keyboard.
-          </small>
-        )}
       </section>
     </>
   )

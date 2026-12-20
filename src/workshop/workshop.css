@@ -87,6 +87,29 @@
   border-color: #ff939f;
   background: #3b222a;
 }
+.ws-capture {
+  padding: 10px 12px;
+  gap: 7px;
+}
+.ws-capture .ws-row > .ws-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.ws-capture output {
+  align-self: center;
+  flex: 1 1 auto;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+.ws-capture .ws-record[aria-pressed=true]::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
 .workshop nav {
   gap: 4px;
   padding-bottom: 10px;

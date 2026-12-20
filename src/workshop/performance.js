@@ -1,13 +1,14 @@
-import { chords, clamp } from './model.js'
+import { chords, clamp, playDefaults } from './model.js'
 import { quantize } from './vocals.js'
 import { ticksPerBeat, ticksPerCycle } from '../studio/time.js'
+import { maxPhraseEvents, maxPhraseTicks } from '../visual/code.js'
 
 export function notesFor(p, midi) {
   const root = quantize(midi, p.key, p.scale)
   return [...new Set(chords[p.chord].map(n => quantize(root + n, p.key, p.scale)))]
 }
 export function velocityFor(p, v) {
-  const x = clamp(v, 0.01, 1)
+  const x = clamp(v, 1 / 127, 1)
   return p.curve === 'Soft' ? Math.sqrt(x) : p.curve === 'Hard' ? x * x : p.curve === 'Fixed' ? p.velocity : x
 }
 export function arp(p, notes, index, random = Math.random) {
@@ -23,14 +24,15 @@ export function arp(p, notes, index, random = Math.random) {
 }
 export function asPhrase(events, sound, grid = 0) {
   if (!events.length) throw Error('Record at least one note first.')
-  if (events.length > 1024) throw Error('Record a shorter phrase of up to 1,024 notes.')
+  if (events.length > maxPhraseEvents) throw Error('Record a shorter phrase of up to 1,024 notes.')
   const notes = events.map(({ midi, tick, duration, velocity }) => {
-    const at = grid ? Math.round(tick / grid) * grid : Math.round(tick)
-    const gate = Math.max(1, Math.round(duration))
+    // Leave space for the final note when quantization rounds up to bar 65.
+    const at = grid ? Math.min(maxPhraseTicks - grid, Math.round(tick / grid) * grid) : Math.round(tick)
+    const gate = clamp(Math.round(duration), 1, maxPhraseTicks - at)
     return { midi, tick: at, duration: gate, velocity: clamp(velocity, 0.001, 1), sound }
   })
   const last = Math.max(...notes.map(n => n.tick + n.duration))
-  if (last > ticksPerCycle * 64) throw Error('Record a shorter phrase of up to 64 bars.')
+  if (last > maxPhraseTicks) throw Error('Record a shorter phrase of up to 64 bars.')
   return { length: Math.ceil(last / ticksPerCycle) * ticksPerCycle, events: notes }
 }
 
@@ -44,14 +46,14 @@ export function player(voice, onNote = () => {}, show = () => {}) {
     last,
     mono,
     nextBeat
-  function finish(row) {
+  function finish(row, at) {
     if (!sounding.delete(row)) return
     clearTimeout(row.off)
     row.stop()
-    row.end()
+    row.end(at)
     show([...sounding].map(v => v.midi))
   }
-  function start(key, midi, level, seconds, accent = 1) {
+  function start(key, midi, level, seconds, accent = 1, at) {
     const { patch, p, bpm } = active.get(key),
       velocity = velocityFor(p, level) * accent
     let stop
@@ -65,7 +67,7 @@ export function player(voice, onNote = () => {}, show = () => {}) {
       mono.stop.retune
     ) {
       stop = mono.stop
-      mono.end()
+      mono.end(at)
       sounding.delete(mono)
       stop.retune(midi, p.glide)
     } else {
@@ -73,7 +75,7 @@ export function player(voice, onNote = () => {}, show = () => {}) {
       if (p.glide && last != null && p.chord === 'Off' && stop.retune) stop.retune(midi, p.glide, last)
     }
     last = midi
-    const row = { key, midi, stop, end: onNote(midi, velocity, bpm) ?? (() => {}) }
+    const row = { key, midi, stop, end: onNote(midi, velocity, bpm, at) ?? (() => {}) }
     sounding.add(row)
     mono = row
     show([...sounding].map(v => v.midi))
@@ -99,18 +101,18 @@ export function player(voice, onNote = () => {}, show = () => {}) {
     if (nextBeat < now) nextBeat = now + duration * 1000
     timer = setTimeout(tick, nextBeat - now)
   }
-  function down(key, patch, midi, velocity, bpm) {
+  function down(key, patch, midi, velocity, bpm, at) {
     if (active.has(key)) return
-    const p = patch.design.play,
+    const p = patch.design?.play ?? playDefaults,
       notes = notesFor(p, midi)
     active.set(key, { patch, p, notes, velocity, bpm })
-    if (p.order === 'Off') notes.forEach(note => start(key, note, velocity))
+    if (p.order === 'Off') notes.forEach(note => start(key, note, velocity, undefined, 1, at))
     else if (!timer) {
       nextBeat = performance.now()
       tick()
     }
   }
-  function up(key) {
+  function up(key, at) {
     const n = active.get(key)
     if (!n) return
     active.delete(key)
@@ -120,14 +122,14 @@ export function player(voice, onNote = () => {}, show = () => {}) {
       step = 0
     }
     if (n.p.order !== 'Off') {
-      if (!active.size) for (const row of sounding) finish(row)
+      if (!active.size) for (const row of sounding) finish(row, at)
       return
     }
     if (n.p.legato && n.p.chord === 'Off' && !n.patch.assetId && active.size && mono?.key === key) {
       const [k, a] = [...active.entries()].at(-1)
-      start(k, a.notes[0], a.velocity)
+      start(k, a.notes[0], a.velocity, undefined, 1, at)
     }
-    for (const row of sounding) if (row.key === key) finish(row)
+    for (const row of sounding) if (row.key === key) finish(row, at)
   }
   function stop() {
     active.clear()
@@ -139,22 +141,37 @@ export function player(voice, onNote = () => {}, show = () => {}) {
   }
   return { down, up, stop }
 }
-export function noteRecorder(getTime = () => performance.now()) {
-  let first
+export function noteRecorder(getTime = () => performance.now(), timeline) {
+  let first, start, grid
   const notes = []
   return {
     notes,
+    get start() { return start },
     reset() {
       notes.length = 0
-      first = undefined
+      first = start = grid = undefined
     },
-    add(midi, velocity, bpm) {
-      const now = getTime()
-      first ??= now
-      const ticks = (ticksPerBeat * bpm) / 60000
-      const item = { midi, velocity, tick: (now - first) * ticks, duration: 1 }
+    add(midi, velocity, bpm, now = getTime()) {
+      if (notes.length >= maxPhraseEvents) return
+      if (first == null) {
+        first = now
+        // Anchor an Arrange clip at the first keypress. A queued MIDI event
+        // can be older than the transport position we see in its handler.
+        const cursor = timeline?.()
+        if (cursor) {
+          grid = cursor.grid
+          const delay = cursor.playing ? Math.max(0, getTime() - now) : 0
+          start = Math.max(0, Math.round(grid.advance(cursor.tick, -delay / 1000)))
+        }
+      }
+      const tickAt = time => {
+        const seconds = Math.max(0, time - first) / 1000
+        return grid ? grid.advance(start, seconds) - start : seconds * ticksPerBeat * bpm / 60
+      }
+      const item = { midi, velocity, tick: tickAt(now), duration: 1 }
+      if (Math.round(item.tick) >= maxPhraseTicks) return
       notes.push(item)
-      return () => (item.duration = Math.max(1, (getTime() - now) * ticks))
+      return (end = getTime()) => (item.duration = Math.max(1, Math.min(maxPhraseTicks, tickAt(end)) - item.tick))
     },
   }
 }

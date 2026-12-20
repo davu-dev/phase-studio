@@ -75,6 +75,7 @@ function Midi({ midi, map, clock, following, midiBpm, liveBusy }) {
           setSysex(false)
         }} />
       </div>
+      <small>To play and record instruments without code, choose Sound Lab → Direct MIDI.</small>
       {!midi && (
         <label className="dialog-line">
           <span>Allow SysEx output<small>Only for trusted patterns. SysEx can change hardware settings.</small></span>
@@ -404,7 +405,8 @@ export default function Connections({ onClose, onImportReturn, liveBusy }) {
           </small>
         )}
         <small className="port-note">
-          Connections work in Live mode. Hiding this tab or switching projects disconnects devices.
+          Patterns use connections in Live mode. Direct MIDI also works in Arrange.
+          Hiding this tab or switching projects disconnects devices.
         </small>
         <footer>
           <button

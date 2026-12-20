@@ -340,6 +340,19 @@ In **Variations**, select a second synth to blend shared controls. Lock values y
 
 ### Play and capture notes
 
+#### Play from a MIDI keyboard
+
+1. Connect your keyboard (for example, an M-VAVE FM-1) using a USB data cable. Open your project in a Web MIDI browser such as Chrome on HTTPS or localhost. Wired headphones or speakers help keep monitoring delay low.
+2. Open **Sound Lab**, choose a synth or sampler and click **Direct MIDI**. Allow MIDI access. Phase selects a single available input automatically. If there are several, choose the keyboard under **Input**. Play a key to check the note display. The transport can stay stopped.
+3. Click **Record MIDI** and play. Recording starts on the first note. Click **Stop capture** when finished. **Quantize** defaults to **Off** for MIDI. Choose a grid to snap note starts before saving.
+4. Click **Add to Piano Roll** to keep the take as a new editable pattern on its own track. Phase saves the project in this browser. You can move or resize notes, change their velocity or sound, and play the pattern with the keyboard unplugged. In Arrange, Phase also places a clip at the cursor when stopped or at the first recorded note when playing along.
+
+Direct MIDI plays through the Sound Lab keyboard as soon as a note arrives. While Sound Lab or Playing tools is listening, the selected input bypasses the pattern scheduler and its notes are reserved for the keyboard. Other MIDI inputs and controller values remain available to patterns. Turn off Direct MIDI to send the selected keyboard back to `midikeys()`. Hiding the tab or switching projects disconnects the device.
+
+The take uses MIDI event times and turns sustain pedal holds into note lengths. It saves the resulting notes with the selected Sound Lab instrument. Pitch bend, controller automation and the FM-1's own audio are outside the note take. Use **Export → Project backup** to keep the sound and notes together, **Export MIDI** to share the notes, or **Export audio** to render the Phase sound.
+
+#### Keyboard settings and playing tools
+
 **Playing tools** sets the scale root, scale lock, one-key chord, velocity curve and arpeggiator for the Sound Lab keyboard. Choose an order, octaves, steps per beat and gate. Tap a rhythm step to cycle between a note (`x`), an accent (`X`) and a rest (`-`). You can type up to 32 steps. Press lower on a key for a stronger attack. For synth legato, turn chord mode and order off, then overlap two keys. Set glide in seconds or use `.labGlide(.08)` in Strudel.
 
 Choose **Record notes**, play with the computer keyboard or the on-screen keys, then **Stop capture**. Pick a quantization grid or leave it off. **Add to Piano Roll** stores the resulting pitches, timing and velocities as an editable pattern. The keyboard applies the chord and arpeggio once. Legato gestures stay live. A take fits up to 1,024 notes and 64 bars.

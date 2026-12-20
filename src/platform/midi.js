@@ -101,6 +101,45 @@ function panicOutput(row) {
   row.transport = false
 }
 
+// One live keyboard owns the default input while Sound Lab is listening.
+// Preserve MIDIEvent timeStamp through note release, even when the browser
+// delivers a whole chord or several short notes in the same task.
+function directKeyboard(player) {
+  const held = new Map()
+  const sustain = new Set()
+  function release(id, at) {
+    if (held.delete(id)) player.up('midi:' + id, at)
+  }
+  function reset() {
+    held.clear()
+    sustain.clear()
+  }
+  return {
+    reset,
+    stop() {
+      reset()
+      player.stop()
+    },
+    receive(type, channel, note, value, timeStamp) {
+      const at = Number.isFinite(timeStamp) && timeStamp >= 0 ? timeStamp : performance.now()
+      const id = channel * 128 + note
+      if (type === 0x90 && value) {
+        release(id, at)
+        held.set(id, true)
+        player.down('midi:' + id, note, value / 127, at)
+      } else if (type === 0x80 || type === 0x90) {
+        if (held.has(id) && sustain.has(channel)) held.set(id, false)
+        else release(id, at)
+      } else if (type === 0xb0 && [64, 120, 121, 123].includes(note)) {
+        if (note === 64 && value >= 64) return sustain.add(channel)
+        sustain.delete(channel)
+        for (const [key, pressed] of held)
+          if ((key >> 7) === channel && (!pressed || note === 120 || note === 123)) release(key, at)
+      }
+    },
+  }
+}
+
 export async function connectMidi(api, changed, {
   sysex = false, receiveClock, disconnected, revoked, signal,
 } = {}) {
@@ -110,7 +149,7 @@ export async function connectMidi(api, changed, {
   const armed = { input: new Map(), output: new Map() }
   const primary = { input: '', output: '' }
   const indexes = { input: new Map(), output: new Map() }
-  let closed = false, permission
+  let closed = false, permission, direct = false, keyboard
   function available(kind) {
     const ids = indexes[kind]
     const entries = []
@@ -131,16 +170,23 @@ export async function connectMidi(api, changed, {
       return
     }
     if (!Number.isInteger(key) || key < 0 || key >= 128 || !Number.isInteger(value) || value < 0 || value >= 128) return
-    const channel = 1 + (status & 15)
-    if ((status & 240) === 176) row.cc[channel + '_' + key] = row.cc[key] = value / 127
-    if ((status & 240) === 144 && value > 0 && row.keys.length < 128)
+    const channel = 1 + (status & 15), type = status & 240
+    if (type === 176) row.cc[channel + '_' + key] = row.cc[key] = value / 127
+    if (keyboard && row.port.id === primary.input) {
+      keyboard.receive(type, channel, key, value, timeStamp)
+      return
+    }
+    if (type === 144 && value > 0 && row.keys.length < 128)
       row.keys.push({ note: key, velocity: value / 127, midichan: channel })
   }
   function release(kind, id) {
     const row = armed[kind].get(id)
     if (!row) return
     armed[kind].delete(id)
-    if (primary[kind] === id) primary[kind] = ''
+    if (primary[kind] === id) {
+      if (kind === 'input') detach()
+      primary[kind] = ''
+    }
     if (kind === 'input') row.port.onmidimessage = null
     else panicOutput(row)
     try { row.port.close?.()?.catch(() => {}) } catch { /* Already gone. */ }
@@ -162,8 +208,13 @@ export async function connectMidi(api, changed, {
     armed[kind].set(id, row)
   }
   function panic() {
+    keyboard?.stop()
     for (const row of armed.output.values()) panicOutput(row)
     for (const row of armed.input.values()) row.keys.length = 0
+  }
+  function detach() {
+    keyboard?.stop()
+    keyboard = undefined
   }
   function select(kind, id) {
     if (closed || !Object.hasOwn(armed, kind)) return
@@ -215,6 +266,25 @@ export async function connectMidi(api, changed, {
   }
   return {
     select,
+    setDirect(enabled) {
+      if (closed) return
+      if (!enabled) detach()
+      direct = enabled
+      const ports = available('input')
+      if (enabled && !primary.input && ports.length === 1) select('input', ports[0].id)
+      else changed()
+    },
+    monitor(player) {
+      const input = armed.input.get(primary.input)
+      if (!direct || !input || closed) return
+      detach()
+      input.keys.length = 0
+      const active = keyboard = directKeyboard(player)
+      return {
+        reset: active.reset,
+        detach() { if (keyboard === active) detach() },
+      }
+    },
     togglePort(kind, id, enabled) {
       if (closed || !Object.hasOwn(armed, kind) || id === primary[kind]) return
       if (enabled) arm(kind, id)
@@ -223,7 +293,7 @@ export async function connectMidi(api, changed, {
     },
     panic,
     snapshot() {
-      return { ...primary, sysex, inputs: available('input'), outputs: available('output') }
+      return { ...primary, sysex, direct, inputs: available('input'), outputs: available('output') }
     },
     read(consume) {
       if (!armed.input.size) return

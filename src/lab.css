@@ -1088,3 +1088,79 @@
   }
   .voice-lab .voice-bank .envelope header button { height: 31px }
 }
+
+/* Live hardware input shares the Sound Lab preview keyboard. */
+.voice-lab .lab-pages .midi-toggle {
+  border: 1px solid var(--rack-line);
+  background: var(--control);
+  white-space: nowrap;
+}
+.voice-lab .lab-pages .midi-toggle[aria-pressed=true] { background: #203c3b; border-color: #4a897c }
+.midi-toggle svg, .midi-input svg { width: 14px; height: 14px; flex: none }
+.midi-input {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--accent);
+}
+.lab .midi-input {
+  border: 1px solid var(--rack-line);
+  background: #1a292e;
+  padding: 4px 9px;
+  border-radius: 5px 5px 0 0;
+  margin-bottom: calc(-1 * var(--rack-gap));
+}
+.lab-playing + .midi-input { border-radius: 0 }
+.lab-playing:has(+ .midi-input) button { display: none }
+.lab .midi-input + .piano { border-radius: 0 0 5px 5px }
+.midi-input label, .workshop .midi-input label { display: flex; align-items: center; gap: 6px; min-width: 0 }
+.midi-input select {
+  background: #121a21;
+  border: 1px solid #394753;
+  border-radius: 4px;
+  color: var(--text);
+  padding-inline: 6px;
+  min-width: 0;
+  max-width: 210px;
+  min-height: 25px;
+  font-size: 12px;
+}
+.midi-activity {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #b1c2ca;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 11px var(--mono);
+}
+.midi-activity::before { content: ""; width: 6px; height: 6px; flex: none; background: #697a83; border-radius: 50% }
+.midi-activity[data-held=true] { color: var(--accent) }
+.midi-activity[data-held=true]::before { background: currentColor; box-shadow: 0 0 6px currentColor }
+.midi-input .midi-record {
+  margin-left: auto;
+  min-height: 26px;
+  padding: 3px 10px;
+  border: 1px solid #784653;
+  border-radius: 5px;
+  background: #39232b;
+  color: #ffabb1;
+  font-size: 12px;
+  gap: 6px;
+}
+.midi-record svg { width: 9px; fill: currentColor }
+@container instrument (max-width: 1240px) {
+  .voice-lab .lab-toolbar .lab-switch + code { display: none }
+  .voice-lab .lab-pages strong { display: none }
+}
+@container instrument (max-width: 570px) {
+  .lab.voice-lab .lab-toolbar .lab-pages { flex-wrap: wrap; justify-content: flex-start }
+  .lab.voice-lab .lab-pages button { padding-inline: 4px }
+  .lab .midi-input { gap: 5px; padding: 5px }
+  .lab .midi-input label { flex: 1 1 140px }
+  .lab .midi-activity { order: 2; width: 100% }
+}

@@ -326,6 +326,11 @@ export function createDevices(env) {
       }
     },
     select,
+    async setDirectMidi(enabled) {
+      if (enabled && !ports.has('midi')) await open('midi')
+      try { midi()?.setDirect(enabled) } catch (error) { notice(error.message) }
+    },
+    monitorMidi: player => midi()?.monitor(player),
     togglePort(kind, id, enabled) {
       message = ''
       try { midi()?.togglePort(kind, id, enabled) } catch (error) { notice(error.message) }
