@@ -8,7 +8,7 @@ import { shabda, speechRequest, sampleURL, mapEntries, addCredits, validateAudio
 import { verifyLocks, verifySelections } from '../sampler/dependencies.js'
 export { sampleURL, speechRequest } from '../strudel/sampleMaps.js'
 import { aliasBanks, sampleKey, checkLocks, checkPacks, selectSamples, zonePitch } from '../strudel/sampleRegistry.js'
-import { cdn, dirt, manifests } from '../strudel/defaultSamples.js'
+import { bundledManifest, cdn, dirt, manifests } from '../strudel/defaultSamples.js'
 
 const MiB = 1024 * 1024
 const encoder = new TextEncoder()
@@ -201,7 +201,8 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
           mapDigest = await sha256(data)
           if (cache.mapDigest !== mapDigest) throw Error('Sample manifest checksum mismatch. Restore the original pack.')
         } else {
-          const raw = await request(url, true)
+          const bundled = expected && await bundledManifest(url, expected)
+          const raw = bundled ? encoder.encode(bundled) : await request(url, true)
           size = raw.length
           revision = await sha256(raw)
           try {
@@ -484,19 +485,40 @@ export function createSampleHost({ ask, fetch: get = globalThis.fetch, decode = 
   }
 }
 
-export async function previewPack(host, song, entry, zone, index, readAsset, volume, signal) {
+export function previewPack(host, song, entry, zone, index, readAsset, volume, signal, options) {
+  return previewSample(async ctx => {
+    const run = host.begin(song,{signal,readAsset})
+    run.registry.set(entry.name,entry)
+    run.attach(ctx)
+    const hit = await run.resolveSample(entry.name,'',index,zonePitch(zone))
+    return { hit, buffers:run.buffers }
+  }, volume, signal, options)
+}
+
+export async function previewSample(loadPreview, volume, signal, { onStart, gateLimit, cache, key } = {}) {
   const ctx = liveContext(signal)
   const gain = ctx.createGain()
   let voice
   try {
-    const run = host.begin(song,{signal,readAsset})
-    run.registry.set(entry.name,entry)
-    run.attach(ctx)
-    const [hit] = await Promise.all([run.resolveSample(entry.name,'',index,zonePitch(zone)), startTransport(ctx,signal)])
+    const [, sample] = await Promise.all([startTransport(ctx,signal), cache?.get(key) ?? loadPreview(ctx)])
     signal.throwIfAborted()
-    voice = sampleVoice(ctx, run.buffers.get(hit.assetId), hit, (hit.soundfont || hit.wavetable) ? { duration:1.5, buffers:run.buffers } : {})
+    const { hit, buffers } = sample
+    // Keep up to eight small auditions for quick comparisons in this tab.
+    // Never commit them as played samples or retain a large decoded preset.
+    if (cache && !cache.has(key) && hit.frames * hit.channels * 4 <= 4 * MiB) {
+      if (cache.size === 8) cache.delete(cache.keys().next().value)
+      cache.set(key, sample)
+    }
+    voice = sampleVoice(ctx, buffers.get(hit.assetId), hit, { buffers, gateLimit,
+      duration:hit.soundfont || hit.wavetable ? 1.5 : Infinity })
     voice.output.connect(gain).connect(ctx.destination)
     gain.gain.value = volume
+    if (gateLimit && voice.length >= gateLimit) {
+      const end = ctx.currentTime + gateLimit
+      gain.gain.setValueAtTime(volume, end - .04)
+      gain.gain.linearRampToValueAtTime(0, end)
+    }
+    onStart?.()
     await bounded(signal, () => new Promise(resolve => {
       onSampleEnded(voice,resolve)
     }))

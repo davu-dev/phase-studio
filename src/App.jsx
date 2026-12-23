@@ -918,8 +918,7 @@ function StudioView({ initial, store }) {
   const [requestedDemo, requestDemo] = useState(null)
   async function openDemo() {
     if (recording || reviewTake || print) return notify('Finish capture before opening the example.')
-    // Keep earlier pattern-only demos and edits intact. An explicit request
-    // creates a separate example once, with actual waveform recordings.
+    // Keep earlier editions and edits intact when installing the current demo.
     const existing = studio.projects.find(s => isDemo(s) && s.assets.some(a => a.name === 'Vox take 02.wav' || a.name === 'Room air.wav'))
     try {
       const {song, media} = existing ? {song:existing} : await nightTransit(unique('Night Transit', studio.projects))
@@ -1703,7 +1702,7 @@ function StudioView({ initial, store }) {
     } catch (error) { notify(error.message) }
   }
 
-  function openTool(kind) {
+  function openTool(kind, query) {
     if (kind === 'tour') {
       if (width <= 820) showExplorer(false)
       if (overlay) inspect(false)
@@ -1711,6 +1710,7 @@ function StudioView({ initial, store }) {
       return
     }
     if (innerWidth <= 820) showExplorer(false)
+    if (kind === 'strudel-sounds') return setDialog({ kind:'library', section:'strudel', query })
     if(kind==='modular') return openCanvas()
     if (kind==='scenes') {
       if (recording || reviewTake || print) return notify('Finish capture before launching scenes.')
@@ -2052,6 +2052,7 @@ function StudioView({ initial, store }) {
               pinned={pinned} pin={pin}
               channelOptions={{target:targetTrack, clip:selectedClip, selection, grid, readAsset:readMedia, notify, canRecord, openRecorder, switchMode,
                 showMonitor:()=>showDock('Visualizer'), showDock, editRecording, timelineLane, laneHost,
+                browseSound:slug=>openTool('strudel-sounds', slug),
                 openInstrument:slug=>{
                   const patch=labSounds.find(p=>p.slug===slug)
                   if (patch) selectSound(patch.id)

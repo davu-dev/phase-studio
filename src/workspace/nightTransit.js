@@ -1,8 +1,6 @@
 import { checkLive, createAudioProject, uid } from '../project.js'
 import { newClip } from '../arrange/placements.js'
 import { newRegion } from '../sampler/regions.js'
-import { glassRoom } from '../workshop/glassRoom.js'
-import { defaultOscillator } from '../synthPatches.js'
 import { nightRecordings } from './nightRecordings.js'
 import { validateSong } from '../studio/references.js'
 import { checkBackupLimits } from '../studio/song.js'
@@ -44,16 +42,17 @@ function notes(sound, rows) {
   return { length: rows.length * bar, events }
 }
 
-// C minor. Keep the common tones close as the bass moves beneath them.
-const harmony = [
-  [60, 63, 67, 70], [62, 65, 70], [63, 67, 70], [60, 65, 68],
-]
-const roots = [36, 34, 39, 29]
-function keys() {
-  return notes('velvet_keys', roots.map((_, i) => harmony.map((chord, beat) =>
-    [beat * 4, i % 2 && beat === 1 ? 2 : 3, [.64, .51, .6, .54][beat], ...chord])))
+// One close-voiced triad per bar, with an eighth-note breath before the next.
+function chords() {
+  return notes('triangle', [
+    [[0, 14, .54, 60, 63, 67]], // Cm
+    [[0, 14, .54, 58, 63, 67]], // Eb
+    [[0, 14, .54, 60, 63, 68]], // Ab
+    [[0, 14, .54, 60, 65, 68]], // Fm
+  ])
 }
 function bass() {
+  const roots = [36, 34, 39, 29]
   return notes('sub_drift', roots.map((_, i) => roots.flatMap((pitch, beat) =>
     i % 2 && beat === 3 ? [[12, 1, .55, pitch], [14, 2, .84, pitch + 12]]
       : [[beat * 4 + 1, 2, .85, pitch]])))
@@ -73,14 +72,6 @@ function lead() {
 export async function nightTransit(name = 'Night Transit') {
   const song = createAudioProject(name)
   song.bpm = 124
-  // This arrangement owns its instruments. Leave the factory presets and
-  // every previously saved set unchanged.
-  song.patches = song.patches.map(p=>p.slug==='velvet_keys' ? {
-    ...p, name:'Glass Keys', design:glassRoom(),
-    subEnabled:true, subShape:'sine', subOctave:-1, subLevel:.16,
-    noiseEnabled:true, noiseColor:'pink', noiseLevel:.04,
-    oscC:{...defaultOscillator('oscC'),enabled:true,octave:0,voices:1,level:.15,fm:1.45,ratio:2},
-  } : p)
   song.markers = sections.map((name, i) => ({ id: uid(), name, tick: i * 4 * bar }))
   const rhythm = { id: uid(), name: 'Rhythm', collapsed: false }
   song.folders = [rhythm]
@@ -113,7 +104,7 @@ export async function nightTransit(name = 'Night Transit') {
   const sub = part('Sub Bass', 'Sub ostinato', '#ed96ad', -9, bass(),
     [[5], [9], [13]], { folderId: rhythm.id, outputId:group.id, eqGain:1.5, compression:.18 })
   // The first placement of the active phrase is the Verse at bar 5.
-  song.active = part('Glass Keys', 'Glass chords', '#73deca', -11.5, keys(),
+  song.active = part('Triangle Keys', 'Simple chords', '#73deca', -16, chords(),
     [[5], [9], [1], [13]], { pan: -.12, reverbSend: .28, delaySend:.12, eqGain:2.5, eqHz:1800, compression:.26 })
   song.lanes = [{
     id:uid(), targetId:song.tracks[2].id, parameter:'mixVolume',

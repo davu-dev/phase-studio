@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
   await button(page, 'Skip tour').click()
   await button(page, 'Sound Lab').click()
-  await expect(lab(page).locator('.lab-name')).toContainText('Glass Keys')
+  await expect(lab(page).locator('.lab-name')).toContainText('Velvet Keys')
 })
 
 async function freshSound(page) {

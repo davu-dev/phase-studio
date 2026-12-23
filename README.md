@@ -2,9 +2,9 @@
 
 [Open Phase on GitHub Pages](https://davu-dev.github.io/phase-studio/)
 
-Phase is a browser-based DAW built around Strudel. On a first visit, press **Play** to hear [Night Transit](https://davu-dev.github.io/phase-studio/?demo=night-transit), a 16-bar arrangement at 124 BPM in C minor. Its six tracks and 17 clips combine editable notes and drums with four audio regions. Phase synthesizes the WAVs locally, including three alternate vocal textures. On desktop, select a clip to edit the piano roll or drum grid below the timeline. Edits update every linked placement. Use **Make independent** in the inspector to change just one clip.
+Phase is a browser-based DAW built around Strudel. On a first visit, press **Play** to hear [Night Transit](https://davu-dev.github.io/phase-studio/?demo=night-transit), a 16-bar arrangement at 124 BPM in C minor. Its six tracks and 17 clips combine editable notes and drums with four audio regions. The selected **Simple chords** clip plays Cm → E♭ → A♭ → Fm on Strudel’s built-in `triangle`, one chord per bar. Choose **Devices → Strudel sounds** to hear the oscillator by itself. Phase synthesizes the WAVs locally, including three alternate vocal textures. On desktop, select a clip to edit the piano roll or drum grid below the timeline. Edits update every linked placement. Use **Make independent** in the inspector to change just one clip.
 
-Phase reopens your last project. Choose **Night Transit** in the left browser to open the example alongside your work. If you have the earlier pattern-only example, opening this link adds a separate audio edition. Keep both versions in the project menu. The project menu also contains **Language**, a four-bar Live arrangement of the drop from Porter Robinson’s “Language”. Its five Strudel files separate the lead, piano, chords, bass and drums. Edit the melody, then press **⌘ Enter** to update. **⌘ .** stops the music.
+Phase reopens your last project. Choose **Night Transit** in the left browser to open the example alongside your work. If you saved an earlier edition, opening the demo adds a separate project and keeps your edits in the original. The project menu also contains **Language**, a four-bar Live arrangement of the drop from Porter Robinson’s “Language”. Its five Strudel files separate the lead, piano, chords, bass and drums. Edit the melody, then press **⌘ Enter** to update. **⌘ .** stops the music.
 
 Projects stay in your browser. To move work to another copy of Phase, choose **Export → Project backup** in the original, then **Import** the `.phase.json` or `.phase.zip` in the destination. Phase does not upload projects to GitHub. Use a build with sampler support to open an audio project.
 
@@ -21,7 +21,7 @@ On a wide desktop, **Metronome** adds a beat to the monitor during playback. Rec
 Use **Live** to play all unmuted patterns or **Arrange** to play clips on the timeline. The workspace bar opens **Editor**, **Mix**, **Sound Lab**, **Nodes** and **Samples**. Use **+** beside the open tabs to create a code file, piano roll or drum grid. The **…** menu on each pattern contains actions such as mute, duplicate and rename.
 
 - **Nodes** opens the selected Strudel file or clip. With no code selected it opens an editable pad sequencer. Change pitches, scale and voice, drag a wire between ports, then use **Audition** to play the graph. **Arrange** places four bars at the playhead. Select that clip and reopen **Nodes** to keep editing.
-- **Sound Lab** opens full-width. Use **Synth** to edit the four oscillator slots, modulation, filter and output. Each oscillator, Sub and Noise can use either filter, both in series or parallel, or neither. Use **Matrix** to edit routes. Night Transit’s Glass Keys starts with five effects and seven mappings.
+- **Sound Lab** opens full-width. Use **Synth** to edit the four oscillator slots, modulation, filter and output. Each oscillator, Sub and Noise can use either filter, both in series or parallel, or neither. Use **Matrix** to edit routes. Choose **Glass Room** in Sound Lab to try five effects and seven mappings.
 - **Devices** follows the selected track. Bypass or reorder EQ and compression, add effects and open **Routing** for sends, ducking and group outputs. **Mixer** in the bottom dock lets you drag vertical faders while editing the arrangement. Scroll sideways for more channels or open **FX** for routing. **Mix** in the top bar expands the same strips and shows the device chain below them. Reverb and Delay have separate return strips.
 - **Automation** edits one parameter at a time. Use **Show on timeline** in Arrange to draw on the same curve beneath the track. Drag a point or set its beat, value and transition. Choose **Apply lane** to save the edit.
 - **Takes** lets you audition and switch recorded passes. In Night Transit, select **Vox take 02** and open **Takes**. Drag over one bar of the ruler and choose **Use range** on another take. Undo restores the previous selection of takes.
@@ -429,6 +429,12 @@ s("vox_1 vox_3 ~ vox_2 vox_1*2 vox_4 ~ vox_3")
 Choose **Export → Resample to Sound Lab** to reuse the result as a new sound. To move the project with all its local recordings, export a **Project backup** and open the `.phase.zip` in a version of Phase that supports these sampler settings.
 
 ## Use Strudel samples
+
+Open **Samples → Strudel** or choose **Browse Strudel sounds** in the browser’s **Sounds** tab. Search by sound name, instrument or bank. Try `808 kick`, `piano` or `harp`. Choose **Drum machines** to filter by bank.
+
+Click a row to hear it and click again to stop. Use the arrows beside a sound to compare recordings or pitches. From the search field, press Enter to hear the first result. With a play button focused, use ↑ and ↓ to hear adjacent sounds and ← and → to change the variant or note. **Copy** copies the selected Strudel expression.
+
+Browsing and previewing leave the project unchanged. The list and synths work offline. Remote audio loads on demand after you allow its host. For General MIDI, use the link below the code to open **Packs** with the matching program selected, then choose **Download GM preset**.
 
 Open **Sample library → Packs** to load a folder, a sample manifest or a local sampler server. Enable **Use Strudel samples** to use the Strudel libraries for matching names such as `bd` and `piano`. This choice applies to the current project. With the libraries off, the modeled Phase drum banks `tr808` and `tr909` still work. Try the following with the defaults enabled.
 

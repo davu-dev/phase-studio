@@ -86,9 +86,9 @@ test.describe('First launch', () => {
     expect(project.clips.at(-1)).toMatchObject({ start: 0, patternId: take.id, muted: false })
     expect(take.phrase.events.map(n => [n.midi, n.tick, n.duration])).toEqual([[60, 0, 992], [64, 0, 992], [67, 0, 992]])
     const instrument = project.patches.find(p => p.slug === take.phrase.events[0].sound)
-    expect(instrument.name).toBe('Glass Keys')
+    expect(instrument.name).toBe('Velvet Keys')
     expect(Object.keys(files).some(name => name.endsWith('.wav'))).toBe(true)
-    expect(take.name).toBe('Glass Keys take.strudel')
+    expect(take.name).toBe('Velvet Keys take.strudel')
   })
 })
 

@@ -1,7 +1,8 @@
 import { musicalKeys, musicalTags, setMusicalTag } from '../musicTags'
 import Packs from './Packs'
+import StrudelSounds from './StrudelSounds'
 import React, { useEffect, useRef, useState } from 'react'
-import { AudioLines, Boxes, Link, Play, Search, Square, Tags, Trash2, Upload } from 'lucide-react'
+import { AudioLines, Boxes, Headphones, Link, Play, Search, Square, Tags, Trash2, Upload } from 'lucide-react'
 import { IconButton, Modal } from '../ui'
 import { previewWav, verifyWav } from '../platform/media'
 import { isRecording, recordingAccept } from '../platform/recordingImport'
@@ -68,8 +69,9 @@ function Recording({ asset, ready, playing, toggle, relink, edit, actions }) {
   )
 }
 
-export default function Library({ song, readAsset, load, update, close, prefs, actions, sampleHost, sampleStatus }) {
-  const [packs, showPacks] = useState(false)
+export default function Library({ song, readAsset, load, update, close, prefs, actions, sampleHost, sampleStatus, dialog }) {
+  const [section, setSection] = useState(dialog?.section ?? 'recordings')
+  const [program, setProgram] = useState()
   const [query, search] = useState('')
   const [status, setStatus] = useState(new Map())
   const [progress, setProgress] = useState('')
@@ -81,7 +83,7 @@ export default function Library({ song, readAsset, load, update, close, prefs, a
   const files = song.assets.filter(a => [a.name, ...(a.tags || [])].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const total = song.assets.reduce((size, a) => size + a.byteLength, 0)
   useEffect(() => {
-    if (busy) return
+    if (busy || section !== 'recordings') return
     let canceled = false
     async function check() {
       const next = new Map()
@@ -98,7 +100,7 @@ export default function Library({ song, readAsset, load, update, close, prefs, a
     }
     check()
     return () => { canceled = true }
-  }, [song.assets, readAsset, busy])
+  }, [song.assets, readAsset, busy, section])
 
   useEffect(() => {
     function stop() {
@@ -160,16 +162,25 @@ export default function Library({ song, readAsset, load, update, close, prefs, a
       fail(type === 'remove' ? 'This recording is still in use. Remove the clips or instruments that use it first.' : error.message)
     }
   }
+  function select(section, program) {
+    preview.current?.abort()
+    setProgram(program)
+    setSection(section)
+  }
   const addButton = <button disabled={busy} className="primary" title="Import audio or video" onClick={() => choose()}>
     <Upload />Add sample
   </button>
   return (
     <Modal title="Sample library" width={640} onClose={close}>
       <div className="library-tabs" role="group" aria-label="Library sections">
-        <button aria-pressed={!packs} onClick={()=>showPacks(false)}><AudioLines/>Recordings</button>
-        <button aria-pressed={packs} disabled={busy} onClick={()=>{ preview.current?.abort(); showPacks(true) }}><Boxes/>Packs</button>
+        <button aria-pressed={section === 'recordings'} onClick={()=>select('recordings')}><AudioLines/>Recordings</button>
+        <button aria-pressed={section === 'strudel'} disabled={busy} onClick={()=>select('strudel')}><Headphones/>Strudel</button>
+        <button aria-pressed={section === 'packs'} disabled={busy} onClick={()=>select('packs')}><Boxes/>Packs</button>
       </div>
-      {packs ? <Packs song={song} sampleHost={sampleHost} readAsset={readAsset} prefs={prefs} status={sampleStatus} update={update} /> :
+      {section === 'strudel' ? <StrudelSounds song={song} host={sampleHost} readAsset={readAsset} volume={prefs.volume}
+        initialQuery={dialog?.query} openPacks={program => select('packs', program)} /> :
+      section === 'packs' ? <Packs song={song} sampleHost={sampleHost} readAsset={readAsset} prefs={prefs}
+        status={sampleStatus} update={update} initialProgram={program} /> :
         <div className={hover ? 'recording-drop' : ''}
           onDragOver={e => { e.preventDefault(); setHover(!busy) }}
           onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }}

@@ -12,9 +12,11 @@ export async function firstStudio() {
 }
 
 export function isDemo(song) {
+  // A saved earlier edition stays in the project menu. Explicit demo links
+  // should open the current arrangement and keep its linked edits on repeat visits.
   return /^Night Transit( \d+)?$/.test(song.name) &&
-    song.tracks?.some(t => t.name === 'Glass Keys') &&
-    song.patterns?.some(p => p.name === 'Glass chords.strudel')
+    song.tracks?.some(t => t.name === 'Triangle Keys') &&
+    song.patterns?.some(p => p.name === 'Simple chords.strudel')
 }
 
 export function initialClip(song) {

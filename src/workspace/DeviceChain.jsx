@@ -3,6 +3,7 @@ import { Activity, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Piano, Plus,
 import { MenuButton, Range } from '../ui'
 import { Routing } from '../mix/Mixer'
 import { baseName } from '../project'
+import { voices } from '../strudel/instruments'
 
 const devices = {
   eqGain:['EQ','Gain',2.5,'#84bfff'],
@@ -45,7 +46,7 @@ function Signal({ asset, readAsset, Wave, pattern }) {
 }
 
 export default function DeviceChain(props) {
-  const { track, song, onMix, onShowAutomation, clip, readAsset, Wave, editRecording, openInstrument, picker } = props
+  const { track, song, onMix, onShowAutomation, clip, readAsset, Wave, editRecording, openInstrument, browseSound, picker } = props
   const [routing,showRouting] = useState(false)
   // Bypass remembers a nonzero setting. A removed device instead uses
   // null, so revisiting a channel does not reopen an empty insert.
@@ -54,6 +55,7 @@ export default function DeviceChain(props) {
   const asset = song.assets.find(a=>a.id===source?.assetId)
   const pattern = song.patterns.find(p=>p.id===source?.patternId) ?? song.patterns.find(p=>p.homeTrackId===track.id)
   const slug = pattern?.phrase?.events[0]?.sound
+  const builtIn = voices.has(slug) && !song.patches.some(p => p.slug === slug) && !song.instruments.some(p => p.slug === slug)
   const change = updates=>onMix(track,updates)
   const inserts = track.compressFirst ? ['compression','eqGain'] : ['eqGain','compression']
   const enabled = key => (!!track[key] || remember[key] !== null && (inserts.includes(key) || key in remember || (key==='deEss' && track.vocal)))
@@ -106,7 +108,9 @@ export default function DeviceChain(props) {
         <div>{asset?<AudioLines/>:<Piano/>}<strong>{asset?baseName(asset.name):baseName(track.name)}</strong></div>
         <Signal {...{asset,pattern,Wave,readAsset}}/>
         <small>{asset?'Recording or sample input':slug || 'Sound / instrument'}</small>
-        <button onClick={()=>asset?editRecording(asset):openInstrument(slug)}><ArrowUpRight/>{asset?'Edit recording':'Open Sound Lab'}</button>
+        {asset ? <button onClick={()=>editRecording(asset)}><ArrowUpRight/>Edit recording</button>
+          : builtIn ? <button aria-label="Browse Strudel sounds" onClick={()=>browseSound(slug)}><ArrowUpRight/>Strudel sounds</button>
+          : <button onClick={()=>openInstrument(slug)}><ArrowUpRight/>Open Sound Lab</button>}
       </section>
       {list.filter(enabled).map(effect)}
       <MenuButton className="add-device" up menu={<>

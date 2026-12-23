@@ -161,7 +161,7 @@ const snippets = [
   ['Envelope', '.attack(0.04).decay(0.2).sustain(0.5).release(0.6)'],
   ['Every fourth cycle', '.every(4, x => x.fast(2))'],
 ]
-function Reference({ close, insert, patches }) {
+function Reference({ close, insert, patches, setDialog }) {
   const [tab, set] = useState('Patterns')
   return (
     <Modal title="Strudel reference" width={570} onClose={close}>
@@ -202,8 +202,10 @@ function Reference({ close, insert, patches }) {
         <>
           <p>
             Choose a sound to insert <code>.s()</code> at the cursor.
-            Add more sounds in Sample library → Packs.
           </p>
+          <button className="secondary" onClick={() => setDialog({ kind:'library', section:'strudel' })}>
+            <AudioLines /> Browse Strudel sounds
+          </button>
           <div className="sounds-list">
             {[...patches.map((s) => s.slug), ...builtInSounds].map((key) => (
               <button

@@ -59,7 +59,7 @@ export function useSampleHost(id) {
   return { host, status, permission: queue[0] && <Permission request={queue[0]} /> }
 }
 
-export default function Packs({ song, sampleHost: host, readAsset, prefs, update, status }) {
+export default function Packs({ song, sampleHost: host, readAsset, prefs, update, status, initialProgram }) {
   const packs = song.samplePacks ?? empty
   const [url, setUrl] = useState('')
   const [query, search] = useState('')
@@ -74,7 +74,11 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
   const bankInput = useRef()
   const waveInput = useRef()
   const [bank, setBank] = useState(null)
-  const [program, setProgram] = useState(0)
+  const [program, setProgram] = useState(initialProgram ?? 0)
+  const programSelect = useRef()
+  useEffect(() => {
+    if (initialProgram != null) programSelect.current.focus()
+  }, [initialProgram])
   const [frame, setFrame] = useState(2048)
   const waveKind = useRef()
   const [connected, setConnected] = useState('')
@@ -232,7 +236,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       <button disabled={!!busy} className="secondary" onClick={()=>load()}>Reload maps</button>
     </div>
     <small>WebAudioFont reads only the sample data in local GM presets (.js or .json, up to 16 MiB).</small>
-    <details className="pack-import">
+    <details className="pack-import" open={initialProgram != null}>
       <summary>More sound sources</summary>
       <input type="file" hidden ref={bankInput} accept=".sf2" aria-label="SoundFont bank" onChange={e=>{
         if (e.target.files.length) importSource(e.target.files[0],reconnect.current,'bank')
@@ -261,7 +265,7 @@ export default function Packs({ song, sampleHost: host, readAsset, prefs, update
       </div>
       <small>Use a WAV with up to 256 equal cycles. Blend with <code>.wt(0.5)</code> or sweep with <code>.wt(0).wtrate(1).wtdepth(1)</code>.</small>
       <div className="pack-form">
-        <select aria-label="General MIDI instrument" value={program} onChange={e=>setProgram(+e.target.value)}>
+        <select ref={programSelect} aria-label="General MIDI instrument" value={program} onChange={e=>setProgram(+e.target.value)}>
           {programs.map((name,i)=><option key={i} value={i}>{i} · {name}</option>)}
         </select>
         <button className="secondary" disabled={!!busy} onClick={()=>importSource(null,null,'gm',program)}>Download GM preset</button>

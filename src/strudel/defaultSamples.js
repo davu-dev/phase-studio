@@ -11,6 +11,15 @@ export const manifests = [
   ['tidal-drum-machines-alias.json', '', '2de712d34fa998ab7a9bc0811175dfe8f77334ba5b5a1708b2c119c873c8797e'],
 ]
 
+// Preserve the original text so bundled maps and downloaded maps pass
+// through the same revision and backup checks.
+export async function bundledManifest(url, revision) {
+  const match = manifests.find(([file,,hash]) => url === cdn + file && hash === revision)
+  if (!match) return
+  const { default: maps } = await import('./defaultManifests.js')
+  return maps[match[0]]
+}
+
 export const dirt = {
   casio: ['casio/high.wav', 'casio/low.wav', 'casio/noise.wav'],
   crow: ['crow/000_crow.wav', 'crow/001_crow2.wav', 'crow/002_crow3.wav', 'crow/003_crow4.wav'],

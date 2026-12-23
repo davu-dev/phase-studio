@@ -325,6 +325,10 @@ export default function Browser({
     </div>
     <BrowserTabs id={id} tab={tab} choose={setTab}/>
     <div ref={results} className="tree" role="tabpanel" id={id} aria-labelledby={id + tab}>
+      {(tab !== 'Project' || query) &&
+        <button className="browser-library" onClick={() => openTool('strudel-sounds', filter)}>
+          <Headphones/>Browse Strudel sounds
+        </button>}
       {query && !showFiles && !showSounds && !showSamples &&
         <p className="no-matches">No matches in {tab === 'Project' ? 'this project' : tab.toLowerCase()}.</p>}
       {showFiles && <>

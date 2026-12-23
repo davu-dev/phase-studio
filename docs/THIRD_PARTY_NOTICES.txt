@@ -16,13 +16,16 @@ The lockfile records the corresponding package archives and integrity hashes.
 Strudel sample sources and reference measurements
 ==================================================
 
-Optional packs are loaded only after a user action and host approval.
+Remote sample requests require a user action and host approval.
 Audio and upstream JavaScript bundles are not distributed in this tree.
 The default file list and CDN manifest metadata in src/strudel/defaultSamples.js
 are based on Strudel's prebake.mjs, copyright Strudel contributors, licensed
 under AGPL-3.0-or-later. The corresponding upstream source is at
 https://codeberg.org/uzu/strudel/src/commit/507c85a9a1220dbd11574ce44e5c33785e6cb224/website/src/repl/prebake.mjs
 See LICENSE and tests/compat/reference.lock.json for source and data pins.
+src/strudel/defaultManifests.js contains the corresponding path and bank
+metadata from https://strudel.b-cdn.net/ for offline browsing. Rebuild
+this index with node scripts/strudel-sample-index.mjs.
 
 Individual sounds carry their own terms. Check them before redistribution.
   Salamander Grand Piano V3 by Alexander Holm, CC BY 3.0

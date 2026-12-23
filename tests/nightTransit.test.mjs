@@ -9,6 +9,7 @@ import { compEdits } from '../src/record/comp.js'
 import { applyBatch } from '../src/studio/edits.js'
 import { regionAt, resizeRegion } from '../src/sampler/regions.js'
 import { conflicts } from '../src/strudel/profile.js'
+import { voices } from '../src/strudel/instruments.js'
 import { packSong, unpackSong } from '../src/studio/bundle.js'
 import { compileScore } from '../src/studio/score.js'
 import { scoreInput } from '../src/studio/song.js'
@@ -16,7 +17,30 @@ import { ticksPerCycle as bar } from '../src/studio/time.js'
 import { songEnd } from '../src/studio/transport.js'
 import { supportsSound } from '../src/synthVoices.js'
 import { nightTransit } from '../src/workspace/nightTransit.js'
+import { initialClip, isDemo } from '../src/workspace/start.js'
 import { memoryStore } from './helpers/memoryStore.mjs'
+
+test('the landing demo opens four linked bars of built-in triangle chords', async () => {
+  const { song } = await nightTransit()
+  const selected = initialClip(song)
+  const pattern = song.patterns.find(p => p.id === selected.patternId)
+  assert.equal(pattern.id, song.active)
+  assert.equal(selected.start, 4 * bar)
+  assert.equal(pattern.name, 'Simple chords.strudel')
+  assert.equal(pattern.kind, 'notes')
+  assert.equal(pattern.source, undefined)
+  assert.equal(pattern.phrase.length, 4 * bar)
+  assert.ok(voices.has('triangle'))
+  assert.ok(!song.patches.some(p => p.slug === 'triangle'))
+  assert.doesNotMatch(JSON.stringify(song), /glass[ _](chords|keys)/i)
+  const triads = [[60, 63, 67], [58, 63, 67], [60, 63, 68], [60, 65, 68]]
+  assert.deepEqual(pattern.phrase.events.map(e => [e.tick, e.duration, e.sound, e.midi]),
+    triads.flatMap((chord, i) => chord.map(pitch => [i * bar, 14 * bar / 16, 'triangle', pitch])))
+  assert.deepEqual(song.clips.filter(c => c.patternId === song.active).map(c => c.start / bar).sort((a,b) => a-b),
+    [0, 4, 8, 12])
+  assert.ok(isDemo({ ...song, name: 'Night Transit 2' }))
+  assert.ok(!isDemo({ ...song, patterns: [{ name: 'Glass chords.strudel' }], tracks: [{ name: 'Glass Keys' }] }))
+})
 
 test('Night Transit opens linked Verse chords and all recordings survive a portable backup', async () => {
   const { song, media } = await nightTransit()
@@ -27,13 +51,7 @@ test('Night Transit opens linked Verse chords and all recordings survive a porta
   assert.deepEqual(song.markers.map(m => [m.name, m.tick / bar + 1]),
     [['Intro', 1], ['Verse', 5], ['Lift', 9], ['Outro', 13]])
   assert.deepEqual(song.tracks.map(t => t.name),
-    ['Pulse Drums', 'Sub Bass', 'Glass Keys', 'Air Lead', 'Vocal Texture', 'Atmosphere'])
-  const keys=song.patches.find(p=>p.slug==='velvet_keys')
-  assert.equal(keys.design.routes.length,7)
-  assert.equal(keys.design.rack.length,5)
-  assert.equal(keys.oscC.enabled,true)
-  assert.equal(keys.noiseColor,'pink')
-  assert.equal(keys.subLevel,.16)
+    ['Pulse Drums', 'Sub Bass', 'Triangle Keys', 'Air Lead', 'Vocal Texture', 'Atmosphere'])
   assert.equal(song.buses[0].name,'Rhythm bus')
   assert.equal(song.lanes[0].points.length,5)
   assert.equal(song.clips.length, 17)
@@ -55,7 +73,7 @@ test('Night Transit opens linked Verse chords and all recordings survive a porta
   const { song: other } = await nightTransit('Late train')
   assert.equal(other.name, 'Late train')
   for (const project of [song, copy, other]) {
-    assert.equal(project.patterns.find(p => p.id === project.active).name, 'Glass chords.strudel')
+    assert.equal(project.patterns.find(p => p.id === project.active).name, 'Simple chords.strudel')
     assert.ok(project.open.includes(project.active))
     const clips = project.clips.filter(c => c.patternId === project.active)
     assert.equal(clips[0].start, 4 * bar)

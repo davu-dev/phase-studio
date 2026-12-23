@@ -19,6 +19,7 @@ const stock = [
   '(((t * .25)^(t * .25)/100+(t * .25))%128)*2',
   '((t^t/2+t+64)%7 * 24)',
 ]
+export const bytebeatCount = stock.length
 const aliases = new Map(Object.entries({
   add:'+', sub:'-', mul:'*', div:'/', pow:'**', mod:'%', int:'floor', tri:'triangle', sqr:'square',
   audioin:'input', '===':'==', '!==':'!=',

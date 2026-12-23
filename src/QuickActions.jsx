@@ -22,6 +22,7 @@ export default function QuickActions({
     ['Examples & patterns', 'Strudel', PanelsTopLeft, () => openTool('workspace')],
     ['Sound Lab', 'Instruments', AudioLines, () => toggleView('lab')],
     ['Sample library', 'Recordings & packs', LibraryBig, () => openTool('library')],
+    ['Browse Strudel sounds', 'Preview samples, drums & synths', AudioLines, () => openTool('strudel-sounds')],
     ['Resample to Sound Lab', 'Render pattern, track or mix', AudioLines, resample],
     ...(editRecording ? [['Edit recording', 'Waveform & spectrum', Activity, editRecording]] : []),
     ['Editor', 'Workspace', CodeXml, () => toggleView('editor')],

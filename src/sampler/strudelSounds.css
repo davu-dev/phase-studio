@@ -1,0 +1,109 @@
+.strudel-sounds select {
+  min-width: 0;
+  height: 38px;
+  max-width: 45%;
+  border: 1px solid #373e4a;
+  background: var(--dark);
+  color: var(--text);
+  padding: 0 8px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+.strudel-sounds select:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+.sound-summary, .strudel-sound, .sound-code > div, .sound-choices {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sound-summary { min-height: 44px }
+.sound-summary select { height: 30px; max-width: 65% }
+.sound-results {
+  height: clamp(160px, 90dvh - 338px, 470px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.sound-results .secondary { width: 100%; height: 42px }
+.strudel-sound { padding-right: 12px; border-left: 3px solid transparent }
+.strudel-sound + .strudel-sound { border-top: 1px solid var(--border) }
+.strudel-sound[aria-current] { background: var(--tint); border-left-color: var(--accent) }
+.strudel-sound .strudel-play {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 10px;
+  gap: 12px;
+}
+.strudel-play > span:last-child { min-width: 0; overflow-wrap: anywhere }
+.strudel-play strong { font: 550 13px/1.5 var(--mono) }
+.strudel-play small { font-weight: 420 }
+.strudel-play-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  color: var(--accent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.strudel-play-icon svg { width: 13px; height: 13px }
+.strudel-play[aria-pressed=true] .strudel-play-icon,
+.strudel-play:hover .strudel-play-icon { background: var(--accent); color: var(--bg) }
+.sound-loading { animation: sound-spin 1s linear infinite }
+@keyframes sound-spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .sound-loading { animation: none } }
+.sound-choices {
+  flex: none;
+  gap: 0;
+  background: var(--dark);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.sound-choices .icon { width: 30px; height: 32px; color: var(--muted) }
+.sound-choices select {
+  color: var(--text);
+  height: 32px;
+  width: 62px;
+  max-width: none;
+  border: none;
+  padding: 0;
+  text-align: center;
+  font: 12px var(--mono);
+}
+.sound-code { margin-top: 14px }
+.sound-code > div {
+  padding: 5px 5px 5px 12px;
+  border-radius: 7px;
+  background: var(--dark);
+}
+.sound-code code { font-size: 13px; user-select: all; overflow-wrap: anywhere }
+.sound-code .secondary { font-size: 12px; height: 32px; padding: 0 10px }
+.sound-code .secondary svg { width: 14px }
+.sound-code small { margin-top: 8px }
+.sound-code small button { display: inline; color: var(--accent); text-decoration: underline; text-underline-offset: 2px }
+@media (max-width: 520px) {
+  .library-tabs { gap: 6px; justify-content: space-between }
+  .library-tabs button { padding: 0 2px; gap: 5px; font-size: 13px }
+  .strudel-sounds .sample-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px }
+  .strudel-sounds .sample-toolbar select { max-width: 112px; font-size: 12px }
+  .sound-summary .sound-keys { display: none }
+  .sound-summary { min-height: 40px }
+  .strudel-sound { padding-right: 4px; gap: 4px }
+  .strudel-sound .strudel-play { gap: 6px; padding: 10px 3px }
+  .strudel-play strong { font-size: 12px }
+  .strudel-play small { font-size: 11px }
+  .sound-choices select { width: 50px }
+  .sound-choices .icon { height: 38px }
+  .sound-code code { font-size: 12px }
+}
+@media (max-width: 370px) {
+  .library-tabs button svg { display: none }
+}

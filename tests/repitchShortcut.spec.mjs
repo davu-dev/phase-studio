@@ -44,7 +44,7 @@ async function stretch(page, ratio, during = false) {
 }
 
 test('Shift+R never repeats piano or drum placements and each plain R or D press creates only one copy', async ({page}) => {
-  for (const name of ['Glass chords', 'Pulse groove']) {
+  for (const name of ['Simple chords', 'Pulse groove']) {
     await clip(page,name).click()
     await hold(page,'r',true)
     const confirm = page.getByRole('dialog',{name:'Render and repitch'})
@@ -101,7 +101,7 @@ test('Shift+R during an edge drag updates the preview and commits one undoable e
 
 test('render and repitch replaces only one placement, produces real PCM, and undo restores its link', async ({page}) => {
   test.setTimeout(90000)
-  const chords = clips(page).filter({hasText:'Glass chords'})
+  const chords = clips(page).filter({hasText:'Simple chords'})
   await chords.nth(1).click()
   await page.keyboard.press('Shift+r')
   await button(page.getByRole('dialog'),'Render and repitch').click()
@@ -118,7 +118,7 @@ test('render and repitch replaces only one placement, produces real PCM, and und
   const downloaded = page.waitForEvent('download')
   await page.getByRole('button',{name:/^Project backup/}).click()
   const {song,assets} = await unpackSong(new Blob([await readFile(await (await downloaded).path())]))
-  const original = song.patterns.find(p => p.name === 'Glass chords.strudel')
+  const original = song.patterns.find(p => p.name === 'Simple chords.strudel')
   expect(song.clips.filter(c => c.patternId === original.id)).toHaveLength(3)
   const rendered = song.clips.find(c => c.region?.playbackRate)
   expect(rendered.region.loop).toBe(false)
